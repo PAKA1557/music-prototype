@@ -6,6 +6,12 @@
 > 개인 사용을 위해 수정한 버전입니다. 원본 코드의 저작권은 원작자에게 있으며 [MIT 라이선스](LICENSE)를 따릅니다.
 > 원작자의 커밋 기록도 그대로 보존되어 있습니다. 배포 목적이 아닌 개인용 프로토타입입니다.
 
+## 다운로드
+
+**[📥 music-prototype.apk 바로 받기](https://github.com/PAKA1557/music-prototype/raw/main/apk/music-prototype.apk)** (9.5.31-mod.1)
+
+휴대폰에서 위 링크를 누르면 바로 받아집니다. 원본 Prism 앱 옆에 따로 설치되며(패키지 `com.oneuibook.prism.mod`), 설치할 때 '출처를 알 수 없는 앱' 허용이 필요합니다.
+
 ## 원본과 다른 점
 
 | 구분 | 변경 내용 |
