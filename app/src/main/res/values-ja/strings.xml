@@ -25,6 +25,7 @@
     <string name="n_minutes">%d分</string>
     <string name="empty">まだ何もありません</string>
     <string name="load_failed">読み込めませんでした。接続を確認して、もう一度お試しください。</string>
+    <string name="load_failed_retry">読み込めませんでした。タップして再試行してください。</string>
     <string name="loading">読み込み中…</string>
 
     <string name="connect_message">Spotifyアカウントを連携すると、ここにあなたの音楽が表示されます。</string>

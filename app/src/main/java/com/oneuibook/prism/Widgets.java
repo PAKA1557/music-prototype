@@ -91,6 +91,13 @@ final class Widgets {
         return t;
     }
 
+    /** "Couldn't load" caption that retries when tapped. */
+    static TextView retryCaption(Context c, Runnable retry) {
+        TextView t = caption(c, c.getString(R.string.load_failed_retry));
+        t.setOnClickListener(v -> { v.setEnabled(false); retry.run(); });
+        return t;
+    }
+
     static TextView caption(Context c, String text) {
         TextView t = Ui.text(c, text, 13, Ui.regular, Ui.text2());
         t.setSingleLine(false);

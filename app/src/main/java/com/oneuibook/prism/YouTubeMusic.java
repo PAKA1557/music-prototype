@@ -322,7 +322,33 @@ final class YouTubeMusic {
                         .put("gl", gl));
     }
 
+    /**
+     * All InnerTube calls here are idempotent reads (browse / search / suggestions), so transient failures are retried:
+     * cold-start network, relay hiccups, 429 and 5xx used to surface straight away as "couldn't load".
+     */
     private static JSONObject postJson(String url, JSONObject body, String userAgent, boolean sendAuth) throws Exception {
+        final long[] backoff = {0L, 600L, 1500L};
+        Exception last = null;
+        for (int attempt = 0; attempt < backoff.length; attempt++) {
+            if (backoff[attempt] > 0) Thread.sleep(backoff[attempt]);
+            try {
+                JSONObject r = postJsonOnce(url, body, userAgent, sendAuth);
+                if (r != null) return r;
+                int code = LAST_HTTP.get()[0];
+                if (code > 0 && code < 500 && code != 429 && code != 408) return null;
+            } catch (java.io.IOException e) {
+                last = e;
+            }
+        }
+        if (last != null) throw last;
+        return null;
+    }
+
+    /** Per-thread: parallel searches must not see each other's status codes. */
+    private static final ThreadLocal<int[]> LAST_HTTP = ThreadLocal.withInitial(() -> new int[1]);
+
+    private static JSONObject postJsonOnce(String url, JSONObject body, String userAgent, boolean sendAuth) throws Exception {
+        LAST_HTTP.get()[0] = 0;
         HttpURLConnection c = YtmVpn.openConnection(url);
         c.setInstanceFollowRedirects(false);
         c.setRequestMethod("POST");
@@ -348,10 +374,11 @@ final class YouTubeMusic {
         byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
         try (OutputStream os = c.getOutputStream()) { os.write(bytes); }
         int code = c.getResponseCode();
+        LAST_HTTP.get()[0] = code;
         InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
         String txt = in == null ? "" : Spotify.read(in);
         c.disconnect();
-        if (code >= 400 || txt.isEmpty()) return null;
+        if (code >= 400 || txt.isEmpty()) { if (code < 400) LAST_HTTP.get()[0] = 503; return null; }
         return new JSONObject(txt);
     }
 

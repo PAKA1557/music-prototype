@@ -432,7 +432,7 @@ final class Pages {
                     ipBannerSlot.removeAllViews();
                     ipBannerSlot.addView(koreaIpNoticeCard(m, ri != null ? ri.country : "KR", ri != null ? ri.ip : "", p::rebuild), Widgets.MW);
                 } else {
-                    c.addView(Widgets.caption(m, m.getString(R.string.load_failed)));
+                    c.addView(Widgets.retryCaption(m, p::rebuild));
                 }
                 return;
             }
@@ -754,7 +754,7 @@ final class Pages {
                     if (my != req) return;
                     body.removeAllViews();
                     if (list == null || list.isEmpty()) {
-                        body.addView(Widgets.caption(m, m.getString(R.string.load_failed)));
+                        body.addView(Widgets.retryCaption(m, () -> loadYtmGenre(idx)));
                         return;
                     }
                     List<Widgets.Item> tracks = new ArrayList<>();
@@ -781,7 +781,7 @@ final class Pages {
                 if (my != req) return;
                 body.removeAllViews();
                 if (bundle == null || bundle.isEmpty()) {
-                    body.addView(Widgets.caption(m, m.getString(R.string.load_failed)));
+                    body.addView(Widgets.retryCaption(m, () -> loadYtmGenre(idx)));
                     return;
                 }
                 List<Widgets.Item> collections = new ArrayList<>(bundle.albums);

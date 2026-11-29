@@ -25,6 +25,7 @@
     <string name="n_minutes">%d분</string>
     <string name="empty">아직 아무것도 없어요</string>
     <string name="load_failed">불러오지 못했어요. 연결을 확인하고 다시 시도해 주세요.</string>
+    <string name="load_failed_retry">불러오지 못했어요. 탭하면 다시 시도해요.</string>
     <string name="loading">불러오는 중…</string>
 
     <string name="connect_message">Spotify 계정을 연결하면 내 음악이 여기에 표시돼요.</string>
