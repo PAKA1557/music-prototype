@@ -683,7 +683,7 @@ final class LocalMusic {
                     .build());
             PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
             Notification n = new Notification.Builder(this, CH)
-                    .setSmallIcon(R.drawable.ic_stat_prism)
+                    .setSmallIcon(R.drawable.ic_stat_blank)
                     .setContentTitle(t.name)
                     .setContentText(artistLine)
                     .setLargeIcon(art)
