@@ -382,6 +382,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             if (stack.size() <= 1) return false;
             Page p = stack.remove(stack.size() - 1);
             Page prev = top();
+            if (p.returnToSearch) post(MainActivity.this::onSearch);
             int W = getWidth();
             android.animation.TimeInterpolator interp = Ui.gStyle ? Ui.ONEUI_SINE_80 : Ui.EMPHASIZED;
             p.animate().translationX(W).setDuration(Ui.gStyle ? 350 : 380).setInterpolator(interp).withEndAction(() -> removeView(p)).start();

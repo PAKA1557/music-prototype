@@ -16,6 +16,8 @@ abstract class Page extends FrameLayout {
     int[] headerIcons = {Icons.QUEUE, Icons.PROFILE};
     boolean back;
     boolean grouped;
+    /** Opened from search results: going back returns to the search screen instead of the tab. */
+    boolean returnToSearch;
     private boolean started;
     Runnable onPullRefresh;
     private TextView pullBadge;

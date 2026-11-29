@@ -91,6 +91,24 @@ final class Widgets {
         return t;
     }
 
+    /** Section title with a ">" at the right, like YouTube Music's "see all" headers; the whole row is tappable. */
+    static View sectionMore(Context c, String title, View.OnClickListener click) {
+        LinearLayout row = new LinearLayout(c);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView t = Ui.text(c, title, 20.5f, Ui.bold, Ui.text());
+        t.setLetterSpacing(-0.022f);
+        row.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(new Icons.IconView(c, Icons.CHEVRON, 15, Ui.text3()), new LinearLayout.LayoutParams(Ui.dp(18), Ui.dp(18)));
+        int side = Ui.dp(Ui.gStyle ? 22 : 18);
+        row.setPadding(side, Ui.dp(6), side, Ui.dp(6));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, Ui.dp(Ui.gStyle ? 22 : 18), 0, Ui.dp(Ui.gStyle ? 8 : 5));
+        row.setLayoutParams(lp);
+        row.setBackground(ripple());
+        row.setOnClickListener(click);
+        return row;
+    }
+
     /** "Couldn't load" caption that retries when tapped. */
     static TextView retryCaption(Context c, Runnable retry) {
         TextView t = caption(c, c.getString(R.string.load_failed_retry));

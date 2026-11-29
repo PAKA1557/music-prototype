@@ -107,8 +107,231 @@ final class YouTubeMusic {
         final List<Widgets.Item> topArtists = new ArrayList<>();
         final List<Widgets.Item> topAlbums = new ArrayList<>();
         final List<Widgets.Item> playlists = new ArrayList<>();
-        /** Server-side listening history (FEmusic_history), newest first; always fetched so Recap never looks frozen. */
-        final List<Widgets.Item> recent = new ArrayList<>();
+        /** Every Recap YouTube Music offers (seasonal + yearly), newest first where dates are known. */
+        final List<RecapEntry> recaps = new ArrayList<>();
+        /** Index into {@link #recaps} to show first: the newest one. */
+        int defaultIndex;
+    }
+
+    /** One official Recap (e.g. "2026 여름 리캡"): a playlist or a Recap page variant (browseId + params). */
+    static final class RecapEntry {
+        String label = "", sub = "", browseId = "", params = "", image = "";
+        int score;          // year * 10 + season (winter 1 .. fall 4, yearly 5); 0 when unknown
+        boolean fromCarousel;
+    }
+
+    /** year*10 + season from a Recap title; 0 if it has no year. */
+    static int recapScore(String text) {
+        int y = recapYear(text);
+        if (y == 0) return 0;
+        String t = text.toLowerCase(Locale.ROOT);
+        int season = 5;   // no season word: yearly Recap, which comes after that year's seasons
+        if (t.contains("winter") || t.contains("겨울") || t.contains("冬")) season = 1;
+        else if (t.contains("spring") || t.contains("봄") || t.contains("春")) season = 2;
+        else if (t.contains("summer") || t.contains("여름") || t.contains("夏")) season = 3;
+        else if (t.contains("fall") || t.contains("autumn") || t.contains("가을") || t.contains("秋")) season = 4;
+        return y * 10 + season;
+    }
+
+    /** Text from runs / simpleText / element-model {"content": ...} / plain string. */
+    private static String textAny(Object node) {
+        if (node == null) return "";
+        if (node instanceof String) return ((String) node).trim();
+        if (node instanceof JSONObject) {
+            JSONObject o = (JSONObject) node;
+            if (o.opt("content") instanceof String) return o.optString("content", "").trim();
+        }
+        return extractText(node);
+    }
+
+    /** First browseEndpoint inside {@code node}: {browseId, params}, or null. */
+    private static String[] firstBrowse(Object node) {
+        if (node instanceof JSONObject) {
+            JSONObject o = (JSONObject) node;
+            JSONObject be = o.optJSONObject("browseEndpoint");
+            if (be != null && !be.optString("browseId", "").isEmpty()) return new String[]{be.optString("browseId"), be.optString("params", "")};
+            java.util.Iterator<String> it = o.keys();
+            while (it.hasNext()) { String[] f = firstBrowse(o.opt(it.next())); if (f != null) return f; }
+        } else if (node instanceof JSONArray) {
+            JSONArray a = (JSONArray) node;
+            for (int i = 0; i < a.length(); i++) { String[] f = firstBrowse(a.opt(i)); if (f != null) return f; }
+        }
+        return null;
+    }
+
+    private static String firstUrl(Object node) {
+        if (node instanceof JSONObject) {
+            JSONObject o = (JSONObject) node;
+            String u = o.optString("url", "");
+            if (u.startsWith("http")) return u;
+            java.util.Iterator<String> it = o.keys();
+            while (it.hasNext()) { String f = firstUrl(o.opt(it.next())); if (!f.isEmpty()) return f; }
+        } else if (node instanceof JSONArray) {
+            JSONArray a = (JSONArray) node;
+            for (int i = 0; i < a.length(); i++) { String f = firstUrl(a.opt(i)); if (!f.isEmpty()) return f; }
+        }
+        return "";
+    }
+
+    private static void addRecap(List<RecapEntry> list, RecapEntry e) {
+        if (e.browseId.isEmpty() || e.label.isEmpty()) return;
+        for (RecapEntry x : list) if (x.browseId.equals(e.browseId) && x.params.equals(e.params)) return;
+        list.add(e);
+    }
+
+    /** Season selector chips / menu items on the Recap page that point at another Recap variant. */
+    private static void collectRecapNavs(Object node, List<RecapEntry> out) {
+        if (node instanceof JSONObject) {
+            JSONObject o = (JSONObject) node;
+            JSONObject nav = o.optJSONObject("navigationEndpoint");
+            if (nav == null) nav = o.optJSONObject("onTap");
+            JSONObject be = nav == null ? null : nav.optJSONObject("browseEndpoint");
+            if (be != null && "FEmusic_listening_review".equals(be.optString("browseId")) && !be.optString("params", "").isEmpty()) {
+                RecapEntry e = new RecapEntry();
+                e.label = textAny(o.has("text") ? o.opt("text") : o.opt("title"));
+                e.browseId = be.optString("browseId");
+                e.params = be.optString("params", "");
+                e.score = recapScore(e.label);
+                addRecap(out, e);
+            }
+            java.util.Iterator<String> it = o.keys();
+            while (it.hasNext()) collectRecapNavs(o.opt(it.next()), out);
+        } else if (node instanceof JSONArray) {
+            JSONArray a = (JSONArray) node;
+            for (int i = 0; i < a.length(); i++) collectRecapNavs(a.opt(i), out);
+        }
+    }
+
+    /**
+     * Reads every Recap offered on the Recap page: the header highlights carousel (one panel per Recap),
+     * season selector chips, and Recap playlists in the page and in the library.
+     */
+    static void parseRecapList(JSONObject res, List<Widgets.Item> libraryPlaylists, OfficialRecap out) {
+        if (res != null) {
+            List<JSONObject> hcs = new ArrayList<>();
+            collectByKey(res, "highlightsCarousel", hcs);
+            for (JSONObject hc : hcs) {
+                JSONArray panels = hc.optJSONArray("panels");
+                if (panels == null) continue;
+                for (int i = 0; i < panels.length(); i++) {
+                    JSONObject p = panels.optJSONObject(i);
+                    if (p == null) continue;
+                    RecapEntry e = new RecapEntry();
+                    e.label = textAny(p.opt("title"));
+                    e.sub = textAny(p.opt("strapline"));
+                    String desc = textAny(p.opt("description"));
+                    String[] b = firstBrowse(p.opt("textOnTap"));
+                    if (b == null) b = firstBrowse(p.opt("cta"));
+                    if (b == null) b = firstBrowse(p.opt("thumbnail"));
+                    if (b != null) { e.browseId = b[0]; e.params = b[1]; }
+                    e.image = firstUrl(p.opt("backgroundImage"));
+                    if (e.image.isEmpty()) e.image = firstUrl(p.opt("thumbnail"));
+                    if (e.label.isEmpty()) e.label = e.sub;
+                    e.score = recapScore(e.label + " " + e.sub + " " + desc);
+                    e.fromCarousel = true;
+                    addRecap(out.recaps, e);
+                }
+            }
+            collectRecapNavs(res, out.recaps);
+            for (List<Widgets.Item> shelf : shelvesOf(res).values())
+                for (Widgets.Item it : shelf) addRecapPlaylist(out.recaps, it);
+        }
+        if (libraryPlaylists != null) for (Widgets.Item it : libraryPlaylists) addRecapPlaylist(out.recaps, it);
+        // newest first when titles carry dates; otherwise keep YouTube's own order (carousel first)
+        int best = -1, bestScore = 0;
+        for (int i = 0; i < out.recaps.size(); i++) {
+            if (out.recaps.get(i).score > bestScore) { bestScore = out.recaps.get(i).score; best = i; }
+        }
+        out.defaultIndex = best >= 0 ? best : 0;
+    }
+
+    private static Map<String, List<Widgets.Item>> shelvesOf(JSONObject res) {
+        Map<String, List<Widgets.Item>> m = new LinkedHashMap<>();
+        extractShelvesAny(res, m);
+        return m;
+    }
+
+    private static void addRecapPlaylist(List<RecapEntry> list, Widgets.Item pl) {
+        if (pl == null || !"ytm_playlist".equals(pl.type)) return;
+        String tl = pl.title == null ? "" : pl.title.toLowerCase(Locale.ROOT);
+        if (!tl.contains("recap") && !tl.contains("리캡") && !tl.contains("まとめ")) return;
+        RecapEntry e = new RecapEntry();
+        e.label = pl.title;
+        e.sub = pl.subtitle == null ? "" : pl.subtitle;
+        e.browseId = pl.uri != null && pl.uri.startsWith("ytm:browse:") ? pl.uri.substring(11) : (pl.id == null ? "" : pl.id);
+        e.image = pl.image == null ? "" : pl.image;
+        e.score = recapScore(e.label + " " + e.sub);
+        addRecap(list, e);
+    }
+
+    /** Loads one Recap: a playlist (its songs are the top songs) or a Recap page variant (its shelves). */
+    static void fetchRecapEntry(RecapEntry e, Consumer<OfficialRecap> cb) {
+        IO.execute(() -> {
+            OfficialRecap out = new OfficialRecap();
+            out.headline = e.label;
+            out.periodLabel = e.sub.isEmpty() ? "공식 리캡" : e.sub;
+            try {
+                JSONObject req = new JSONObject().put("context", webRemixContext()).put("browseId", e.browseId);
+                if (!e.params.isEmpty()) req.put("params", e.params);
+                JSONObject res = postJson(API_BASE + "browse?prettyPrint=false", req, null, true);
+                if (res != null) {
+                    if (e.browseId.startsWith("FE")) {
+                        classifyRecapShelves(shelvesOf(res), out);
+                    } else {
+                        List<Widgets.Item> all = new ArrayList<>();
+                        extractAnyItemsRecursive(res, all, 100);
+                        for (Widgets.Item it : all) if (it.track != null && !containsId(out.topTracks, it.id)) out.topTracks.add(it);
+                    }
+                }
+            } catch (Exception ignored) {}
+            finishRecap(out);
+            Spotify.MAIN.post(() -> cb.accept(out));
+        });
+    }
+
+    private static void classifyRecapShelves(Map<String, List<Widgets.Item>> shelves, OfficialRecap out) {
+        for (Map.Entry<String, List<Widgets.Item>> en : shelves.entrySet()) {
+            String k = en.getKey().toLowerCase(Locale.ROOT);
+            for (Widgets.Item it : en.getValue()) {
+                if ("ytm_playlist".equals(it.type)) {
+                    if (!containsId(out.playlists, it.id)) out.playlists.add(it);
+                } else if ("ytm_artist".equals(it.type) || k.contains("artist") || k.contains("아티스트")) {
+                    if (!containsId(out.topArtists, it.id)) out.topArtists.add(it);
+                } else if ("ytm_album".equals(it.type) || k.contains("album") || k.contains("앨범")) {
+                    if (!containsId(out.topAlbums, it.id)) out.topAlbums.add(it);
+                } else if (it.track != null) {
+                    if (!containsId(out.topTracks, it.id)) out.topTracks.add(it);
+                }
+            }
+        }
+    }
+
+    /** Top artists from the songs when the Recap has no artist shelf of its own. */
+    private static void finishRecap(OfficialRecap out) {
+        if (out.topArtists.isEmpty() && !out.topTracks.isEmpty()) {
+            Map<String, Widgets.Item> arMap = new LinkedHashMap<>();
+            Map<String, Integer> count = new java.util.HashMap<>();
+            for (Widgets.Item tr : out.topTracks) {
+                if (tr.track == null || tr.track.artist == null || tr.track.artist.isEmpty() || "YouTube Music".equals(tr.track.artist)) continue;
+                String an = tr.track.artist;
+                count.put(an, count.getOrDefault(an, 0) + 1);
+                if (!arMap.containsKey(an)) {
+                    Widgets.Item ai = new Widgets.Item();
+                    ai.type = "artist";
+                    ai.id = "ytm_ar:" + an;
+                    ai.title = an;
+                    ai.subtitle = "YouTube Music";
+                    ai.image = tr.image;
+                    arMap.put(an, ai);
+                }
+            }
+            List<Widgets.Item> ars = new ArrayList<>(arMap.values());
+            // most songs in the Recap first; stable, so ties keep Recap order
+            java.util.Collections.sort(ars, (a, b) -> Integer.compare(count.get(b.title), count.get(a.title)));
+            for (int i = 0; i < Math.min(10, ars.size()); i++) out.topArtists.add(ars.get(i));
+        }
+        out.fromOfficial = !out.topTracks.isEmpty() || !out.topArtists.isEmpty() || !out.playlists.isEmpty();
+        if (out.fromOfficial) out.statSummary = out.topTracks.size() + "곡 · 공식 YouTube Music 리캡";
     }
 
     /** Largest 4-digit year (2000-2099) in a title, or 0. Used to pick the newest official Recap playlist. */
@@ -311,9 +534,12 @@ final class YouTubeMusic {
     }
 
     // ---------------------------------------------------------------- InnerTube requests
-    private static JSONObject webRemixContext() throws Exception {
+    private static JSONObject webRemixContext() throws Exception { return webRemixContext(null); }
+
+    /** {@code glOverride}: search another market's catalogue ranking (e.g. "US" for Pop) instead of the device's. */
+    private static JSONObject webRemixContext(String glOverride) throws Exception {
         String hl = Locale.getDefault().getLanguage();
-        String gl = YtmVpn.effectiveGl(app);
+        String gl = glOverride != null ? glOverride : YtmVpn.effectiveGl(app);
         if (hl == null || hl.isEmpty()) hl = "ko";
         if (gl == null || gl.isEmpty()) gl = "KR";
         return new JSONObject()
@@ -344,6 +570,19 @@ final class YouTubeMusic {
         }
         if (last != null) throw last;
         return null;
+    }
+
+    /**
+     * Signed-in first, anonymous as fallback. In Korea anonymous requests are often refused or come back
+     * without content (YouTube Music needs an account there), which left Explore "All" empty.
+     */
+    static JSONObject postJsonPreferAuth(String url, JSONObject body) throws Exception {
+        JSONObject r = null;
+        if (signedIn(app)) {
+            try { r = postJson(url, body, null, true); } catch (Exception ignored) {}
+        }
+        if (r == null) r = postJson(url, body, null, false);
+        return r;
     }
 
     /** Per-thread: parallel searches must not see each other's status codes. */
@@ -527,91 +766,32 @@ final class YouTubeMusic {
                 Spotify.MAIN.post(() -> cb.accept(out));
                 return;
             }
+            JSONObject res = null;
             try {
-                // 1) Official YouTube Music Listening Review (Recap)
                 JSONObject req = new JSONObject().put("context", webRemixContext()).put("browseId", "FEmusic_listening_review");
-                JSONObject res = postJson(API_BASE + "browse?prettyPrint=false", req, null, true);
-                if (res != null) {
-                    Map<String, List<Widgets.Item>> shelves = new LinkedHashMap<>();
-                    extractShelvesAny(res, shelves);
-                    for (Map.Entry<String, List<Widgets.Item>> e : shelves.entrySet()) {
-                        String k = e.getKey().toLowerCase(Locale.ROOT);
-                        for (Widgets.Item it : e.getValue()) {
-                            if ("ytm_playlist".equals(it.type)) {
-                                if (!containsId(out.playlists, it.id)) out.playlists.add(it);
-                            } else if ("ytm_artist".equals(it.type) || k.contains("artist") || k.contains("아티스트")) {
-                                if (!containsId(out.topArtists, it.id)) out.topArtists.add(it);
-                            } else if ("ytm_album".equals(it.type) || k.contains("album") || k.contains("앨범")) {
-                                if (!containsId(out.topAlbums, it.id)) out.topAlbums.add(it);
-                            } else if (it.track != null) {
-                                if (!containsId(out.topTracks, it.id)) out.topTracks.add(it);
-                            }
-                        }
-                    }
-                    if (!out.topTracks.isEmpty() || !out.topArtists.isEmpty() || !out.playlists.isEmpty()) {
-                        out.fromOfficial = true;
-                        out.headline = "YouTube Music 공식 리캡";
-                    }
-                }
+                res = postJson(API_BASE + "browse?prettyPrint=false", req, null, true);
             } catch (Exception ignored) {}
-
-            // 2) Official Recap playlists inside user's playlists (e.g. "2026 Recap", "2025 Recap", "가을 리캡")
-            try {
-                List<Widgets.Item> pls = fetchBrowseListSync("FEmusic_liked_playlists", 40);
-                for (Widgets.Item pl : pls) {
-                    String tl = pl.title == null ? "" : pl.title.toLowerCase(Locale.ROOT);
-                    if (tl.contains("recap") || tl.contains("리캡")) {
-                        if (!containsId(out.playlists, pl.id)) out.playlists.add(pl);
+            List<Widgets.Item> lib = fetchBrowseListSync("FEmusic_liked_playlists", 60);
+            parseRecapList(res, lib, out);
+            if (!out.recaps.isEmpty()) {
+                // show the newest Recap, not whatever the page body happens to contain
+                RecapEntry first = out.recaps.get(out.defaultIndex);
+                final JSONObject page = res;
+                fetchRecapEntry(first, one -> {
+                    one.recaps.addAll(out.recaps);
+                    one.defaultIndex = out.defaultIndex;
+                    if (!one.fromOfficial && page != null) {
+                        // the entry could not be opened: fall back to the Recap page's own shelves
+                        classifyRecapShelves(shelvesOf(page), one);
+                        finishRecap(one);
                     }
-                }
-                // Newest Recap first (e.g. "2026 Recap" before "2025 Summer Recap"); stable for equal years
-                java.util.Collections.sort(out.playlists, (x, y) -> Integer.compare(recapYear(y.title), recapYear(x.title)));
-                if (out.topTracks.isEmpty() && !out.playlists.isEmpty()) {
-                    Widgets.Item firstRecap = out.playlists.get(0);
-                    String bid = firstRecap.uri != null && firstRecap.uri.startsWith("ytm:browse:")
-                            ? firstRecap.uri.substring(11) : firstRecap.id;
-                    List<Widgets.Item> tracks = fetchBrowseListSync(bid, 30);
-                    for (Widgets.Item tr : tracks) {
-                        if (tr.track != null && !containsId(out.topTracks, tr.id)) out.topTracks.add(tr);
-                    }
-                    if (!out.topTracks.isEmpty()) {
-                        out.fromOfficial = true;
-                        out.headline = firstRecap.title;
-                    }
-                }
-            } catch (Exception ignored) {}
-
-            // 3) Always fetch the server-side listening history (FEmusic_history): it is the only source that is
-            //    always up to date. Official Recap pages/playlists are seasonal snapshots and can be months old.
-            try {
-                List<Widgets.Item> hist = fetchBrowseListSync("FEmusic_history", 60);
-                for (Widgets.Item tr : hist) {
-                    if (tr.track != null && !containsId(out.recent, tr.id)) out.recent.add(tr);
-                }
-            } catch (Exception ignored) {}
-
-            // Synthesize top artists from official topTracks if artist shelf wasn't provided separately
-            if (out.topArtists.isEmpty() && !out.topTracks.isEmpty()) {
-                Map<String, Widgets.Item> arMap = new LinkedHashMap<>();
-                for (Widgets.Item tr : out.topTracks) {
-                    if (tr.track == null || tr.track.artist == null || tr.track.artist.isEmpty() || "YouTube Music".equals(tr.track.artist)) continue;
-                    String an = tr.track.artist;
-                    if (!arMap.containsKey(an)) {
-                        Widgets.Item ai = new Widgets.Item();
-                        ai.type = "artist";
-                        ai.id = "ytm_ar:" + an;
-                        ai.title = an;
-                        ai.subtitle = "YouTube Music";
-                        ai.image = tr.image;
-                        arMap.put(an, ai);
-                    }
-                    if (arMap.size() >= 10) break;
-                }
-                out.topArtists.addAll(arMap.values());
+                    cb.accept(one);
+                });
+                return;
             }
-            if (out.fromOfficial) {
-                out.statSummary = out.topTracks.size() + "곡 · 공식 YouTube Music";
-            }
+            if (res != null) classifyRecapShelves(shelvesOf(res), out);
+            finishRecap(out);
+            if (out.fromOfficial) out.headline = "YouTube Music 공식 리캡";
             Spotify.MAIN.post(() -> cb.accept(out));
         });
     }
@@ -625,14 +805,21 @@ final class YouTubeMusic {
         IO.execute(() -> {
             List<Widgets.Item> out = new ArrayList<>();
             try {
-                JSONObject req = new JSONObject()
-                        .put("context", webRemixContext())
-                        .put("browseId", "FEmusic_charts");
-                JSONObject res = postJson(API_BASE + "browse?prettyPrint=false", req, null, false);
-                if (res != null) {
+                // signed-in first (anonymous charts come back empty in Korea), then anonymous, then New releases
+                String[][] tries = signedIn(app)
+                        ? new String[][]{{"FEmusic_charts", "auth"}, {"FEmusic_charts", "anon"}, {"FEmusic_new_releases", "auth"}}
+                        : new String[][]{{"FEmusic_charts", "anon"}, {"FEmusic_new_releases", "anon"}};
+                for (String[] t : tries) {
+                    JSONObject req = new JSONObject()
+                            .put("context", webRemixContext())
+                            .put("browseId", t[0]);
+                    JSONObject res = null;
+                    try { res = postJson(API_BASE + "browse?prettyPrint=false", req, null, "auth".equals(t[1])); } catch (Exception ignored) {}
+                    if (res == null) continue;
                     Map<String, List<Widgets.Item>> map = new LinkedHashMap<>();
                     extractShelves(res, map);
-                    for (List<Widgets.Item> v : map.values()) out.addAll(v);
+                    for (List<Widgets.Item> v : map.values()) for (Widgets.Item x : v) if (!containsId(out, x.id)) out.add(x);
+                    if (!out.isEmpty()) break;
                 }
             } catch (Exception ignored) {}
             Spotify.MAIN.post(() -> cb.accept(out));
@@ -656,7 +843,7 @@ final class YouTubeMusic {
                         .put("context", webRemixContext())
                         .put("query", query.trim());
                 if (filterParams != null && !filterParams.isEmpty()) req.put("params", filterParams);
-                JSONObject res = postJson(API_BASE + "search?prettyPrint=false", req, null, false);
+                JSONObject res = postJsonPreferAuth(API_BASE + "search?prettyPrint=false", req);
                 if (res != null) extractAnyItemsRecursive(res, out, 30);
             } catch (Exception ignored) {}
             Spotify.MAIN.post(() -> cb.accept(out));
@@ -711,50 +898,158 @@ final class YouTubeMusic {
             return;
         }
         IO.execute(() -> {
-            SearchBundle b = new SearchBundle();
-            boolean useAuth = signedIn(app);
-            java.util.concurrent.Future<JSONObject> fAll = IO.submit(() -> {
-                try {
-                    JSONObject req = new JSONObject().put("context", webRemixContext()).put("query", cleanQ);
-                    JSONObject r = postJson(API_BASE + "search?prettyPrint=false", req, null, useAuth);
-                    if (r == null && useAuth) r = postJson(API_BASE + "search?prettyPrint=false", req, null, false);
-                    return r;
-                } catch (Exception e) { return null; }
-            });
-            java.util.concurrent.Future<JSONObject> fSongs = IO.submit(() -> {
-                try {
-                    JSONObject req = new JSONObject()
-                            .put("context", webRemixContext())
-                            .put("query", cleanQ)
-                            .put("params", SEARCH_PARAMS_SONGS);
-                    // Signed-in first: the anonymous catalog has no "Songs" tab at all in some regions.
-                    JSONObject r = postJson(API_BASE + "search?prettyPrint=false", req, null, useAuth);
-                    if (r == null && useAuth) r = postJson(API_BASE + "search?prettyPrint=false", req, null, false);
-                    return r;
-                } catch (Exception e) { return null; }
-            });
-            JSONObject allRes = null, songsRes = null;
-            try { allRes = fAll.get(12, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception ignored) {}
-            try { songsRes = fSongs.get(12, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception ignored) {}
-
-            if (allRes != null) {
-                String geo = YtmVpn.extractGeoBlockReason(allRes);
-                if (!geo.isEmpty()) { b.geoBlocked = true; b.geoReason = geo; }
-                parseSearchResponse(allRes, b, false);
-            }
-            if (songsRes != null) {
-                parseSearchResponse(songsRes, b, true);
-                b.songsCont = findContinuationToken(songsRes);
-            }
-            // If songs are still empty but videos were found, promote videos into tracks so playback is never dead
-            if (b.tracks.isEmpty() && !b.videos.isEmpty()) {
-                b.tracks.addAll(b.videos);
-                b.videos.clear();
-            }
-            if (b.isEmpty() && !b.geoBlocked && YtmVpn.isKoreaIpRestriction(app, "")) {
-                b.geoBlocked = true;
-            }
+            SearchBundle b = searchAllSync(cleanQ, null);
             Spotify.MAIN.post(() -> cb.accept(b));
+        });
+    }
+
+    /** Blocking search (call off the UI thread). {@code gl}: market override, null for the device's own. */
+    static SearchBundle searchAllSync(String cleanQ, String gl) {
+        SearchBundle b = new SearchBundle();
+        boolean useAuth = signedIn(app);
+        java.util.concurrent.Future<JSONObject> fAll = IO.submit(() -> {
+            try {
+                JSONObject req = new JSONObject().put("context", webRemixContext(gl)).put("query", cleanQ);
+                JSONObject r = postJson(API_BASE + "search?prettyPrint=false", req, null, useAuth);
+                if (r == null && useAuth) r = postJson(API_BASE + "search?prettyPrint=false", req, null, false);
+                return r;
+            } catch (Exception e) { return null; }
+        });
+        java.util.concurrent.Future<JSONObject> fSongs = IO.submit(() -> {
+            try {
+                JSONObject req = new JSONObject()
+                        .put("context", webRemixContext(gl))
+                        .put("query", cleanQ)
+                        .put("params", SEARCH_PARAMS_SONGS);
+                // Signed-in first: the anonymous catalog has no "Songs" tab at all in some regions.
+                JSONObject r = postJson(API_BASE + "search?prettyPrint=false", req, null, useAuth);
+                if (r == null && useAuth) r = postJson(API_BASE + "search?prettyPrint=false", req, null, false);
+                return r;
+            } catch (Exception e) { return null; }
+        });
+        JSONObject allRes = null, songsRes = null;
+        try { allRes = fAll.get(12, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception ignored) {}
+        try { songsRes = fSongs.get(12, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception ignored) {}
+
+        if (allRes != null) {
+            String geo = YtmVpn.extractGeoBlockReason(allRes);
+            if (!geo.isEmpty()) { b.geoBlocked = true; b.geoReason = geo; }
+            parseSearchResponse(allRes, b, false);
+        }
+        if (songsRes != null) {
+            parseSearchResponse(songsRes, b, true);
+            b.songsCont = findContinuationToken(songsRes);
+        }
+        // If songs are still empty but videos were found, promote videos into tracks so playback is never dead
+        if (b.tracks.isEmpty() && !b.videos.isEmpty()) {
+            b.tracks.addAll(b.videos);
+            b.videos.clear();
+        }
+        if (b.isEmpty() && !b.geoBlocked && YtmVpn.isKoreaIpRestriction(app, "")) {
+            b.geoBlocked = true;
+        }
+        return b;
+    }
+
+    // ---------------------------------------------------------------- Explore genres
+    /** Button labels on YouTube Music's "Moods & genres" page that belong to each Explore genre chip. */
+    private static String[] genreNames(String key) {
+        switch (key) {
+            case "k-pop": return new String[]{"k-pop", "케이팝", "k팝"};
+            case "pop": return new String[]{"pop", "팝", "ポップ"};
+            case "hip hop": return new String[]{"hip-hop", "hip hop", "힙합", "ヒップホップ"};
+            case "r&b": return new String[]{"r&b", "r&b & soul", "r&b/soul", "알앤비", "r&b·소울"};
+            case "j-pop": return new String[]{"j-pop", "j팝", "제이팝"};
+            case "rock": return new String[]{"rock", "록", "락", "ロック"};
+            case "indie": return new String[]{"indie & alternative", "indie", "인디", "인디 & 얼터너티브", "インディー"};
+            case "jazz": return new String[]{"jazz", "재즈", "ジャズ"};
+            case "classical": return new String[]{"classical", "클래식", "クラシック"};
+            case "ballad": return new String[]{"k-ballad", "ballad", "발라드"};
+            case "electronic": return new String[]{"dance & electronic", "electronic", "일렉트로닉", "댄스 & 일렉트로닉", "댄스/일렉트로닉"};
+            default: return new String[]{key};
+        }
+    }
+
+    /** Market whose catalogue ranking fits the genre, so "Pop" isn't flooded with K-pop on a Korean account. */
+    private static String genreMarket(String key) {
+        switch (key) {
+            case "k-pop": case "ballad": return null;   // the device's own (Korea)
+            case "j-pop": return "JP";
+            default: return "US";
+        }
+    }
+
+    private static boolean hasHangul(String s) {
+        if (s == null) return false;
+        for (int i = 0; i < s.length(); i++) { char ch = s.charAt(i); if (ch >= 0xAC00 && ch <= 0xD7A3) return true; }
+        return false;
+    }
+
+    private static String norm(String s) { return s == null ? "" : s.toLowerCase(Locale.ROOT).replace(" ", "").trim(); }
+
+    /** Finds the Moods & genres button for {@code key}: {browseId, params}, or null. */
+    private static String[] findGenreButton(JSONObject res, String key) {
+        List<JSONObject> btns = new ArrayList<>();
+        collectByKey(res, "musicNavigationButtonRenderer", btns);
+        String[] names = genreNames(key);
+        // exact label match first, then "starts with", never letting "pop" pick "K-pop" / "J-pop"
+        for (int pass = 0; pass < 2; pass++) {
+            for (JSONObject b : btns) {
+                String label = norm(extractText(b.optJSONObject("buttonText")));
+                if (label.isEmpty()) continue;
+                if ("pop".equals(key) && (label.startsWith("k") || label.startsWith("j") || label.contains("케이") || label.contains("제이"))) continue;
+                for (String n : names) {
+                    String nn = norm(n);
+                    boolean hit = pass == 0 ? label.equals(nn) : label.startsWith(nn);
+                    if (!hit) continue;
+                    String[] be = firstBrowse(b.opt("clickCommand"));
+                    if (be != null) return be;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Explore genre chip: YouTube Music's own genre page from "Moods & genres" (official playlists for that
+     * genre, plus the songs of its first playlist). Falls back to searching the genre in its home market.
+     */
+    static void fetchGenre(String key, Consumer<SearchBundle> cb) {
+        IO.execute(() -> {
+            SearchBundle b = new SearchBundle();
+            try {
+                JSONObject req = new JSONObject().put("context", webRemixContext()).put("browseId", "FEmusic_moods_and_genres");
+                JSONObject res = postJsonPreferAuth(API_BASE + "browse?prettyPrint=false", req);
+                String[] btn = res == null ? null : findGenreButton(res, key);
+                if (btn != null) {
+                    JSONObject creq = new JSONObject().put("context", webRemixContext()).put("browseId", btn[0]);
+                    if (!btn[1].isEmpty()) creq.put("params", btn[1]);
+                    JSONObject cres = postJsonPreferAuth(API_BASE + "browse?prettyPrint=false", creq);
+                    if (cres != null) {
+                        for (List<Widgets.Item> shelf : shelvesOf(cres).values())
+                            for (Widgets.Item it : shelf) classifyIntoBundle(it, b, false);
+                    }
+                    // songs: from the genre's first official playlists
+                    for (int i = 0; i < b.playlists.size() && b.tracks.size() < 30 && i < 3; i++) {
+                        Widgets.Item pl = b.playlists.get(i);
+                        String bid = pl.uri != null && pl.uri.startsWith("ytm:browse:") ? pl.uri.substring(11) : pl.id;
+                        for (Widgets.Item t : fetchBrowseListSync(bid, 30))
+                            if (t.track != null && !containsId(b.tracks, t.id) && b.tracks.size() < 30) b.tracks.add(t);
+                    }
+                }
+            } catch (Exception ignored) {}
+            if (b.tracks.isEmpty() && b.playlists.isEmpty()) {
+                // fallback: search in the genre's home market
+                SearchBundle sb = searchAllSync(key + " music", genreMarket(key));
+                b = sb;
+            }
+            if (genreMarket(key) != null) {
+                // not a Korean genre: drop Korean songs / albums that still slip in
+                b.tracks.removeIf(t -> hasHangul(t.title) || hasHangul(t.subtitle) || (t.track != null && hasHangul(t.track.artist)));
+                b.albums.removeIf(a -> hasHangul(a.title) || hasHangul(a.subtitle));
+            }
+            final SearchBundle out = b;
+            Spotify.MAIN.post(() -> cb.accept(out));
         });
     }
 
@@ -907,10 +1202,10 @@ final class YouTubeMusic {
                         .put("context", webRemixContext())
                         .put("query", clean)
                         .put("params", "EgWKAQIgAWoKEAMQBBAJEAoQBQ==");
-                JSONObject res = postJson(API_BASE + "search?prettyPrint=false", req, null, false);
+                JSONObject res = postJsonPreferAuth(API_BASE + "search?prettyPrint=false", req);
                 if (res == null) {
                     JSONObject req2 = new JSONObject().put("context", webRemixContext()).put("query", clean);
-                    res = postJson(API_BASE + "search?prettyPrint=false", req2, null, false);
+                    res = postJsonPreferAuth(API_BASE + "search?prettyPrint=false", req2);
                 }
                 if (res != null) {
                     List<Widgets.Item> all = new ArrayList<>();
@@ -991,7 +1286,7 @@ final class YouTubeMusic {
                 if ("ytm_artist".equals(d.type) && d.shelves.isEmpty() && d.title != null && !d.title.isEmpty()) {
                     try {
                         JSONObject sreq = new JSONObject().put("context", webRemixContext()).put("query", d.title);
-                        JSONObject sres = postJson(API_BASE + "search?prettyPrint=false", sreq, null, false);
+                        JSONObject sres = postJsonPreferAuth(API_BASE + "search?prettyPrint=false", sreq);
                         if (sres != null) {
                             List<Widgets.Item> all = new ArrayList<>();
                             extractAnyItemsRecursive(sres, all, 40);

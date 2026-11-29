@@ -777,7 +777,7 @@ final class Pages {
                 });
                 return;
             }
-            YouTubeMusic.searchAll(QUERIES[idx % QUERIES.length] + " music", bundle -> {
+            YouTubeMusic.fetchGenre(QUERIES[idx % QUERIES.length], bundle -> {
                 if (my != req) return;
                 body.removeAllViews();
                 if (bundle == null || bundle.isEmpty()) {
@@ -3103,6 +3103,9 @@ final class Pages {
         private int periodIdx = 2; // Default: 2 = 전체 기간 (All time / long_term)
         private LinearLayout body;
         private int req;
+        /** Official YouTube Music Recaps and the one being shown (-1 = YouTube's newest). */
+        private List<YouTubeMusic.RecapEntry> ytmRecaps;
+        private int ytmRecapSel = -1;
 
         RecapPage(MainActivity m, boolean localFirst) {
             this(m, localFirst ? (m.isYtmSource() ? 1 : 2) : (Spotify.loggedIn() ? 0 : (m.isYtmSource() ? 1 : 2)));
@@ -3137,11 +3140,14 @@ final class Pages {
             String[] periods = sourceMode != 0
                     ? new String[]{m.getString(R.string.recap_month), m.getString(R.string.recap_year), m.getString(R.string.recap_all)}
                     : new String[]{m.getString(R.string.chart_short), m.getString(R.string.chart_medium), m.getString(R.string.chart_long)};
-            Widgets.Chips pChips = new Widgets.Chips(m, periods, idx -> { periodIdx = idx; load(); });
-            pChips.set(periodIdx, false);
-            LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            pl.bottomMargin = Ui.dp(10);
-            content.addView(pChips, pl);
+            // YouTube Music: the official Recaps (seasonal / yearly) are chosen with their own chips in load()
+            if (sourceMode != 1) {
+                Widgets.Chips pChips = new Widgets.Chips(m, periods, idx -> { periodIdx = idx; load(); });
+                pChips.set(periodIdx, false);
+                LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                pl.bottomMargin = Ui.dp(10);
+                content.addView(pChips, pl);
+            }
 
             body = new LinearLayout(m);
             body.setOrientation(LinearLayout.VERTICAL);
@@ -3169,40 +3175,30 @@ final class Pages {
                 YouTubeMusic.fetchOfficialRecap(off -> {
                     if (my != req) return;
                     body.removeAllViews();
-                    boolean hasRecent = off != null && !off.recent.isEmpty();
-                    boolean hasOfficial = off != null && off.fromOfficial && (!off.topTracks.isEmpty() || !off.playlists.isEmpty());
-                    // 1) Selected period (month / year / all) from plays recorded on this device — the period chips now apply
-                    if (Recap.ytmSummary(m, p).totalPlays > 0 || (!hasRecent && !hasOfficial)) renderOnDeviceRecap(m, true, p);
-                    // 2) Always-current server-side history, so Recap never looks stuck at an old season
-                    if (hasRecent) {
-                        body.addView(Widgets.section(m, m.getString(R.string.recap_recent_history)));
-                        body.addView(recapTrackCard(m, off.recent, 30, m.getString(R.string.recap_recent_history)));
+                    if (off == null || (off.recaps.isEmpty() && !off.fromOfficial)) {
+                        // no official Recap reachable: on-device listening stats instead
+                        renderOnDeviceRecap(m, true, "all");
+                        return;
                     }
-                    if (!hasOfficial) return;
-                    // 3) Official (seasonal) Recap, clearly labelled with its own title so its period is obvious
-                    body.addView(Widgets.section(m, m.getString(R.string.recap_official_section, off.headline)));
-                    if (!off.playlists.isEmpty()) {
-                        LinearLayout row = Widgets.rail(body, 10);
-                        int sz = Widgets.squareDp();
-                        for (Widgets.Item pl : off.playlists) {
-                            Widgets.addToRail(row, Widgets.squareCard(m, pl, sz, v -> m.openItem(pl)), Ui.dp(sz));
-                        }
+                    ytmRecaps = off.recaps;
+                    if (ytmRecapSel < 0 || ytmRecapSel >= ytmRecaps.size()) ytmRecapSel = off.defaultIndex;
+                    LinearLayout slot = new LinearLayout(m);
+                    slot.setOrientation(LinearLayout.VERTICAL);
+                    if (ytmRecaps.size() > 1) {
+                        String[] labels = new String[ytmRecaps.size()];
+                        for (int i = 0; i < labels.length; i++) labels[i] = ytmRecaps.get(i).label;
+                        Widgets.Chips rc = new Widgets.Chips(m, labels, idx -> {
+                            ytmRecapSel = idx;
+                            loadYtmRecapEntry(slot, ytmRecaps.get(idx));
+                        });
+                        rc.set(ytmRecapSel, false);
+                        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        rl.bottomMargin = Ui.dp(10);
+                        body.addView(rc, rl);
                     }
-                    if (!off.topArtists.isEmpty()) {
-                        body.addView(Widgets.section(m, m.getString(R.string.recap_top_artists)));
-                        LinearLayout row = Widgets.rail(body, 10);
-                        int sz = Widgets.squareDp();
-                        for (Widgets.Item ar : off.topArtists) {
-                            Widgets.addToRail(row, Widgets.squareCard(m, ar, sz, v -> {
-                                if ("ytm_artist".equals(ar.type) || (ar.uri != null && ar.uri.startsWith("ytm:browse:"))) m.openItem(ar);
-                                else { m.onSearch(); m.onQuery(ar.title, true); }
-                            }), Ui.dp(sz));
-                        }
-                    }
-                    if (!off.topTracks.isEmpty()) {
-                        body.addView(Widgets.section(m, m.getString(R.string.recap_top_tracks)));
-                        body.addView(recapTrackCard(m, off.topTracks, 20, off.headline));
-                    }
+                    body.addView(slot, Widgets.MW);
+                    if (!ytmRecaps.isEmpty() && ytmRecapSel != off.defaultIndex) loadYtmRecapEntry(slot, ytmRecaps.get(ytmRecapSel));
+                    else renderYtmRecap(m, slot, off);
                 });
                 return;
             }
@@ -3257,6 +3253,50 @@ final class Pages {
                     }
                 });
             });
+        }
+
+        private int recapReq;
+
+        private void loadYtmRecapEntry(LinearLayout slot, YouTubeMusic.RecapEntry e) {
+            final int my = ++recapReq;
+            slot.removeAllViews();
+            slot.addView(Widgets.spinner(main, 160));
+            YouTubeMusic.fetchRecapEntry(e, r -> {
+                if (my != recapReq) return;
+                renderYtmRecap(main, slot, r);
+            });
+        }
+
+        /** One official Recap: its title, top artists and top songs. */
+        private void renderYtmRecap(MainActivity m, LinearLayout slot, YouTubeMusic.OfficialRecap off) {
+            slot.removeAllViews();
+            if (off == null || !off.fromOfficial) {
+                slot.addView(Widgets.messageCard(m, Icons.RECAP, m.getString(R.string.recap_empty), null, null));
+                return;
+            }
+            String topAr = off.topArtists.isEmpty() ? "" : off.topArtists.get(0).title;
+            slot.addView(heroCard(m, off.headline, off.periodLabel, off.statSummary, topAr, true));
+            if (!off.topArtists.isEmpty()) {
+                slot.addView(Widgets.section(m, m.getString(R.string.recap_top_artists)));
+                LinearLayout row = Widgets.rail(slot, 10);
+                int sz = Widgets.squareDp();
+                for (Widgets.Item ar : off.topArtists) {
+                    Widgets.addToRail(row, Widgets.squareCard(m, ar, sz, v -> {
+                        if ("ytm_artist".equals(ar.type) || (ar.uri != null && ar.uri.startsWith("ytm:browse:"))) m.openItem(ar);
+                        else { m.onSearch(); m.onQuery(ar.title, true); }
+                    }), Ui.dp(sz));
+                }
+            }
+            if (!off.topTracks.isEmpty()) {
+                slot.addView(Widgets.section(m, m.getString(R.string.recap_top_tracks)));
+                slot.addView(recapTrackCard(m, off.topTracks, 50, off.headline));
+            }
+            if (!off.playlists.isEmpty()) {
+                slot.addView(Widgets.section(m, m.getString(R.string.recap_official_playlists)));
+                LinearLayout row = Widgets.rail(slot, 10);
+                int sz = Widgets.squareDp();
+                for (Widgets.Item pl : off.playlists) Widgets.addToRail(row, Widgets.squareCard(m, pl, sz, v -> m.openItem(pl)), Ui.dp(sz));
+            }
         }
 
         private View recapTrackCard(MainActivity m, List<Widgets.Item> items, int max, String ctx) {
@@ -3413,6 +3453,71 @@ final class Pages {
     }
 
     // ------------------------------------------------------------------ Search
+    /** All song results for a search, loading the next page automatically as the end comes into view. */
+    static final class SongResultsPage extends Page {
+        private final String query;
+        private final List<Widgets.Item> songs = new ArrayList<>();
+        private String cont;
+        private boolean loading;
+        private LinearLayout list;
+        private View spinner;
+
+        SongResultsPage(MainActivity m, String query, YouTubeMusic.SearchBundle bundle) {
+            super(m, m.getString(R.string.songs), true);
+            this.query = query;
+            songs.addAll(bundle.tracks);
+            cont = bundle.songsCont == null ? "" : bundle.songsCont;
+            back = true;
+            headerIcons = new int[0];
+        }
+
+        @Override void build() {
+            MainActivity m = main;
+            content.addView(Widgets.caption(m, "\u201C" + query + "\u201D"));
+            list = new LinearLayout(m);
+            list.setOrientation(LinearLayout.VERTICAL);
+            content.addView(list, Widgets.MW);
+            addRows(0, songs.size());
+            spinner = Widgets.spinner(m, 72);
+            spinner.setVisibility(cont.isEmpty() ? View.GONE : View.INVISIBLE);
+            content.addView(spinner);
+            post(() -> onScrolled(scroll.getScrollY()));
+        }
+
+        private void addRows(int from, int to) {
+            MainActivity m = main;
+            for (int i = from; i < to; i++) {
+                final int idx = i;
+                Widgets.Item it = songs.get(i);
+                list.addView(Widgets.trackRow(m, it, 0, v -> m.playList(songs, idx, query), v -> m.trackMenu(it, v)), Widgets.MW);
+            }
+        }
+
+        @Override void onScrolled(int y) {
+            // fetch the next page once the last ~1.5 screens come into view
+            if (loading || cont.isEmpty() || list == null) return;
+            int remaining = content.getHeight() - (y + scroll.getHeight());
+            if (remaining > Ui.screenH * 1.5f) return;
+            loading = true;
+            spinner.setVisibility(View.VISIBLE);
+            YouTubeMusic.searchSongsMore(cont, (items, next) -> {
+                loading = false;
+                int start = songs.size();
+                for (Widgets.Item it : items) {
+                    boolean dup = false;
+                    for (Widgets.Item x : songs) if (x.id != null && x.id.equals(it.id)) { dup = true; break; }
+                    if (!dup) songs.add(it);
+                }
+                cont = songs.size() == start ? "" : next;
+                if (!isAttachedToWindow()) return;
+                addRows(start, songs.size());
+                spinner.setVisibility(cont.isEmpty() ? View.GONE : View.INVISIBLE);
+                // short pages: keep filling until the screen is full
+                post(() -> onScrolled(scroll.getScrollY()));
+            });
+        }
+    }
+
     static final class SearchPage extends Page {
         private static final String PREF_HISTORY = "search_history_v1";
         private LinearLayout suggestSlot;
@@ -3655,12 +3760,16 @@ final class Pages {
                         }
                     }
                     if (!bundle.tracks.isEmpty()) {
-                        results.addView(Widgets.section(m, m.getString(R.string.songs)));
+                        // "노래 >": the full song list opens on its own page and keeps loading as you scroll
+                        results.addView(Widgets.sectionMore(m, m.getString(R.string.songs), v -> {
+                            SongResultsPage sp = new SongResultsPage(m, q, bundle);
+                            sp.returnToSearch = true;
+                            m.push(sp);
+                        }));
                         LinearLayout songList = new LinearLayout(m);
                         songList.setOrientation(LinearLayout.VERTICAL);
                         results.addView(songList, Widgets.MW);
-                        addSearchRows(songList, bundle.tracks, 0, Math.min(15, bundle.tracks.size()), q);
-                        addSongsMore(songList, bundle, Math.min(15, bundle.tracks.size()), q, my);
+                        addSearchRows(songList, bundle.tracks, 0, Math.min(8, bundle.tracks.size()), q);
                     }
                     rail(R.string.artists, bundle.artists);
                     rail(R.string.albums, bundle.albums);
@@ -3721,38 +3830,6 @@ final class Pages {
                 Widgets.Item it = items.get(i);
                 list.addView(Widgets.trackRow(m, it, 0, v -> m.playList(items, idx, q), v -> m.trackMenu(it, v)), Widgets.MW);
             }
-        }
-
-        /** "Show more" under Songs: first reveals the rest of this page, then loads further pages from YouTube Music. */
-        private void addSongsMore(LinearLayout list, YouTubeMusic.SearchBundle bundle, int shown, String q, int my) {
-            MainActivity m = main;
-            if (shown >= bundle.tracks.size() && bundle.songsCont.isEmpty()) return;
-            View more = moreRow(m, null);
-            more.setOnClickListener(v -> {
-                list.removeView(v);
-                if (shown < bundle.tracks.size()) {
-                    addSearchRows(list, bundle.tracks, shown, bundle.tracks.size(), q);
-                    addSongsMore(list, bundle, bundle.tracks.size(), q, my);
-                    return;
-                }
-                View sp = Widgets.spinner(m, 72);
-                list.addView(sp);
-                YouTubeMusic.searchSongsMore(bundle.songsCont, (items, next) -> {
-                    if (my != req) return;
-                    list.removeView(sp);
-                    int start = bundle.tracks.size();
-                    for (Widgets.Item it : items) {
-                        boolean dup = false;
-                        for (Widgets.Item x : bundle.tracks) if (x.id != null && x.id.equals(it.id)) { dup = true; break; }
-                        if (!dup) bundle.tracks.add(it);
-                    }
-                    bundle.songsCont = next;
-                    if (bundle.tracks.size() == start) { bundle.songsCont = ""; return; }
-                    addSearchRows(list, bundle.tracks, start, bundle.tracks.size(), q);
-                    addSongsMore(list, bundle, bundle.tracks.size(), q, my);
-                });
-            });
-            list.addView(more, Widgets.MW);
         }
 
         private static View moreRow(MainActivity m, View.OnClickListener click) {
