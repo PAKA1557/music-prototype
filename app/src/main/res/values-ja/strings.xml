@@ -323,6 +323,7 @@
     <string name="artist_no_events">予定されているイベントはありません</string>
     <string name="artist_browse_all">ディスコグラフィー一覧</string>
     <string name="see_all">すべて見る</string>
+    <string name="show_more">もっと見る</string>
     <string name="exp_for_you">おすすめ</string>
     <string name="exp_refresh">更新</string>
     <string name="exp_because">%1$s をよく聴くあなたへ</string>

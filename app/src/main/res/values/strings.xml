@@ -323,6 +323,7 @@
     <string name="artist_no_events">No upcoming live events found</string>
     <string name="artist_browse_all">Browse full discography</string>
     <string name="see_all">See all</string>
+    <string name="show_more">Show more</string>
     <string name="exp_for_you">For you</string>
     <string name="exp_refresh">Refresh</string>
     <string name="exp_because">Because you listen to %1$s</string>

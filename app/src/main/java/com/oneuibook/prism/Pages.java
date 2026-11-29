@@ -3653,22 +3653,26 @@ final class Pages {
                     }
                     if (!bundle.tracks.isEmpty()) {
                         results.addView(Widgets.section(m, m.getString(R.string.songs)));
-                        int showN = Math.min(15, bundle.tracks.size());
-                        for (int i = 0; i < showN; i++) {
-                            final int idx = i;
-                            Widgets.Item it = bundle.tracks.get(i);
-                            results.addView(Widgets.trackRow(m, it, 0, v -> m.playList(bundle.tracks, idx, q), v -> m.trackMenu(it, v)), Widgets.MW);
-                        }
+                        LinearLayout songList = new LinearLayout(m);
+                        songList.setOrientation(LinearLayout.VERTICAL);
+                        results.addView(songList, Widgets.MW);
+                        addSearchRows(songList, bundle.tracks, 0, Math.min(15, bundle.tracks.size()), q);
+                        addSongsMore(songList, bundle, Math.min(15, bundle.tracks.size()), q, my);
                     }
                     rail(R.string.artists, bundle.artists);
                     rail(R.string.albums, bundle.albums);
                     if (!bundle.videos.isEmpty()) {
                         results.addView(Widgets.section(m, m.getString(R.string.ytm_videos)));
+                        LinearLayout vidList = new LinearLayout(m);
+                        vidList.setOrientation(LinearLayout.VERTICAL);
+                        results.addView(vidList, Widgets.MW);
                         int showV = Math.min(8, bundle.videos.size());
-                        for (int i = 0; i < showV; i++) {
-                            final int idx = i;
-                            Widgets.Item it = bundle.videos.get(i);
-                            results.addView(Widgets.trackRow(m, it, 0, v -> m.playList(bundle.videos, idx, q), v -> m.trackMenu(it, v)), Widgets.MW);
+                        addSearchRows(vidList, bundle.videos, 0, showV, q);
+                        if (bundle.videos.size() > showV) {
+                            vidList.addView(moreRow(m, v -> {
+                                vidList.removeView(v);
+                                addSearchRows(vidList, bundle.videos, showV, bundle.videos.size(), q);
+                            }), Widgets.MW);
                         }
                     }
                     rail(R.string.playlists, bundle.playlists);
@@ -3705,6 +3709,56 @@ final class Pages {
                     results.addView(Widgets.caption(m, m.getString(Spotify.loggedIn() ? R.string.load_failed : R.string.login_needed)));
                 }
             });
+        }
+
+        private void addSearchRows(LinearLayout list, List<Widgets.Item> items, int from, int to, String q) {
+            MainActivity m = main;
+            for (int i = from; i < to; i++) {
+                final int idx = i;
+                Widgets.Item it = items.get(i);
+                list.addView(Widgets.trackRow(m, it, 0, v -> m.playList(items, idx, q), v -> m.trackMenu(it, v)), Widgets.MW);
+            }
+        }
+
+        /** "Show more" under Songs: first reveals the rest of this page, then loads further pages from YouTube Music. */
+        private void addSongsMore(LinearLayout list, YouTubeMusic.SearchBundle bundle, int shown, String q, int my) {
+            MainActivity m = main;
+            if (shown >= bundle.tracks.size() && bundle.songsCont.isEmpty()) return;
+            View more = moreRow(m, null);
+            more.setOnClickListener(v -> {
+                list.removeView(v);
+                if (shown < bundle.tracks.size()) {
+                    addSearchRows(list, bundle.tracks, shown, bundle.tracks.size(), q);
+                    addSongsMore(list, bundle, bundle.tracks.size(), q, my);
+                    return;
+                }
+                View sp = Widgets.spinner(m, 72);
+                list.addView(sp);
+                YouTubeMusic.searchSongsMore(bundle.songsCont, (items, next) -> {
+                    if (my != req) return;
+                    list.removeView(sp);
+                    int start = bundle.tracks.size();
+                    for (Widgets.Item it : items) {
+                        boolean dup = false;
+                        for (Widgets.Item x : bundle.tracks) if (x.id != null && x.id.equals(it.id)) { dup = true; break; }
+                        if (!dup) bundle.tracks.add(it);
+                    }
+                    bundle.songsCont = next;
+                    if (bundle.tracks.size() == start) { bundle.songsCont = ""; return; }
+                    addSearchRows(list, bundle.tracks, start, bundle.tracks.size(), q);
+                    addSongsMore(list, bundle, bundle.tracks.size(), q, my);
+                });
+            });
+            list.addView(more, Widgets.MW);
+        }
+
+        private static View moreRow(MainActivity m, View.OnClickListener click) {
+            TextView tv = Ui.text(m, m.getString(R.string.show_more), 14.5f, Ui.medium, Ui.ACCENT);
+            tv.setGravity(Gravity.CENTER);
+            tv.setPadding(0, Ui.dp(14), 0, Ui.dp(14));
+            tv.setBackground(Widgets.ripple());
+            if (click != null) tv.setOnClickListener(click);
+            return tv;
         }
 
         private JSONArray sub(JSONObject o, String k) {

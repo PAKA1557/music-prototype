@@ -141,6 +141,8 @@ final class YouTubeMusic {
         final List<Widgets.Item> playlists = new ArrayList<>();
         boolean geoBlocked;
         String geoReason = "";
+        /** Continuation token of the Songs-filtered search, for "Show more". Empty when there are no more pages. */
+        String songsCont = "";
         boolean isEmpty() {
             return topResult == null && tracks.isEmpty() && videos.isEmpty()
                     && artists.isEmpty() && albums.isEmpty() && playlists.isEmpty();
@@ -450,6 +452,11 @@ final class YouTubeMusic {
                 String c = ncd.optString("continuation", "");
                 if (!c.isEmpty()) return c;
             }
+            JSONObject cc = o.optJSONObject("continuationCommand");
+            if (cc != null) {
+                String c = cc.optString("token", "");
+                if (!c.isEmpty()) return c;
+            }
             java.util.Iterator<String> it = o.keys();
             while (it.hasNext()) {
                 String k = it.next();
@@ -656,6 +663,29 @@ final class YouTubeMusic {
         });
     }
 
+    /** Next page of the Songs-filtered search. Callback gets (newItems, nextToken); nextToken is empty at the end. */
+    static void searchSongsMore(String token, java.util.function.BiConsumer<List<Widgets.Item>, String> cb) {
+        if (token == null || token.isEmpty()) { Spotify.MAIN.post(() -> cb.accept(Collections.emptyList(), "")); return; }
+        IO.execute(() -> {
+            List<Widgets.Item> out = new ArrayList<>();
+            String next = "";
+            try {
+                JSONObject req = new JSONObject().put("context", webRemixContext());
+                JSONObject res = postJson(API_BASE + "search?ctoken=" + Spotify.enc(token) + "&continuation=" + Spotify.enc(token)
+                        + "&type=next&prettyPrint=false", req, null, signedIn(app));
+                if (res != null) {
+                    List<Widgets.Item> all = new ArrayList<>();
+                    extractAnyItemsRecursive(res, all, 40);
+                    for (Widgets.Item it : all) if (it.track != null) out.add(it);
+                    next = findContinuationToken(res);
+                    if (next.equals(token)) next = "";
+                }
+            } catch (Exception ignored) {}
+            final String fNext = next;
+            Spotify.MAIN.post(() -> cb.accept(out, fNext));
+        });
+    }
+
     /** YouTube Music official InnerTube search filter for Songs (ATV audio tracks). */
     private static final String SEARCH_PARAMS_SONGS = "EgWKAQIIAWoMEAMQBBAJEAoQBRAV";
 
@@ -697,6 +727,7 @@ final class YouTubeMusic {
                             .put("context", webRemixContext())
                             .put("query", cleanQ)
                             .put("params", SEARCH_PARAMS_SONGS);
+                    // Signed-in first: the anonymous catalog has no "Songs" tab at all in some regions.
                     JSONObject r = postJson(API_BASE + "search?prettyPrint=false", req, null, useAuth);
                     if (r == null && useAuth) r = postJson(API_BASE + "search?prettyPrint=false", req, null, false);
                     return r;
@@ -713,6 +744,7 @@ final class YouTubeMusic {
             }
             if (songsRes != null) {
                 parseSearchResponse(songsRes, b, true);
+                b.songsCont = findContinuationToken(songsRes);
             }
             // If songs are still empty but videos were found, promote videos into tracks so playback is never dead
             if (b.tracks.isEmpty() && !b.videos.isEmpty()) {
@@ -768,7 +800,9 @@ final class YouTubeMusic {
                     } else if (isSongShelf) {
                         classifyIntoBundle(it, b, false);
                     } else {
-                        classifyIntoBundle(it, b, false);
+                        // Unknown shelf (community playlists, featured, etc.): its playable entries are not
+                        // official songs, so they go under Videos instead of polluting the Songs list.
+                        classifyIntoBundle(it, b, it.track != null);
                     }
                 }
             }
