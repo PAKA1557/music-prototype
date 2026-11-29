@@ -323,6 +323,8 @@
     <string name="artist_no_events">予定されているイベントはありません</string>
     <string name="artist_browse_all">ディスコグラフィー一覧</string>
     <string name="see_all">すべて見る</string>
+    <string name="ytm_only">YouTube Music専用</string>
+    <string name="ytm_only_note">常にYouTube Musicを使用します。音楽ソース選択ボタンとSpotifyメニューを非表示にします。</string>
     <string name="show_more">もっと見る</string>
     <string name="exp_for_you">おすすめ</string>
     <string name="exp_refresh">更新</string>

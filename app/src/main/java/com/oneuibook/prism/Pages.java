@@ -3121,9 +3121,12 @@ final class Pages {
             LinearLayout srcRow = new LinearLayout(m);
             srcRow.setOrientation(LinearLayout.HORIZONTAL);
             srcRow.setPadding(Ui.dp(16), Ui.dp(6), Ui.dp(16), Ui.dp(8));
-            srcRow.addView(segPill(m, "Spotify", sourceMode == 0, v -> { sourceMode = 0; rebuild(); }),
-                    new LinearLayout.LayoutParams(0, Ui.dp(38), 1f));
-            srcRow.addView(new View(m), new LinearLayout.LayoutParams(Ui.dp(6), 1));
+            if (MainActivity.ytmOnly(m) && sourceMode == 0) sourceMode = 1;
+            if (!MainActivity.ytmOnly(m)) {
+                srcRow.addView(segPill(m, "Spotify", sourceMode == 0, v -> { sourceMode = 0; rebuild(); }),
+                        new LinearLayout.LayoutParams(0, Ui.dp(38), 1f));
+                srcRow.addView(new View(m), new LinearLayout.LayoutParams(Ui.dp(6), 1));
+            }
             srcRow.addView(segPill(m, "YT Music", sourceMode == 1, v -> { sourceMode = 1; rebuild(); }),
                     new LinearLayout.LayoutParams(0, Ui.dp(38), 1f));
             srcRow.addView(new View(m), new LinearLayout.LayoutParams(Ui.dp(6), 1));

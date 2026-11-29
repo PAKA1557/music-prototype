@@ -323,6 +323,8 @@
     <string name="artist_no_events">예정된 오프라인 이벤트가 없어요</string>
     <string name="artist_browse_all">발매 목록 전체 보기</string>
     <string name="see_all">모두 보기</string>
+    <string name="ytm_only">유튜브 뮤직 전용</string>
+    <string name="ytm_only_note">항상 YouTube Music을 사용해요. 플랫폼 선택 버튼과 스포티파이 메뉴를 숨겨요.</string>
     <string name="show_more">더 보기</string>
     <string name="exp_for_you">맞춤 추천</string>
     <string name="exp_refresh">새로 추천</string>

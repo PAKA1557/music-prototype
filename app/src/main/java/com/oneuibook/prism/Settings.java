@@ -64,7 +64,8 @@ final class Settings {
             MainActivity m = main;
             Widgets.Group acc = new Widgets.Group(m, m.getString(R.string.set_account));
             String who = Spotify.loggedIn() ? Widgets.nonEmpty(Spotify.userName, m.getString(R.string.connected)) : m.getString(R.string.not_connected);
-            acc.row(Icons.PROFILE, Ui.ACCENT, "Spotify", who, true, v -> m.push(new AccountPage(m)));
+            if (!MainActivity.ytmOnly(m))
+                acc.row(Icons.PROFILE, Ui.ACCENT, "Spotify", who, true, v -> m.push(new AccountPage(m)));
             String ytmWho = YouTubeMusic.signedIn(m) ? YouTubeMusic.accountLabel(m) : m.getString(R.string.not_connected);
             acc.row(Icons.YTM, 0xFFFF2D55, m.getString(R.string.source_ytm), ytmWho, true, v -> m.push(new YouTubeMusicAccountPage(m)));
             content.addView(acc, Widgets.MW);
@@ -286,6 +287,11 @@ final class Settings {
                 m.recreate();
             });
             content.addView(g, Widgets.MW);
+
+            Widgets.Group src = new Widgets.Group(m, null);
+            toggleRow(src, Icons.SPOTIFY, m.getString(R.string.ytm_only), "ytm_only", true, m::reloadAll);
+            content.addView(src, Widgets.MW);
+            content.addView(Widgets.caption(m, m.getString(R.string.ytm_only_note)));
         }
     }
 

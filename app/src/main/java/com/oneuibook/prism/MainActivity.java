@@ -464,6 +464,10 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         return Icons.SPOTIFY;
     }
 
+    private static boolean isSourceIcon(int ic) {
+        return ic == Icons.QUEUE || ic == Icons.SPOTIFY || ic == Icons.YTM || ic == Icons.PRISM;
+    }
+
     void syncHeader() {
         Page p = currentPage();
         int[] src = p.headerIcons;
@@ -479,6 +483,15 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                     break;
                 }
             }
+        }
+        if (ytmOnly(this) && resolved != null) {
+            // no source picker button at all in YouTube Music only mode
+            int n = 0;
+            for (int ic : resolved) if (!isSourceIcon(ic)) n++;
+            int[] kept = new int[n];
+            int k = 0;
+            for (int ic : resolved) if (!isSourceIcon(ic)) kept[k++] = ic;
+            resolved = kept;
         }
         header.configure(p.title, resolved, p.back);
         updateScrollChrome(p);
@@ -688,7 +701,8 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             // music source picker: Local / Spotify / YouTube Music
             List<GlassMenu.Entry> e = new ArrayList<>();
             e.add(new GlassMenu.Entry(getString(R.string.source_local), Icons.PRISM, isLocalSource(), () -> setSource("local")));
-            e.add(new GlassMenu.Entry("Spotify", Icons.SPOTIFY, isSpotifySource(), () -> setSource("spotify")));
+            if (!ytmOnly(this))
+                e.add(new GlassMenu.Entry("Spotify", Icons.SPOTIFY, isSpotifySource(), () -> setSource("spotify")));
             e.add(new GlassMenu.Entry(getString(R.string.source_ytm), Icons.YTM, isYtmSource(), () -> setSource("ytm")));
             if (isSpotifySource() && Spotify.loggedIn())
                 e.add(new GlassMenu.Entry(getString(R.string.choose_device), Icons.DEVICE, false, () -> np.deviceMenuAt(anchor)));
@@ -764,8 +778,13 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
 
     // ------------------------------------------------------------------ music source
     static String source(Context c) {
-        return prefs(c).getString("source", Spotify.loggedIn() ? "spotify" : "local");
+        String s = prefs(c).getString("source", Spotify.loggedIn() ? "spotify" : "local");
+        if (ytmOnly(c)) return "ytm";
+        return s;
     }
+
+    /** "YouTube Music only" (default on in this build): YTM is always the source; source picker & Spotify UI hidden. */
+    static boolean ytmOnly(Context c) { return prefs(c).getBoolean("ytm_only", true); }
 
     /** On-device music is the default until a Spotify account is connected. */
     static boolean isLocalSource(Context c) { return "local".equals(source(c)); }
