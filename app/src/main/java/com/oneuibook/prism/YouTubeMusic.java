@@ -1338,11 +1338,13 @@ final class YouTubeMusic {
         IO.execute(() -> {
             SearchBundle b = new SearchBundle();
             try {
-                JSONObject req = new JSONObject().put("context", webRemixContext()).put("browseId", "FEmusic_moods_and_genres");
+                // the genre's own market: Korea's "Pop" page is half K-pop, the US one is pop
+                final String market = genreMarket(key);
+                JSONObject req = new JSONObject().put("context", webRemixContext(market)).put("browseId", "FEmusic_moods_and_genres");
                 JSONObject res = postJsonPreferAuth(API_BASE + "browse?prettyPrint=false", req);
                 String[] btn = res == null ? null : findGenreButton(res, key);
                 if (btn != null) {
-                    JSONObject creq = new JSONObject().put("context", webRemixContext()).put("browseId", btn[0]);
+                    JSONObject creq = new JSONObject().put("context", webRemixContext(market)).put("browseId", btn[0]);
                     if (!btn[1].isEmpty()) creq.put("params", btn[1]);
                     JSONObject cres = postJsonPreferAuth(API_BASE + "browse?prettyPrint=false", creq);
                     if (cres != null) {
@@ -2902,6 +2904,7 @@ final class YouTubeMusic {
             List<Player.Track> got = new ArrayList<>();
             java.util.Set<String> aka = new java.util.HashSet<>();
             String next = "";
+            loadFamiliar();
             try {
                 JSONObject req = new JSONObject().put("context", webRemixContext());
                 if (!cont.isEmpty()) req.put("continuation", cont);
@@ -2920,13 +2923,29 @@ final class YouTubeMusic {
                 radioCont = nextCont;
                 radioSeen.addAll(aka);
                 for (Player.Track q : queue) { if (q.id != null) radioSeen.add(q.id); radioSeen.add(songKey(q)); }
+                for (Player.Track q : queue) radioSeen.add(titleKey(q));
                 radioSeen.remove("");
                 int added = 0;
+                List<Player.Track> fresh = new ArrayList<>(), known = new ArrayList<>();
                 for (Player.Track t : got) {
                     // already queued, the video twin of a queued song, or the same song under another upload
-                    if (t.id == null || radioSeen.contains(t.id) || radioSeen.contains(songKey(t))) continue;
+                    // (also under the artist's other-language name: same title and length)
+                    if (t.id == null || radioSeen.contains(t.id) || radioSeen.contains(songKey(t)) || radioSeen.contains(titleKey(t))) continue;
                     radioSeen.add(t.id);
                     if (!songKey(t).isEmpty()) radioSeen.add(songKey(t));
+                    if (!titleKey(t).isEmpty()) radioSeen.add(titleKey(t));
+                    (isFamiliar(t) ? known : fresh).add(t);
+                }
+                // signed-in radio leans on what the user already plays a lot: keep new songs first and let
+                // at most one already-heard song in after every FRESH_PER_KNOWN new ones
+                List<Player.Track> mixed = new ArrayList<>();
+                int sinceKnown = 0, ki = 0;
+                for (Player.Track t : fresh) {
+                    mixed.add(t);
+                    if (++sinceKnown >= FRESH_PER_KNOWN && ki < known.size()) { mixed.add(known.get(ki++)); sinceKnown = 0; }
+                }
+                if (mixed.size() < 4) while (ki < known.size() && mixed.size() < 6) mixed.add(known.get(ki++));  // never run dry
+                for (Player.Track t : mixed) {
                     queue.add(t);
                     original.add(t);
                     added++;
@@ -2990,6 +3009,37 @@ final class YouTubeMusic {
             JSONArray a = (JSONArray) node;
             for (int i = 0; i < a.length(); i++) collectRadioRows(a.opt(i), out, aka);
         }
+    }
+
+    private static final int FRESH_PER_KNOWN = 4;
+    private static final long FAMILIAR_TTL = 20 * 60_000L;
+    private static volatile java.util.Set<String> familiar = new java.util.HashSet<>();
+    private static volatile long familiarAt;
+
+    /** The user's recent listening history (ids and song keys), refreshed every 20 minutes; worker thread only. */
+    private static void loadFamiliar() {
+        if (app == null || !signedIn(app) || System.currentTimeMillis() - familiarAt < FAMILIAR_TTL) return;
+        familiarAt = System.currentTimeMillis();
+        java.util.Set<String> s = new java.util.HashSet<>();
+        for (Widgets.Item it : fetchBrowseListSync("FEmusic_history", 200)) {
+            if (it.track == null) continue;
+            if (it.track.id != null) s.add(it.track.id);
+            s.add(songKey(it.track));
+        }
+        s.remove("");
+        if (!s.isEmpty()) familiar = s;
+    }
+
+    private static boolean isFamiliar(Player.Track t) {
+        java.util.Set<String> f = familiar;
+        return (t.id != null && (f.contains(t.id) || Boolean.TRUE.equals(Player.LIKED_CACHE.get(t.id)))) || f.contains(songKey(t));
+    }
+
+    /** Title plus length (to 3 s): the same recording listed under another artist name, e.g. a Korean transliteration. */
+    private static String titleKey(Player.Track t) {
+        if (t.duration <= 0 || t.name == null) return "";
+        String k = normName(t.name.replaceAll("(?i)\\((official|lyrics?|audio|music video|mv|hd|4k|visualizer)[^)]*\\)|\\[[^]]*]", ""));
+        return k.isEmpty() ? "" : "t:" + k + "|" + Math.round(t.duration / 3000.0);
     }
 
     /** Same song by title and artist, whatever the upload (song vs. music video, re-uploads). */
