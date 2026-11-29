@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- NowAndThen icon foreground: dark disc with a tilted light wave -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="18" android:translateY="18" android:scaleX="0.72" android:scaleY="0.72">
+        <!-- soft drop shadow (stand-in for the SVG's feDropShadow) -->
+        <path android:fillColor="#000000" android:fillAlpha="0.05" android:pathData="M50,54.5m-41.5,0a41.5,41.5 0,1 1,83 0a41.5,41.5 0,1 1,-83 0" />
+        <path android:fillColor="#000000" android:fillAlpha="0.07" android:pathData="M50,53.2m-40,0a40,40 0,1 1,80 0a40,40 0,1 1,-80 0" />
+        <path android:fillColor="#FF17181D" android:pathData="M50,50m-39,0a39,39 0,1 1,78 0a39,39 0,1 1,-78 0" />
+        <group android:pivotX="50" android:pivotY="50" android:scaleX="0.92" android:scaleY="0.92" android:rotation="-15">
+            <path android:fillColor="#FFEEF0F5" android:pathData="M 15 47.0 C 19 47.0, 22 53.2, 27 53.2 C 33 53.2, 34 22, 40 22 C 46.5 22, 50.5 36, 54.2 47 C 56.5 54, 57 66, 59.5 66 C 64 66, 67 41.2, 73 41.2 C 78 41.2, 81 47.0, 85 47.0 A 3.0 3.0 0 0 1 85 53.0 C 81 53.0, 78 46.8, 73 46.8 C 67 46.8, 66 78, 60 78 C 53.5 78, 49.5 64, 45.8 53 C 43.5 46, 43 34, 40.5 34 C 36 34, 33 58.8, 27 58.8 C 22 58.8, 19 53.0, 15 53.0 A 3.0 3.0 0 0 1 15 47.0 Z" />
+        </group>
+    </group>
+</vector>

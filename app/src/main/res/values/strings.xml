@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Prism</string>
+    <string name="app_name">NowAndThen</string>
 
     <string name="tab_home">Home</string>
     <string name="tab_explore">Explore</string>
@@ -121,7 +121,7 @@
     <string name="version">Version</string>
     <string name="music_service">Music service</string>
     <string name="lyrics_source">Lyrics</string>
-    <string name="about_note">Prism is an independent app and isn\'t affiliated with Spotify. Spotify is a trademark of Spotify AB.</string>
+    <string name="about_note">NowAndThen is a personal modification of the open-source app Prism (by Bundelldebug) and isn\'t affiliated with Spotify or YouTube. Spotify is a trademark of Spotify AB.</string>
 
     <string name="source_local">On this device</string>
     <string name="unknown_artist">Unknown artist</string>
@@ -140,7 +140,7 @@
     <string name="shuffle_on">Shuffle on</string>
     <string name="shuffle_off">Shuffle off</string>
     <string name="hidden_playlist">This playlist can\'t be played, so it\'s hidden</string>
-    <string name="prism_player_starting">Starting the Prism player. Playback will begin shortly.</string>
+    <string name="prism_player_starting">Starting the player. Playback will begin shortly.</string>
     <string name="prism_player_failed">Couldn\'t play Spotify inside the app (Premium required).</string>
     <string name="relogin_streaming">To play inside the app, tap Reconnect in Settings → Spotify.</string>
     <string name="reconnect">Reconnect</string>
@@ -199,7 +199,7 @@
     <string name="upd_now">Update</string>
     <string name="upd_later">Later</string>
     <string name="upd_downloading">Downloading the update…</string>
-    <string name="upd_allow">Allow installs from Prism, then tap Update again.</string>
+    <string name="upd_allow">Allow installs from NowAndThen, then tap Update again.</string>
     <string name="upd_failed">Couldn\'t check for updates</string>
     <string name="eq_title">Equalizer</string>
     <string name="eq_use">Use equalizer</string>
@@ -238,7 +238,7 @@
     <string name="merge_discs_note">Albums named like “Title Disc 1”, “Title CD2” or “Title (Disc 3)” are shown as one album “Title”, with each disc in order.</string>
     <string name="style_note">A: glass that bends the light behind it. G: frosted, translucent pills with a media-player-style now playing screen and a wave seek bar. Animations are the same in both.</string>
     <string name="set_accent">Accent color</string>
-    <string name="accent_red">Prism Red</string>
+    <string name="accent_red">Red</string>
     <string name="accent_blue">Blue</string>
     <string name="accent_violet">Violet</string>
     <string name="accent_teal">Mint</string>
@@ -344,10 +344,10 @@
     <string name="playback_failed_code">Couldn’t start playback (%1$s)</string>
     <string name="artist_releases_partial">Showing partial releases (%1$s) · Tap to load all</string>
     <string name="set_app_icon">App icon</string>
-    <string name="app_icon_classic">Classic Prism</string>
+    <string name="app_icon_classic">NowAndThen</string>
     <string name="app_icon_neon">Obsidian Neon</string>
     <string name="app_icon_bloom">Spectrum Bloom</string>
-    <string name="app_icon_note">Switch between the default Classic Prism icon and smooth rainbow-gradient icons (Obsidian Neon Frame &amp; Omnidirectional Spectrum Bloom).</string>
+    <string name="app_icon_note">Switch between the default NowAndThen icon and the rainbow-gradient icons (Obsidian Neon Frame &amp; Spectrum Bloom).</string>
     <string name="app_icon_changed">App icon updated. It may take a moment to refresh on your home screen.</string>
     <string name="lyrics_namuwiki">Prioritize Namuwiki lyrics first</string>
     <string name="lyrics_namuwiki_note">Namuwiki: off by default. When on, it is used only for the song\'s own article (title = the song, artist and credits on the page); it fills in when no other provider has lyrics, and adds its Korean translation to synced lyrics of the same song. Choose it as the provider asked first to make it win.</string>
@@ -443,7 +443,7 @@
     <string name="ytm_ad_skip_time">Skip ad · %1$s</string>
     <string name="ytm_adblock">YouTube Music ad blocker</string>
     <string name="ytm_adblock_note">Blocks ad-network requests during YouTube Music playback and automatically mutes or skips ads when possible.</string>
-    <string name="aod_auto_screen_off">Auto-launch Prism AOD on screen off</string>
+    <string name="aod_auto_screen_off">Auto-launch the AOD on screen off</string>
     <string name="bpa_categories">Advanced settings</string>
     <string name="bpa_tuning_page">NPU profiles &amp; detailed tuning</string>
     <string name="bpa_active_count">%1$d active</string>

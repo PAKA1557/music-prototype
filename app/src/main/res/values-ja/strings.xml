@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">プリズム</string>
+    <string name="app_name">NowAndThen</string>
 
     <string name="tab_home">ホーム</string>
     <string name="tab_explore">見つける</string>
@@ -121,7 +121,7 @@
     <string name="version">バージョン</string>
     <string name="music_service">音楽サービス</string>
     <string name="lyrics_source">歌詞</string>
-    <string name="about_note">プリズムは独立したアプリで、Spotifyとは提携していません。SpotifyはSpotify ABの商標です。</string>
+    <string name="about_note">NowAndThenはBundelldebugのオープンソースアプリPrismを個人用に改変したアプリで、Spotify・YouTubeとは提携していません。SpotifyはSpotify ABの商標です。</string>
 
     <string name="source_local">このデバイスの音楽</string>
     <string name="unknown_artist">不明なアーティスト</string>
@@ -140,7 +140,7 @@
     <string name="shuffle_on">シャッフルオン</string>
     <string name="shuffle_off">シャッフルオフ</string>
     <string name="hidden_playlist">再生できないプレイリストのため非表示にしました</string>
-    <string name="prism_player_starting">プリズムプレーヤーを準備しています。まもなく再生されます。</string>
+    <string name="prism_player_starting">プレーヤーを準備しています。まもなく再生されます。</string>
     <string name="prism_player_failed">アプリ内でSpotifyを再生できませんでした（Premiumアカウントが必要です）。</string>
     <string name="relogin_streaming">アプリ内で直接再生するには、設定 → Spotifyで「再連携」を押してください。</string>
     <string name="reconnect">再連携</string>
@@ -199,7 +199,7 @@
     <string name="upd_now">アップデート</string>
     <string name="upd_later">後で</string>
     <string name="upd_downloading">アップデートをダウンロード中…</string>
-    <string name="upd_allow">プリズムからのインストールを許可してから、もう一度アップデートを押してください。</string>
+    <string name="upd_allow">NowAndThenからのインストールを許可してから、もう一度アップデートを押してください。</string>
     <string name="upd_failed">アップデートを確認できませんでした</string>
     <string name="eq_title">イコライザー</string>
     <string name="eq_use">イコライザーを使う</string>
@@ -344,10 +344,10 @@
     <string name="playback_failed_code">再生を開始できませんでした (%1$s)</string>
     <string name="artist_releases_partial">一部のリリースのみ表示 (%1$s) · タップしてすべて読み込む</string>
     <string name="set_app_icon">アプリアイコン</string>
-    <string name="app_icon_classic">クラシックプリズム</string>
+    <string name="app_icon_classic">NowAndThen</string>
     <string name="app_icon_neon">オブシディアンネオン</string>
     <string name="app_icon_bloom">スペクトラムブルーム</string>
-    <string name="app_icon_note">既定のクラシックプリズムアイコンと、滑らかな虹色グラデーションアイコン（オブシディアンネオン・スペクトラムブルーム）を切り替えられます。</string>
+    <string name="app_icon_note">既定のNowAndThenアイコンと、虹色グラデーションアイコン（オブシディアンネオン・スペクトラムブルーム）を切り替えられます。</string>
     <string name="app_icon_changed">アプリアイコンを変更しました。ホーム画面の反映まで少し時間がかかる場合があります。</string>
     <string name="lyrics_namuwiki">ナムウィキ歌詞を最優先で使用</string>
     <string name="lyrics_namuwiki_note">ナムウィキ：初期設定はオフです。オンにすると、その曲の記事（題名が曲名で、本文に歌手・作詞/作曲がある記事）だけを使います。他のソースに歌詞がないときに代わりに表示し、同じ曲の同期歌詞にはナムウィキの韓国語訳を付けます。最優先にするには上の「優先する歌詞ソース」で選んでください。</string>

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">프리즘</string>
+    <string name="app_name">NowAndThen</string>
 
     <string name="tab_home">홈</string>
     <string name="tab_explore">탐색</string>
@@ -121,7 +121,7 @@
     <string name="version">버전</string>
     <string name="music_service">음악 서비스</string>
     <string name="lyrics_source">가사</string>
-    <string name="about_note">프리즘은 독립 앱이며 Spotify와 제휴 관계가 없어요. Spotify는 Spotify AB의 상표예요.</string>
+    <string name="about_note">NowAndThen은 Bundelldebug의 오픈소스 앱 프리즘을 개인용으로 수정한 앱이며 Spotify·YouTube와 제휴 관계가 없어요. Spotify는 Spotify AB의 상표예요.</string>
 
     <string name="source_local">내 기기 음악</string>
     <string name="unknown_artist">알 수 없는 아티스트</string>
@@ -140,7 +140,7 @@
     <string name="shuffle_on">셔플 켜짐</string>
     <string name="shuffle_off">셔플 꺼짐</string>
     <string name="hidden_playlist">재생할 수 없는 플레이리스트라 숨겼어요</string>
-    <string name="prism_player_starting">프리즘 플레이어를 준비하는 중이에요. 잠시 후 재생돼요.</string>
+    <string name="prism_player_starting">플레이어를 준비하는 중이에요. 잠시 후 재생돼요.</string>
     <string name="prism_player_failed">앱 안에서 Spotify를 재생하지 못했어요 (Premium 계정 필요).</string>
     <string name="relogin_streaming">앱 안에서 바로 재생하려면 설정 → Spotify에서 \'다시 연결\'을 눌러 주세요.</string>
     <string name="reconnect">다시 연결</string>
@@ -199,7 +199,7 @@
     <string name="upd_now">업데이트</string>
     <string name="upd_later">나중에</string>
     <string name="upd_downloading">업데이트를 내려받는 중…</string>
-    <string name="upd_allow">프리즘의 앱 설치를 허용한 뒤 다시 업데이트를 눌러 주세요.</string>
+    <string name="upd_allow">NowAndThen의 앱 설치를 허용한 뒤 다시 업데이트를 눌러 주세요.</string>
     <string name="upd_failed">업데이트를 확인하지 못했어요</string>
     <string name="eq_title">이퀄라이저</string>
     <string name="eq_use">이퀄라이저 사용</string>
@@ -238,7 +238,7 @@
     <string name="merge_discs_note">“제목 Disc 1”, “제목 CD2”, “제목 (디스크 3)”처럼 디스크 번호가 붙은 앨범을 “제목” 하나로 묶고, 안의 곡은 디스크 순서대로 보여줘요.</string>
     <string name="style_note">A: 뒤 화면을 굴절하는 글래스. G: 블러가 있는 반투명 알약, 미디어 플레이어형 재생 화면과 웨이브 재생 바. 애니메이션은 둘 다 같아요.</string>
     <string name="set_accent">강조 색상</string>
-    <string name="accent_red">프리즘 레드</string>
+    <string name="accent_red">레드</string>
     <string name="accent_blue">블루</string>
     <string name="accent_violet">바이올렛</string>
     <string name="accent_teal">민트</string>
@@ -344,10 +344,10 @@
     <string name="playback_failed_code">재생을 시작하지 못했어요 (%1$s)</string>
     <string name="artist_releases_partial">일부 발매만 표시됨 (%1$s) · 탭하여 전체 불러오기</string>
     <string name="set_app_icon">앱 아이콘</string>
-    <string name="app_icon_classic">클래식 프리즘</string>
+    <string name="app_icon_classic">NowAndThen</string>
     <string name="app_icon_neon">옵시디언 네온</string>
     <string name="app_icon_bloom">스펙트럼 블룸</string>
-    <string name="app_icon_note">기본 클래식 프리즘 아이콘과 부드러운 무지개 그라데이션 아이콘(옵시디언 네온 프레임·전방향 스펙트럼 블룸) 중 선택할 수 있어요.</string>
+    <string name="app_icon_note">기본 NowAndThen 아이콘과 무지개 그라데이션 아이콘(옵시디언 네온·스펙트럼 블룸) 중 선택할 수 있어요.</string>
     <string name="app_icon_changed">앱 아이콘을 바꿨어요. 홈 화면에 반영되기까지 잠시 걸릴 수 있어요.</string>
     <string name="lyrics_namuwiki">나무위키 가사 최우선 사용</string>
     <string name="lyrics_namuwiki_note">나무위키: 기본은 꺼짐이에요. 켜면 그 곡의 문서(제목이 곡명이고 본문에 가수·작사/작곡이 있는 문서)만 써요. 다른 제공처에 가사가 없을 때 대신 보여주고, 같은 곡의 싱크 가사에는 나무위키의 한국어 번역을 입혀요. 나무위키를 가장 먼저 쓰려면 위의 \"가사 우선 제공처\"에서 고르세요.</string>

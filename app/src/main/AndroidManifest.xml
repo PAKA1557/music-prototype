@@ -56,7 +56,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Default Classic Prism launcher icon -->
+        <!-- Default NowAndThen launcher icon -->
         <activity-alias
             android:name=".LauncherClassic"
             android:targetActivity="com.oneuibook.prism.MainActivity"
