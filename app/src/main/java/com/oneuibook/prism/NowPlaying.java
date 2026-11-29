@@ -232,6 +232,7 @@ final class NowPlaying extends FrameLayout {
         panelHost.addView(lyrics, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         queueScroll = new ScrollView(m);
         queueScroll.setVerticalScrollBarEnabled(false);
+        queueScroll.setOnScrollChangeListener((v, x, y, ox, oy) -> FrameStats.scrolled());
         queueScroll.setVerticalFadingEdgeEnabled(true);
         queueScroll.setFadingEdgeLength(Ui.dp(24));
         queueList = new LinearLayout(m);
@@ -2820,6 +2821,7 @@ final class NowPlaying extends FrameLayout {
             }
             boolean flinging = fling.computeScrollOffset();
             if (flinging) {
+                FrameStats.scrolled();
                 manual = fling.getCurrY();
                 manualUntil = SystemClock.uptimeMillis() + 3000;
             }
@@ -2909,6 +2911,7 @@ final class NowPlaying extends FrameLayout {
                     if (vt != null) vt.addMovement(e);
                     manual += lastY - e.getY();
                     lastY = e.getY();
+                    FrameStats.scrolled();
                     manualUntil = SystemClock.uptimeMillis() + 3000;
                     invalidate();
                     return true;

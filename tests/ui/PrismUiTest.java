@@ -38,9 +38,80 @@ public class PrismUiTest {
 
     private ActivityController<MainActivity> launch(String qualifiers) {
         RuntimeEnvironment.setQualifiers(qualifiers);
+        // music-prototype defaults to "YouTube Music only"; the upstream checks below switch sources, so they run
+        // with it off unless a test turned it on explicitly
+        android.content.SharedPreferences sp = MainActivity.prefs(RuntimeEnvironment.getApplication());
+        if (!sp.contains("ytm_only")) sp.edit().putBoolean("ytm_only", false).commit();
         ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, new Intent(Intent.ACTION_MAIN)).setup().visible();
         idle(600);
         return c;
+    }
+
+    private static View findClickableWithText(View v, String text) {
+        if (v.isClickable() && v instanceof android.view.ViewGroup && hasText(v, text)) return v;
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) { View f = findClickableWithText(g.getChildAt(i), text); if (f != null) return f; }
+        }
+        return null;
+    }
+
+    private static boolean hasText(View v, String text) {
+        if (v instanceof android.widget.TextView && text.contentEquals(((android.widget.TextView) v).getText())) return true;
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) if (hasText(g.getChildAt(i), text)) return true;
+        }
+        return false;
+    }
+
+    /** music-prototype: YouTube Music only mode, "노래 >" song list page, Recap screen, diagnostics settings. */
+    @Test public void musicPrototypeMods() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        MainActivity.prefs(app).edit().putBoolean("ytm_only", true).commit();
+        YouTubeMusic.testFixtures = k -> {
+            java.util.List<Widgets.Item> l = new java.util.ArrayList<>();
+            for (int i = 0; i < 14; i++) l.add(YouTubeMusic.buildItem("vidmod" + i + "abcde", "노래 " + (i + 1), "ILLIT", "Album", "", 180_000L));
+            return l;
+        };
+        try {
+            ActivityController<MainActivity> c = launch("ko-w393dp-h852dp-xxhdpi");
+            MainActivity a = c.get();
+            idle(900);
+            // 1) always YouTube Music, and no source picker button in the header
+            assertEquals("ytm", MainActivity.source(a));
+            java.lang.reflect.Field hdr = Header.class.getDeclaredField("icons");
+            hdr.setAccessible(true);
+            for (int ic : (int[]) hdr.get(a.header)) {
+                assertTrue("no source picker icon", ic != Icons.QUEUE && ic != Icons.YTM && ic != Icons.SPOTIFY && ic != Icons.PRISM);
+            }
+            shot(a, "m1_home_ytm_only");
+
+            // 2) search: "노래 >" opens every song on its own page, and back returns to the search results
+            a.onSearch(); idle(400);
+            a.onQuery("아일릿", true); idle(1500);
+            shot(a, "m2_search_songs_header");
+            View more = findClickableWithText(a.root, a.getString(R.string.songs));
+            assertNotNull("songs header with >", more);
+            more.performClick(); idle(1000);
+            assertTrue("song list page", a.currentPage() instanceof Pages.SongResultsPage);
+            shot(a, "m3_song_results_page");
+            a.onBackPressed(); idle(1000);
+            assertTrue("back returns to search", a.currentPage() instanceof Pages.SearchPage);
+            a.onExitSearch(); idle(500);
+
+            // 3) Recap screen (fixture data) and 4) About page with the diagnostics group
+            a.push(new Pages.RecapPage(a, 1)); idle(1500);
+            shot(a, "m4_recap_ytm");
+            a.pop(); idle(600);
+            a.push(new Settings.AboutPage(a)); idle(1000);
+            assertNotNull("frame measurement row", findClickableWithText(a.root, a.getString(R.string.frame_report)));
+            assertNotNull("diagnostics export row", findClickableWithText(a.root, a.getString(R.string.diag_export)));
+            a.currentPage().scroll.scrollTo(0, 100000); idle(400);
+            shot(a, "m5_about_diagnostics");
+        } finally {
+            YouTubeMusic.testFixtures = null;
+        }
     }
 
     private static Widgets.Toggle findToggle(View v) {

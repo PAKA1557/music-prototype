@@ -64,26 +64,46 @@ final class Img {
         }
     }
 
-    static void load(String url, Consumer<Bitmap> cb) {
+    static void load(String url, Consumer<Bitmap> cb) { load(url, 640, cb); }
+
+    /** Decode buckets: list thumbnails don't need 640 px bitmaps (11x the pixels to upload while scrolling). */
+    static int bucket(int px) { return px <= 0 ? 640 : px <= 170 ? 160 : px <= 340 ? 320 : 640; }
+
+    private static String key(String url, int maxPx) { return maxPx >= 640 ? url : url + "#px" + maxPx; }
+
+    /** Best cached bitmap for {@code url} that is at least {@code maxPx} (or any, if {@code anySize}). */
+    static Bitmap cached(String url, int maxPx) {
+        if (url == null) return null;
+        for (int b : new int[]{160, 320, 640}) {
+            if (b < maxPx) continue;
+            Bitmap bm = MEM.get(key(url, b));
+            if (bm != null) return bm;
+        }
+        return null;
+    }
+
+    static void load(String url, int maxPxIn, Consumer<Bitmap> cb) {
         if (url == null || url.isEmpty()) { cb.accept(null); return; }
-        Bitmap b = MEM.get(url);
+        final int maxPx = bucket(maxPxIn);
+        final String k = key(url, maxPx);
+        Bitmap b = cached(url, maxPx);
         if (b != null) { cb.accept(b); return; }
         synchronized (PENDING) {
-            List<Consumer<Bitmap>> l = PENDING.get(url);
+            List<Consumer<Bitmap>> l = PENDING.get(k);
             if (l != null) { l.add(cb); return; }
             l = new ArrayList<>();
             l.add(cb);
-            PENDING.put(url, l);
+            PENDING.put(k, l);
         }
         POOL.execute(() -> {
             Bitmap bm = null;
             if (url.startsWith("content://") || url.startsWith("file://")) {
                 bm = localArt(url);
                 final Bitmap res = bm;
-                if (res != null) MEM.put(url, res);
+                if (res != null) { MEM.put(url, res); res.prepareToDraw(); }
                 Spotify.MAIN.post(() -> {
                     List<Consumer<Bitmap>> l;
-                    synchronized (PENDING) { l = PENDING.remove(url); }
+                    synchronized (PENDING) { l = PENDING.remove(k); }
                     if (l != null) for (Consumer<Bitmap> c : l) c.accept(res);
                 });
                 return;
@@ -109,14 +129,21 @@ final class Img {
                 BitmapFactory.Options o = new BitmapFactory.Options();
                 o.inPreferredConfig = Bitmap.Config.ARGB_8888;
                 o.inSampleSize = 1;
-                while (Math.max(probe.outWidth, probe.outHeight) / (o.inSampleSize * 2) >= 640) o.inSampleSize *= 2;
+                while (Math.max(probe.outWidth, probe.outHeight) / (o.inSampleSize * 2) >= maxPx) o.inSampleSize *= 2;
                 bm = BitmapFactory.decodeFile(f.getAbsolutePath(), o);
+                // power-of-two sampling can leave e.g. 544 px for a 160 px slot: scale the rest of the way here
+                if (bm != null && Math.max(bm.getWidth(), bm.getHeight()) > maxPx * 1.25f) {
+                    float sc = maxPx / (float) Math.max(bm.getWidth(), bm.getHeight());
+                    Bitmap sb = Bitmap.createScaledBitmap(bm, Math.max(1, Math.round(bm.getWidth() * sc)), Math.max(1, Math.round(bm.getHeight() * sc)), true);
+                    if (sb != bm) { bm.recycle(); bm = sb; }
+                }
             } catch (Exception ignored) {}
             final Bitmap res = bm;
-            if (res != null) MEM.put(url, res);
+            // upload to the GPU now, on this thread, instead of on the frame where the row scrolls into view
+            if (res != null) { MEM.put(k, res); res.prepareToDraw(); }
             Spotify.MAIN.post(() -> {
                 List<Consumer<Bitmap>> l;
-                synchronized (PENDING) { l = PENDING.remove(url); }
+                synchronized (PENDING) { l = PENDING.remove(k); }
                 if (l != null) for (Consumer<Bitmap> c : l) c.accept(res);
             });
         });
@@ -210,14 +237,31 @@ final class Img {
             rim.setStrokeWidth(Math.max(1f, Ui.dpf(0.75f)));
         }
 
+        private boolean waitingForSize;
+
         void setUrl(String u) {
             if (u != null && u.equals(url) && bmp != null) return;
             url = u;
-            Bitmap cached = cached(u);
+            int px = Math.max(getWidth(), getHeight());
+            if (px == 0 && getLayoutParams() != null) px = Math.max(getLayoutParams().width, getLayoutParams().height);
+            if (px <= 0) {
+                // size unknown yet: decode once layout tells us how big this view is
+                Bitmap any = cached(u, 0);
+                setBitmap(any, false);
+                waitingForSize = any == null && u != null;
+                return;
+            }
+            waitingForSize = false;
+            Bitmap cached = cached(u, px);
             if (cached != null) { setBitmap(cached, false); return; }
             setBitmap(null, false);
             final String want = u;
-            load(u, b -> { if (want != null && want.equals(url)) setBitmap(b, true); });
+            load(u, px, b -> { if (want != null && want.equals(url)) setBitmap(b, true); });
+        }
+
+        @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+            super.onSizeChanged(w, h, ow, oh);
+            if (waitingForSize && w > 0) { String u = url; url = null; setUrl(u); }
         }
 
         void setBitmap(Bitmap b, boolean fade) {

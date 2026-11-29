@@ -1316,6 +1316,13 @@ final class Settings {
                 toggleRow(u, Icons.CLOCK, m.getString(R.string.upd_auto), Updater.PREF_AUTO, true, null);
                 content.addView(u, Widgets.MW);
             }
+            Widgets.Group dg = new Widgets.Group(m, m.getString(R.string.diag_group));
+            toggleRow(dg, Icons.CLOCK, m.getString(R.string.frame_meter), FrameStats.PREF, false, () -> FrameStats.sync(m));
+            dg.row(Icons.INFO, Ui.ACCENT, m.getString(R.string.frame_report), null, true, v -> Diagnostics.showFrames(m));
+            dg.row(Icons.DOWNLOAD, Ui.ACCENT, m.getString(R.string.diag_export), null, true, v -> Diagnostics.export(m));
+            content.addView(dg, Widgets.MW);
+            content.addView(Widgets.caption(m, m.getString(R.string.frame_meter_note)));
+            content.addView(Widgets.caption(m, m.getString(R.string.diag_export_note)));
             TextView t = (TextView) Widgets.caption(m, m.getString(R.string.about_note));
             content.addView(t);
         }

@@ -1,0 +1,125 @@
+package com.oneuibook.prism;
+
+import android.app.AlertDialog;
+import android.content.ContentValues;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.MediaStore;
+import android.widget.Toast;
+
+import org.json.JSONObject;
+
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+
+/**
+ * "Export diagnostics": asks YouTube Music for the pages this app depends on (Recap, Explore charts, Moods &
+ * genres) with the user's own login, saves the raw answers plus what the app's parsers made of them and the
+ * frame-time report to Downloads as one JSON file, and offers to share it. No cookies or keys are written.
+ */
+final class Diagnostics {
+    private Diagnostics() {}
+
+    private static final int MAX_BODY = 600_000;
+
+    static void export(MainActivity m) {
+        Toast.makeText(m, R.string.diag_collecting, Toast.LENGTH_SHORT).show();
+        final String frames = FrameStats.report(m);
+        YouTubeMusic.IO.execute(() -> {
+            JSONObject root = new JSONObject();
+            String err = null;
+            try {
+                root.put("app", MainActivity.VERSION).put("package", m.getPackageName())
+                        .put("device", Build.MANUFACTURER + " " + Build.MODEL)
+                        .put("android", Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")")
+                        .put("time", new Date().toString())
+                        .put("glass", Ui.glass).put("oneUiStyle", Ui.gStyle)
+                        .put("ytmOnly", MainActivity.ytmOnly(m));
+                JSONObject probes = new JSONObject();
+                JSONObject recap = probe(probes, "recap", "FEmusic_listening_review", true);
+                JSONObject liked = probe(probes, "liked_playlists", "FEmusic_liked_playlists", true);
+                JSONObject charts = probe(probes, "charts_signed_in", "FEmusic_charts", true);
+                probe(probes, "charts_anonymous", "FEmusic_charts", false);
+                JSONObject mg = probe(probes, "moods_and_genres", "FEmusic_moods_and_genres", true);
+                probe(probes, "explore", "FEmusic_explore", true);
+                root.put("parsed", YouTubeMusic.diagSummary(recap, liked, mg, charts));
+                root.put("frames", frames);
+                root.put("responses", probes);
+            } catch (Exception e) {
+                err = String.valueOf(e);
+            }
+            final String name = "prism-diagnostics-" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date()) + ".json";
+            Uri uri = null;
+            if (err == null) {
+                try {
+                    ContentValues v = new ContentValues();
+                    v.put(MediaStore.Downloads.DISPLAY_NAME, name);
+                    v.put(MediaStore.Downloads.MIME_TYPE, "application/json");
+                    v.put(MediaStore.Downloads.RELATIVE_PATH, "Download/");
+                    uri = m.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                    if (uri != null) {
+                        try (OutputStream os = m.getContentResolver().openOutputStream(uri)) {
+                            os.write(root.toString(1).getBytes(StandardCharsets.UTF_8));
+                        }
+                    }
+                } catch (Exception e) {
+                    err = String.valueOf(e);
+                }
+            }
+            final Uri saved = uri;
+            final String error = err;
+            m.runOnUiThread(() -> {
+                if (m.isFinishing()) return;
+                if (saved == null) {
+                    Toast.makeText(m, m.getString(R.string.diag_failed, error == null ? "" : error), Toast.LENGTH_LONG).show();
+                    return;
+                }
+                new AlertDialog.Builder(m)
+                        .setTitle(R.string.diag_saved_title)
+                        .setMessage(m.getString(R.string.diag_saved_msg, name))
+                        .setPositiveButton(R.string.diag_share, (d, w) -> {
+                            Intent i = new Intent(Intent.ACTION_SEND);
+                            i.setType("application/json");
+                            i.putExtra(Intent.EXTRA_STREAM, saved);
+                            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            m.startActivity(Intent.createChooser(i, name));
+                        })
+                        .setNegativeButton(android.R.string.ok, null)
+                        .show();
+            });
+        });
+    }
+
+    /** One browse call: status, size and body (parsed JSON when possible). Returns the parsed body or null. */
+    private static JSONObject probe(JSONObject probes, String key, String browseId, boolean auth) throws Exception {
+        JSONObject req = new JSONObject().put("context", YouTubeMusic.diagContext()).put("browseId", browseId);
+        String[] r = YouTubeMusic.rawPost("browse?prettyPrint=false", req, auth);
+        JSONObject p = new JSONObject().put("status", r[0]).put("signedIn", auth).put("bytes", r[1].length());
+        JSONObject parsed = null;
+        try { parsed = new JSONObject(r[1]); } catch (Exception ignored) {}
+        if (parsed != null && r[1].length() <= MAX_BODY) p.put("body", parsed);
+        else p.put("bodyText", r[1].length() > MAX_BODY ? r[1].substring(0, MAX_BODY) : r[1]);
+        probes.put(key, p);
+        return parsed;
+    }
+
+    /** Frame report dialog with copy / reset. */
+    static void showFrames(MainActivity m) {
+        String text = FrameStats.report(m);
+        new AlertDialog.Builder(m)
+                .setTitle(R.string.frame_report)
+                .setMessage(text)
+                .setPositiveButton(R.string.diag_copy, (d, w) -> {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager) m.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("frames", text));
+                    Toast.makeText(m, R.string.diag_copied, Toast.LENGTH_SHORT).show();
+                })
+                .setNeutralButton(R.string.diag_reset, (d, w) -> FrameStats.reset())
+                .setNegativeButton(android.R.string.ok, null)
+                .show();
+    }
+}

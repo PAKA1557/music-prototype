@@ -309,6 +309,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     }
 
     @Override protected void onResume() {
+        FrameStats.sync(this);
         super.onResume();
         Player.activity = this;
         Player.start(this);
@@ -373,8 +374,14 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             p.setTranslationX(W);
             p.setElevation(Ui.dpf(1));
             android.animation.TimeInterpolator interp = Ui.gStyle ? Ui.ONEUI_SINE_90 : Ui.EMPHASIZED;
-            p.animate().translationX(0).setDuration(Ui.gStyle ? 400 : 460).setInterpolator(interp).start();
-            prev.animate().translationX(-W * 0.28f).alpha(0.9f).setDuration(Ui.gStyle ? 400 : 460).setInterpolator(interp).start();
+            // Building the new page and drawing it the first time is the heavy part: let that frame happen with the
+            // page still off-screen, then slide both pages as cached hardware layers (no per-frame redraw).
+            FrameStats.transitionStarted();
+            p.postOnAnimation(() -> {
+                p.animate().translationX(0).setDuration(Ui.gStyle ? 400 : 460).setInterpolator(interp).withLayer()
+                        .withEndAction(FrameStats::transitionEnded).start();
+                prev.animate().translationX(-W * 0.28f).alpha(0.9f).setDuration(Ui.gStyle ? 400 : 460).setInterpolator(interp).withLayer().start();
+            });
             syncHeader();
         }
 
@@ -385,8 +392,10 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             if (p.returnToSearch) post(MainActivity.this::onSearch);
             int W = getWidth();
             android.animation.TimeInterpolator interp = Ui.gStyle ? Ui.ONEUI_SINE_80 : Ui.EMPHASIZED;
-            p.animate().translationX(W).setDuration(Ui.gStyle ? 350 : 380).setInterpolator(interp).withEndAction(() -> removeView(p)).start();
-            prev.animate().translationX(0).alpha(1f).setDuration(Ui.gStyle ? 350 : 380).setInterpolator(interp).start();
+            FrameStats.transitionStarted();
+            p.animate().translationX(W).setDuration(Ui.gStyle ? 350 : 380).setInterpolator(interp).withLayer()
+                    .withEndAction(() -> { removeView(p); FrameStats.transitionEnded(); }).start();
+            prev.animate().translationX(0).alpha(1f).setDuration(Ui.gStyle ? 350 : 380).setInterpolator(interp).withLayer().start();
             syncHeader();
             return true;
         }
@@ -495,6 +504,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             for (int ic : resolved) if (!isSourceIcon(ic)) kept[k++] = ic;
             resolved = kept;
         }
+        FrameStats.setScreen(p.title != null && !p.title.isEmpty() ? p.title : p.getClass().getSimpleName());
         header.configure(p.title, resolved, p.back);
         updateScrollChrome(p);
     }
@@ -508,6 +518,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     private float collapseAcc;
 
     void onPageScroll(Page p, int y, int dy) {
+        FrameStats.scrolled();
         if (p != currentPage()) return;
         updateScrollChrome(p);
         if (dock.inSearch()) { dock.hideIme(); return; }
@@ -759,6 +770,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     }
 
     @Override protected void onDestroy() {
+        FrameStats.stop();
         if (autoAodRxRegistered) {
             try { unregisterReceiver(autoAodScreenOffRx); } catch (Throwable ignored) {}
             autoAodRxRegistered = false;
@@ -887,6 +899,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
 
     // ------------------------------------------------------------------ player chrome
     void onPlayerProgress(float p) {
+        FrameStats.setPlayerOpen(p > 0.5f);
         playerP = p;
         header.setContentAlpha(Ui.clamp(1f - p * 1.6f, 0f, 1f));
         float da = Ui.clamp(1f - p * 1.8f, 0f, 1f);

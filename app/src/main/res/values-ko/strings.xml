@@ -498,4 +498,18 @@
     <string name="mt_key_help_papago">네이버 클라우드 플랫폼(Papago Translation)에서 발급받은 값을 넣어 주세요. 암호화해 저장하고 네이버 클라우드에만 보내요.</string>
     <string name="mt_device_unavailable">이 휴대폰에는 기기 내 번역 서비스가 없어 번역되지 않아요. 다른 엔진을 골라 주세요.</string>
     <string name="mt_note">기본은 꺼짐이에요. 켜면 가사 소스에 자체 번역이 없는 가사만 앱 언어로 기계 번역해 각 줄 아래에 보여줘요. 기기 내 번역은 휴대폰 밖으로 보내지 않고, DeepL·Google·파파고는 본인 키로 가사 문장을 그 서비스에 보내요. 유튜브 뮤직 앱의 가사 번역은 공개 API가 없어 여기서 쓸 수 없어요.</string>
+    <string name="diag_group">진단</string>
+    <string name="frame_meter">프레임 측정</string>
+    <string name="frame_meter_note">화면마다 프레임이 얼마나 걸리는지 기록해요. 켜 두고 평소처럼 쓴 뒤 결과를 확인하세요.</string>
+    <string name="frame_report">프레임 측정 결과</string>
+    <string name="diag_export">진단 정보 내보내기</string>
+    <string name="diag_export_note">리캡·탐색·장르에 대해 YouTube Music이 보내 준 응답과 프레임 측정 결과를 다운로드 폴더에 저장해요. 감상 기록은 들어가지만 로그인 정보는 들어가지 않아요.</string>
+    <string name="diag_collecting">진단 정보를 모으는 중이에요…</string>
+    <string name="diag_failed">진단 정보를 저장하지 못했어요: %1$s</string>
+    <string name="diag_saved_title">진단 정보를 저장했어요</string>
+    <string name="diag_saved_msg">다운로드 폴더에 %1$s 파일로 저장했어요.</string>
+    <string name="diag_share">공유</string>
+    <string name="diag_copy">복사</string>
+    <string name="diag_copied">복사했어요</string>
+    <string name="diag_reset">초기화</string>
 </resources>

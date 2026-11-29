@@ -14,6 +14,8 @@ EXTRA=(); [ -n "${PRISM_PACKAGE:-}" ] && EXTRA=(--rename-manifest-package "$PRIS
 echo "[2/5] javac"
 find "$APP/java" "$B/gen" -name '*.java' > "$B/src.txt"
 javac --release 11 -encoding UTF-8 -Xlint:-options -nowarn -cp "$AJ" -d "$B/classes" @"$B/src.txt"
+# keep compiled classes + resource APK for the JVM tests (tests/run_tests.sh)
+if [ -n "${PRISM_KEEP:-}" ]; then rm -rf "$PRISM_KEEP"; mkdir -p "$PRISM_KEEP"; cp -r "$B/classes" "$PRISM_KEEP/classes"; cp "$B/unsigned.apk" "$PRISM_KEEP/res.apk"; fi
 echo "[3/5] d8"
 (cd "$B/classes" && jar cf "$B/classes.jar" .)
 "$BT/d8" --release --min-api 31 --lib "$AJ" --output "$B/dex" "$B/classes.jar"

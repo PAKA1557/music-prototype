@@ -498,4 +498,18 @@
     <string name="mt_key_help_papago">From NAVER Cloud Platform (Papago Translation). Stored encrypted and sent only to NAVER Cloud.</string>
     <string name="mt_device_unavailable">This phone has no on-device translation service, so nothing will be translated. Choose another engine.</string>
     <string name="mt_note">Off by default. When on, lyrics lines whose source has no translation of their own are machine-translated into the app\'s language and shown under each line. On-device translation keeps everything on the phone; DeepL, Google and Papago send the lyrics text to that service with your own key. YouTube Music\'s in-app lyrics translation has no public API, so it can\'t be used here.</string>
+    <string name="diag_group">Diagnostics</string>
+    <string name="frame_meter">Frame measurement</string>
+    <string name="frame_meter_note">Records how long each frame takes on each screen. Turn on, use the app as usual, then check the result.</string>
+    <string name="frame_report">Frame measurement result</string>
+    <string name="diag_export">Export diagnostics</string>
+    <string name="diag_export_note">Saves what YouTube Music returns for Recap, Explore and genres, plus the frame result, to the Download folder. It contains your listening data but no login information.</string>
+    <string name="diag_collecting">Collecting diagnostics…</string>
+    <string name="diag_failed">Couldn\'t save diagnostics: %1$s</string>
+    <string name="diag_saved_title">Diagnostics saved</string>
+    <string name="diag_saved_msg">Saved to the Download folder as %1$s.</string>
+    <string name="diag_share">Share</string>
+    <string name="diag_copy">Copy</string>
+    <string name="diag_copied">Copied</string>
+    <string name="diag_reset">Reset</string>
 </resources>

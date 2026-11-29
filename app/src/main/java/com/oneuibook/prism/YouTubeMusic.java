@@ -588,8 +588,69 @@ final class YouTubeMusic {
     /** Per-thread: parallel searches must not see each other's status codes. */
     private static final ThreadLocal<int[]> LAST_HTTP = ThreadLocal.withInitial(() -> new int[1]);
 
-    private static JSONObject postJsonOnce(String url, JSONObject body, String userAgent, boolean sendAuth) throws Exception {
-        LAST_HTTP.get()[0] = 0;
+    /** Diagnostics: the exact status and body YouTube Music returns for a browse/search call. {code, body}. */
+    static String[] rawPost(String path, JSONObject body, boolean sendAuth) {
+        try {
+            HttpURLConnection c = openPost(API_BASE + path, null, sendAuth && signedIn(app));
+            byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
+            try (OutputStream os = c.getOutputStream()) { os.write(bytes); }
+            int code = c.getResponseCode();
+            InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+            String txt = in == null ? "" : Spotify.read(in);
+            c.disconnect();
+            return new String[]{String.valueOf(code), txt};
+        } catch (Exception e) {
+            return new String[]{"error", String.valueOf(e)};
+        }
+    }
+
+    static JSONObject diagContext() throws Exception { return webRemixContext(); }
+
+    /** Diagnostics: what this app's own parsers make of the raw responses (so mismatches are visible). */
+    static JSONObject diagSummary(JSONObject recapRes, JSONObject likedRes, JSONObject mgRes, JSONObject chartsRes) {
+        JSONObject o = new JSONObject();
+        try {
+            OfficialRecap r = new OfficialRecap();
+            List<Widgets.Item> liked = new ArrayList<>();
+            if (likedRes != null) extractAnyItemsRecursive(likedRes, liked, 80);
+            parseRecapList(recapRes, liked, r);
+            JSONArray recaps = new JSONArray();
+            for (RecapEntry e : r.recaps) {
+                recaps.put(new JSONObject().put("label", e.label).put("sub", e.sub).put("browseId", e.browseId)
+                        .put("params", e.params).put("score", e.score).put("fromCarousel", e.fromCarousel));
+            }
+            o.put("recaps", recaps).put("recapDefaultIndex", r.defaultIndex);
+            List<JSONObject> hcs = new ArrayList<>();
+            if (recapRes != null) collectByKey(recapRes, "highlightsCarousel", hcs);
+            o.put("recapCarousels", hcs.size());
+            JSONArray shelfTitles = new JSONArray();
+            if (recapRes != null) for (String k : shelvesOf(recapRes).keySet()) shelfTitles.put(k);
+            o.put("recapPageShelves", shelfTitles);
+
+            JSONObject genres = new JSONObject();
+            for (String key : new String[]{"k-pop", "pop", "hip hop", "r&b", "j-pop", "rock", "indie", "jazz", "classical", "ballad", "electronic"}) {
+                String[] b = mgRes == null ? null : findGenreButton(mgRes, key);
+                genres.put(key, b == null ? "(없음)" : b[0] + " / " + b[1]);
+            }
+            JSONArray labels = new JSONArray();
+            if (mgRes != null) {
+                List<JSONObject> btns = new ArrayList<>();
+                collectByKey(mgRes, "musicNavigationButtonRenderer", btns);
+                for (JSONObject b : btns) labels.put(extractText(b.optJSONObject("buttonText")));
+            }
+            o.put("genreButtons", genres).put("moodsAndGenresLabels", labels);
+
+            int charts = 0;
+            if (chartsRes != null) for (List<Widgets.Item> v : shelvesOf(chartsRes).values()) charts += v.size();
+            o.put("chartsItems", charts);
+            o.put("signedIn", signedIn(app)).put("gl", YtmVpn.effectiveGl(app)).put("hl", Locale.getDefault().getLanguage());
+        } catch (Exception e) {
+            try { o.put("error", String.valueOf(e)); } catch (Exception ignored) {}
+        }
+        return o;
+    }
+
+    private static HttpURLConnection openPost(String url, String userAgent, boolean sendAuth) throws Exception {
         HttpURLConnection c = YtmVpn.openConnection(url);
         c.setInstanceFollowRedirects(false);
         c.setRequestMethod("POST");
@@ -612,6 +673,12 @@ final class YouTubeMusic {
                 if (auth != null) c.setRequestProperty("Authorization", auth);
             }
         }
+        return c;
+    }
+
+    private static JSONObject postJsonOnce(String url, JSONObject body, String userAgent, boolean sendAuth) throws Exception {
+        LAST_HTTP.get()[0] = 0;
+        HttpURLConnection c = openPost(url, userAgent, sendAuth);
         byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
         try (OutputStream os = c.getOutputStream()) { os.write(bytes); }
         int code = c.getResponseCode();
@@ -958,14 +1025,14 @@ final class YouTubeMusic {
             case "k-pop": return new String[]{"k-pop", "케이팝", "k팝"};
             case "pop": return new String[]{"pop", "팝", "ポップ"};
             case "hip hop": return new String[]{"hip-hop", "hip hop", "힙합", "ヒップホップ"};
-            case "r&b": return new String[]{"r&b", "r&b & soul", "r&b/soul", "알앤비", "r&b·소울"};
+            case "r&b": return new String[]{"r&b", "알앤비"};
             case "j-pop": return new String[]{"j-pop", "j팝", "제이팝"};
             case "rock": return new String[]{"rock", "록", "락", "ロック"};
-            case "indie": return new String[]{"indie & alternative", "indie", "인디", "인디 & 얼터너티브", "インディー"};
+            case "indie": return new String[]{"indie", "인디", "インディー"};
             case "jazz": return new String[]{"jazz", "재즈", "ジャズ"};
             case "classical": return new String[]{"classical", "클래식", "クラシック"};
             case "ballad": return new String[]{"k-ballad", "ballad", "발라드"};
-            case "electronic": return new String[]{"dance & electronic", "electronic", "일렉트로닉", "댄스 & 일렉트로닉", "댄스/일렉트로닉"};
+            case "electronic": return new String[]{"dance & electronic", "electronic", "일렉트로닉", "edm", "エレクトロ"};
             default: return new String[]{key};
         }
     }
@@ -992,15 +1059,16 @@ final class YouTubeMusic {
         List<JSONObject> btns = new ArrayList<>();
         collectByKey(res, "musicNavigationButtonRenderer", btns);
         String[] names = genreNames(key);
-        // exact label match first, then "starts with", never letting "pop" pick "K-pop" / "J-pop"
+        // exact label first, then "contains" ("R&B 및 소울", "댄스 및 일렉트로닉"), never letting "pop" pick K-pop / J-pop
         for (int pass = 0; pass < 2; pass++) {
             for (JSONObject b : btns) {
                 String label = norm(extractText(b.optJSONObject("buttonText")));
                 if (label.isEmpty()) continue;
-                if ("pop".equals(key) && (label.startsWith("k") || label.startsWith("j") || label.contains("케이") || label.contains("제이"))) continue;
+                if ("pop".equals(key) && (label.startsWith("k") || label.startsWith("j") || label.contains("케이") || label.contains("제이")
+                        || label.contains("k-") || label.contains("j-") || label.contains("k팝") || label.contains("j팝"))) continue;
                 for (String n : names) {
                     String nn = norm(n);
-                    boolean hit = pass == 0 ? label.equals(nn) : label.startsWith(nn);
+                    boolean hit = pass == 0 ? label.equals(nn) : label.contains(nn);
                     if (!hit) continue;
                     String[] be = firstBrowse(b.opt("clickCommand"));
                     if (be != null) return be;

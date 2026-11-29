@@ -291,11 +291,19 @@ final class Glass {
                     // avoids allocating effects every frame while the page scrolls underneath
                     int sig = signature(-ox, -oy, br);
                     if (sig != lastSig || cachedFx == null) {
-                        setUniforms(-ox, -oy);
-                        RenderEffect sh = RenderEffect.createRuntimeShaderEffect(shader, "content");
-                        cachedFx = fx == null ? sh : RenderEffect.createChainEffect(sh, fx);
-                        lastSig = sig;
-                        node.setRenderEffect(cachedFx);
+                        try {
+                            setUniforms(-ox, -oy);
+                            RenderEffect sh = RenderEffect.createRuntimeShaderEffect(shader, "content");
+                            cachedFx = fx == null ? sh : RenderEffect.createChainEffect(sh, fx);
+                            lastSig = sig;
+                            node.setRenderEffect(cachedFx);
+                        } catch (Throwable t) {
+                            // a GPU / Skia build that can't run the glass shader: plain frosted blur from now on
+                            Glass.shadersOk = false;
+                            cachedFx = null;
+                            lastSig = 0;
+                            node.setRenderEffect(fx);
+                        }
                     }
                 } else {
                     node.setRenderEffect(fx);
