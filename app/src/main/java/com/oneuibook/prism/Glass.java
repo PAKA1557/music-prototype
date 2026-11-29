@@ -118,7 +118,49 @@ final class Glass {
             "  float a = clamp(0.5 - d, 0.0, 1.0) * alphaMul;\n" +
             "  return half4(c * a);\n" +
             "}\n";
+    /**
+     * Compiling the AGSL program is slow and used to happen on the UI thread for every glass surface (each menu,
+     * sheet and settings toggle), which made menus stutter as they opened. Pre-compiled instances are kept here,
+     * filled on a background thread; each surface still gets its own instance because it owns its uniforms.
+     */
+    private static final java.util.ArrayDeque<RuntimeShader> POOL = new java.util.ArrayDeque<>();
+    private static final int POOL_SIZE = 4;
+    private static final java.util.concurrent.ExecutorService WARM =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "glass-warm"); t.setPriority(Thread.MIN_PRIORITY); return t; });
+    private static boolean refilling;
+
+    /** Starts filling the pool in the background (call once at startup). */
+    static void prewarm() { refill(); }
+
+    private static void refill() {
+        if (!shadersOk) return;
+        synchronized (POOL) {
+            if (refilling || POOL.size() >= POOL_SIZE) return;
+            refilling = true;
+        }
+        WARM.execute(() -> {
+            try {
+                while (true) {
+                    synchronized (POOL) { if (POOL.size() >= POOL_SIZE) break; }
+                    RuntimeShader sh = compileShader();
+                    if (sh == null) break;
+                    synchronized (POOL) { POOL.add(sh); }
+                }
+            } finally {
+                synchronized (POOL) { refilling = false; }
+            }
+        });
+    }
+
     static RuntimeShader newShader() {
+        if (!shadersOk) return null;
+        RuntimeShader pooled;
+        synchronized (POOL) { pooled = POOL.poll(); }
+        refill();
+        return pooled != null ? pooled : compileShader();
+    }
+
+    private static RuntimeShader compileShader() {
         if (!shadersOk) return null;
         try {
             return new RuntimeShader(SHADER);
@@ -174,7 +216,14 @@ final class Glass {
         RenderNode extra;
 
         private final RenderNode node = new RenderNode("glass");
-        private final RuntimeShader shader = Glass.newShader();
+        /** Created on first hardware draw that needs it (many surfaces, e.g. off-screen toggles, never do). */
+        private RuntimeShader shader;
+        private boolean shaderTried;
+
+        private RuntimeShader shader() {
+            if (!shaderTried) { shaderTried = true; shader = Glass.newShader(); }
+            return shader;
+        }
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
@@ -228,7 +277,7 @@ final class Glass {
                 RenderEffect fx = null;
                 // G style: no refraction, rim or lens — One UI 9.5 frosted translucent pill (smooth blur + clean tint)
                 boolean g = Ui.gStyle;
-                boolean useShader = shader != null && Glass.shadersOk && !g;
+                boolean useShader = !g && Glass.shadersOk && shader() != null;
                 float br = g ? Ui.dpf(Math.max(blurDp, 22f)) : (blur ? Ui.dpf(blurDp) : 0f);
                 if (br > 0.5f) {
                     if (br != lastBlur || blurEffect == null) {
@@ -324,7 +373,7 @@ final class Glass {
         }
 
         private void setUniforms(float dx, float dy) {
-            RuntimeShader s = shader;
+            RuntimeShader s = shader();
             s.setFloatUniform("s0", a.left + dx, a.top + dy, a.width(), a.height());
             s.setFloatUniform("s0r", Math.min(ra, a.height() / 2f));
             if (!b.isEmpty()) {

@@ -70,6 +70,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             requestPermissions(new String[]{android.Manifest.permission.BLUETOOTH_CONNECT}, 42);
         }
         Img.init(this);
+        Glass.prewarm();
         Player.activity = this;
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
 

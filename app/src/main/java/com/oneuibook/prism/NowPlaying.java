@@ -1505,7 +1505,7 @@ final class NowPlaying extends FrameLayout {
         int old = panel;
         panel = p;
         syncActionButtons(getVisibility() == VISIBLE && openP > 0.5f);
-        if (p == 1) loadLyrics();
+        if (p == 1 && !lyrics.showing(Player.track)) loadLyrics();
         if (p == 2) loadQueue();
         if (p != 0) updatePanelVisibility();
         if (wide) {
@@ -1569,6 +1569,7 @@ final class NowPlaying extends FrameLayout {
             Player.Track now = Player.track;
             if (now == null || t == null || !java.util.Objects.equals(t.id, now.id)) return;
             lyrics.set(r, getContext().getString(R.string.no_lyrics));
+            lyrics.trackId = t.id;
             tick();
         });
     }
@@ -1696,8 +1697,31 @@ final class NowPlaying extends FrameLayout {
         return a.name != null && a.name.equals(b.name) && a.artist != null && a.artist.equals(b.artist);
     }
 
+    private int queueGen;
+
+    /**
+     * Builds queue rows a few at a time: making all 60 rows (with artwork views) in one frame made switching to
+     * the queue tab stutter. The first rows appear at once; the rest follow on the next frames.
+     */
+    private void buildQueueRows(int from, int to, java.util.function.IntConsumer row) {
+        final int gen = queueGen;
+        final int first = Math.min(to, from + 18);
+        for (int i = from; i < first; i++) row.accept(i);
+        Runnable[] step = new Runnable[1];
+        int[] next = {first};
+        step[0] = () -> {
+            if (gen != queueGen || !isAttachedToWindow()) return;
+            int end = Math.min(to, next[0] + 8);
+            for (int i = next[0]; i < end; i++) row.accept(i);
+            next[0] = end;
+            if (end < to) postOnAnimation(step[0]);
+        };
+        if (first < to) postOnAnimation(step[0]);
+    }
+
     private void loadQueue() {
         Context c = getContext();
+        queueGen++;
         queueList.removeAllViews();
         // row of wide translucent toggle capsules (shuffle / repeat / autoplay) queue view
         LinearLayout toggles = new LinearLayout(c);
@@ -1769,7 +1793,7 @@ final class NowPlaying extends FrameLayout {
             }
             int from = Math.max(0, curIdx - 15);
             int to = Math.min(all.size(), from + 60);
-            for (int i = from; i < to; i++) {
+            buildQueueRows(from, to, i -> {
                 Player.Track tr = all.get(i);
                 final int absIdx = i;
                 boolean isCur = (i == curIdx);
@@ -1781,7 +1805,7 @@ final class NowPlaying extends FrameLayout {
                 row.addView(badge, Math.max(0, row.getChildCount() - 1), blp);
                 tapToPlay(row, isCur, () -> { UnifiedPlaylist.jumpTo(absIdx); Spotify.MAIN.postDelayed(this::loadQueue, 80); });
                 queueList.addView(row);
-            }
+            });
             return;
         }
         if (Player.local()) {
@@ -1793,14 +1817,14 @@ final class NowPlaying extends FrameLayout {
             }
             int from = Math.max(0, curIdx - 15);
             int to = Math.min(all.size(), from + 60);
-            for (int i = from; i < to; i++) {
+            buildQueueRows(from, to, i -> {
                 Player.Track tr = all.get(i);
                 final int absIdx = i;
                 boolean isCur = (i == curIdx);
                 View row = queueRow(c, tr.name, tr.artist, tr.artSmall != null ? tr.artSmall : tr.art, isCur);
                 tapToPlay(row, isCur, () -> { LocalMusic.jumpTo(absIdx); Spotify.MAIN.postDelayed(this::loadQueue, 80); });
                 queueList.addView(row);
-            }
+            });
             return;
         }
         if (Player.ytm()) {
@@ -1812,14 +1836,14 @@ final class NowPlaying extends FrameLayout {
             }
             int from = Math.max(0, curIdx - 15);
             int to = Math.min(all.size(), from + 60);
-            for (int i = from; i < to; i++) {
+            buildQueueRows(from, to, i -> {
                 Player.Track tr = all.get(i);
                 final int absIdx = i;
                 boolean isCur = (i == curIdx);
                 View row = queueRow(c, tr.name, tr.artist, tr.artSmall != null ? tr.artSmall : tr.art, isCur);
                 tapToPlay(row, isCur, () -> { YouTubeMusic.jumpTo(absIdx); Spotify.MAIN.postDelayed(this::loadQueue, 80); });
                 queueList.addView(row);
-            }
+            });
             return;
         }
         // Spotify: render immediately from preserved Player.activeQueue if populated so upcoming tracks NEVER disappear on tap!
@@ -2618,6 +2642,16 @@ final class NowPlaying extends FrameLayout {
         private final Paint fade = new Paint();
         private final float gap = Ui.dpf(22);
         private final float transGap = Ui.dpf(4);
+        /** Track whose lyrics are loaded (null while loading / after a reset). */
+        String trackId;
+        private final android.widget.OverScroller fling = new android.widget.OverScroller(getContext());
+        private android.view.VelocityTracker vt;
+        private LinearGradient fadeShader;
+        private int fadeH = -1;
+
+        boolean showing(Player.Track t) {
+            return t != null && res != null && trackId != null && trackId.equals(t.id);
+        }
 
         LyricsView(Context c) {
             super(c);
@@ -2632,6 +2666,8 @@ final class NowPlaying extends FrameLayout {
         }
 
         void set(Lyrics.Result r, String msg) {
+            trackId = null;
+            fling.forceFinished(true);
             res = r;
             message = msg;
             laidW = -1;
@@ -2782,6 +2818,11 @@ final class NowPlaying extends FrameLayout {
                     if (SystemClock.uptimeMillis() > manualUntil) { manual = 0; offset.to(targetOffset()); }
                 }
             }
+            boolean flinging = fling.computeScrollOffset();
+            if (flinging) {
+                manual = fling.getCurrY();
+                manualUntil = SystemClock.uptimeMillis() + 3000;
+            }
             int sc = c.saveLayer(0, 0, getWidth(), getHeight(), null);
             float y = -offset.value - manual + Ui.dpf(16);
             for (int i = 0; i < layouts.size(); i++) {
@@ -2844,26 +2885,56 @@ final class NowPlaying extends FrameLayout {
                     }
                 }
             }
-            fade.setShader(new LinearGradient(0, 0, 0, getHeight(), new int[]{0, 0xFF000000, 0xFF000000, 0},
-                    new float[]{0f, 0.08f, 0.85f, 1f}, Shader.TileMode.CLAMP));
+            if (fadeShader == null || fadeH != getHeight()) {
+                fadeH = getHeight();
+                fadeShader = new LinearGradient(0, 0, 0, fadeH, new int[]{0, 0xFF000000, 0xFF000000, 0},
+                        new float[]{0f, 0.08f, 0.85f, 1f}, Shader.TileMode.CLAMP);
+            }
+            fade.setShader(fadeShader);
             c.drawRect(0, 0, getWidth(), getHeight(), fade);
             c.restoreToCount(sc);
-            if (res.synced && Player.playing && isShown()) postInvalidateOnAnimation();
+            if ((flinging || (res.synced && Player.playing)) && isShown()) postInvalidateOnAnimation();
         }
 
         @Override public boolean onTouchEvent(MotionEvent e) {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     lastY = startY = e.getY();
+                    fling.forceFinished(true);
+                    if (vt == null) vt = android.view.VelocityTracker.obtain(); else vt.clear();
+                    vt.addMovement(e);
                     getParent().requestDisallowInterceptTouchEvent(true);
                     return true;
                 case MotionEvent.ACTION_MOVE:
+                    if (vt != null) vt.addMovement(e);
                     manual += lastY - e.getY();
                     lastY = e.getY();
                     manualUntil = SystemClock.uptimeMillis() + 3000;
                     invalidate();
                     return true;
+                case MotionEvent.ACTION_CANCEL:
+                    if (vt != null) { vt.recycle(); vt = null; }
+                    return true;
                 case MotionEvent.ACTION_UP:
+                    if (vt != null) {
+                        vt.addMovement(e);
+                        vt.computeCurrentVelocity(1000);
+                        float vy = -vt.getYVelocity();
+                        vt.recycle();
+                        vt = null;
+                        if (Math.abs(vy) > android.view.ViewConfiguration.get(getContext()).getScaledMinimumFlingVelocity()
+                                && Math.abs(e.getY() - startY) >= Ui.dpf(8)) {
+                            // keep gliding after the finger lifts instead of stopping dead
+                            float total = 0;
+                            for (int i = 0; i < layouts.size(); i++) total += blockHeight(i) + gap;
+                            int min = (int) (-offset.value - Ui.dpf(16));
+                            int max = (int) Math.max(min, total - offset.value - getHeight() * 0.3f);
+                            fling.fling(0, (int) manual, 0, (int) vy, 0, 0, min, max);
+                            manualUntil = SystemClock.uptimeMillis() + 3000;
+                            postInvalidateOnAnimation();
+                            return true;
+                        }
+                    }
                     if (Math.abs(e.getY() - startY) < Ui.dpf(8) && res != null && res.synced) {
                         float y = -offset.value - manual + Ui.dpf(16);
                         for (int i = 0; i < layouts.size(); i++) {
