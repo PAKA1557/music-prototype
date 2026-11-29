@@ -17,3 +17,6 @@ tests/ui/.cache/# local work notes (contain local paths)
 *.webm
 *.avi
 Screen_Recording_*
+
+# build outputs kept for tests
+/1/
