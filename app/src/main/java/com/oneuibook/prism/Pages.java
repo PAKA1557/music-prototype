@@ -3456,61 +3456,128 @@ final class Pages {
     /** All song results for a search, loading the next page automatically as the end comes into view. */
     static final class SongResultsPage extends Page {
         private final String query;
-        private final List<Widgets.Item> songs = new ArrayList<>();
+        /** Set when the search is about an artist: their songs first, everything else under "Recommended". */
+        private final String artistId, artistName;
+        private final List<Widgets.Item> songs = new ArrayList<>();   // artist's songs (or all songs when no artist)
+        private final List<Widgets.Item> recs = new ArrayList<>();
         private String cont;
         private boolean loading;
-        private LinearLayout list;
-        private View spinner;
+        private int pages;
+        private LinearLayout list, recList;
+        private View recHeader, spinner;
 
         SongResultsPage(MainActivity m, String query, YouTubeMusic.SearchBundle bundle) {
             super(m, m.getString(R.string.songs), true);
             this.query = query;
-            songs.addAll(bundle.tracks);
+            Widgets.Item artist = YouTubeMusic.searchedArtist(bundle, query);
+            artistId = artist == null ? null : artist.id;
+            artistName = artist == null ? null : artist.title;
+            route(bundle.tracks);
             cont = bundle.songsCont == null ? "" : bundle.songsCont;
             back = true;
             headerIcons = new int[0];
         }
 
+        private boolean artistMode() { return artistName != null && !artistName.isEmpty(); }
+
+        private static boolean has(List<Widgets.Item> l, String id) {
+            if (id == null) return false;
+            for (Widgets.Item x : l) if (id.equals(x.id)) return true;
+            return false;
+        }
+
+        /** Files new songs under the artist or "Recommended"; returns {added to songs, added to recs}. */
+        private int[] route(List<Widgets.Item> items) {
+            int a = 0, r = 0;
+            for (Widgets.Item it : items) {
+                if (has(songs, it.id) || has(recs, it.id)) continue;
+                if (!artistMode() || YouTubeMusic.isByArtist(it, artistId, artistName)) { songs.add(it); a++; }
+                else { recs.add(it); r++; }
+            }
+            return new int[]{a, r};
+        }
+
         @Override void build() {
             MainActivity m = main;
-            content.addView(Widgets.caption(m, "\u201C" + query + "\u201D"));
+            if (artistMode()) content.addView(Widgets.section(m, m.getString(R.string.artist_songs_title, artistName)));
+            else content.addView(Widgets.caption(m, "\u201C" + query + "\u201D"));
             list = new LinearLayout(m);
             list.setOrientation(LinearLayout.VERTICAL);
             content.addView(list, Widgets.MW);
-            addRows(0, songs.size());
+            recHeader = Widgets.section(m, m.getString(R.string.search_recommended));
+            content.addView(recHeader);
+            recList = new LinearLayout(m);
+            recList.setOrientation(LinearLayout.VERTICAL);
+            content.addView(recList, Widgets.MW);
+            addRows(list, songs, 0, songs.size());
+            addRows(recList, recs, 0, recs.size());
+            recHeader.setVisibility(recs.isEmpty() ? View.GONE : View.VISIBLE);
             spinner = Widgets.spinner(m, 72);
             spinner.setVisibility(cont.isEmpty() ? View.GONE : View.INVISIBLE);
             content.addView(spinner);
+            if (artistMode()) {
+                // the artist page's full song list, when YouTube Music gives one, goes to the top section
+                YouTubeMusic.fetchArtistSongs(artistId, artistName, extra -> {
+                    if (!isAttachedToWindow() || extra.isEmpty()) return;
+                    int before = songs.size();
+                    List<Widgets.Item> fresh = new ArrayList<>();
+                    for (Widgets.Item it : extra) if (!has(songs, it.id)) fresh.add(it);
+                    // a song already filed under "Recommended" by mistake moves up
+                    for (Widgets.Item it : fresh) {
+                        for (int i = recs.size() - 1; i >= 0; i--) if (it.id != null && it.id.equals(recs.get(i).id)) { recs.remove(i); recList.removeViewAt(i); }
+                    }
+                    songs.addAll(fresh);
+                    keepPlace(() -> addRows(list, songs, before, songs.size()));
+                    recHeader.setVisibility(recs.isEmpty() ? View.GONE : View.VISIBLE);
+                });
+            }
             post(() -> onScrolled(scroll.getScrollY()));
         }
 
-        private void addRows(int from, int to) {
+        private void addRows(LinearLayout into, List<Widgets.Item> src, int from, int to) {
             MainActivity m = main;
             for (int i = from; i < to; i++) {
                 final int idx = i;
-                Widgets.Item it = songs.get(i);
-                list.addView(Widgets.trackRow(m, it, 0, v -> m.playList(songs, idx, query), v -> m.trackMenu(it, v)), Widgets.MW);
+                Widgets.Item it = src.get(i);
+                into.addView(Widgets.trackRow(m, it, 0, v -> m.playList(src, idx, query), v -> m.trackMenu(it, v)), Widgets.MW);
             }
         }
 
+        /** Adds rows to the artist section without the list jumping when the reader is already further down. */
+        private void keepPlace(Runnable addRows) {
+            int y = scroll.getScrollY();
+            boolean below = y > list.getBottom() - scroll.getHeight() / 3;
+            int h0 = list.getHeight();
+            addRows.run();
+            if (!below) return;
+            list.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                    list.removeOnLayoutChangeListener(this);
+                    int d = list.getHeight() - h0;
+                    if (d > 0) scroll.scrollBy(0, d);
+                }
+            });
+        }
+
         @Override void onScrolled(int y) {
-            // fetch the next page once the last ~1.5 screens come into view
+            // fetch the next page once the last ~1.5 screens come into view; for an artist, also keep reading a few
+            // pages up front so their songs gather at the top before "Recommended" begins
             if (loading || cont.isEmpty() || list == null) return;
             int remaining = content.getHeight() - (y + scroll.getHeight());
-            if (remaining > Ui.screenH * 1.5f) return;
+            boolean eager = artistMode() && pages < 4 && songs.size() < 40;
+            if (!eager && remaining > Ui.screenH * 1.5f) return;
             loading = true;
             spinner.setVisibility(View.VISIBLE);
             YouTubeMusic.searchSongsMore(cont, (items, next) -> {
                 loading = false;
-                int start = songs.size();
-                for (Widgets.Item it : items) {
-                    boolean dup = false;
-                    for (Widgets.Item x : songs) if (x.id != null && x.id.equals(it.id)) { dup = true; break; }
-                    if (!dup) songs.add(it);
-                }
-                cont = songs.size() == start ? "" : next;
+                pages++;
+                int s0 = songs.size(), r0 = recs.size();
+                int[] n = route(items);
+                cont = n[0] + n[1] == 0 ? "" : next;
                 if (!isAttachedToWindow()) return;
-                addRows(start, songs.size());
+                if (n[0] > 0) keepPlace(() -> addRows(list, songs, s0, songs.size()));
+                addRows(recList, recs, r0, recs.size());
+                recHeader.setVisibility(recs.isEmpty() ? View.GONE : View.VISIBLE);
                 spinner.setVisibility(cont.isEmpty() ? View.GONE : View.INVISIBLE);
                 // short pages: keep filling until the screen is full
                 post(() -> onScrolled(scroll.getScrollY()));

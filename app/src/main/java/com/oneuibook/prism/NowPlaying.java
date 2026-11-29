@@ -326,9 +326,9 @@ final class NowPlaying extends FrameLayout {
         List<GlassMenu.Entry> e = new ArrayList<>();
         if (t.albumUri != null) e.add(new GlassMenu.Entry(c.getString(R.string.go_album), Icons.ALBUM, false, () -> main.openUri(t.albumUri, t.album)));
         if (t.artistUri != null) e.add(new GlassMenu.Entry(c.getString(R.string.go_artist), Icons.ARTIST, false, () -> main.openUri(t.artistUri, t.artist)));
-        if (!Player.local() && !Player.ytm()) {
+        if (!Player.local()) {
             e.add(new GlassMenu.Entry(c.getString(Player.liked ? R.string.unlike : R.string.like), Player.liked ? Icons.HEART_FILL : Icons.HEART, false, Player::toggleLike));
-            e.add(new GlassMenu.Entry(c.getString(R.string.open_in_spotify), Icons.LINK, false, () -> Player.openInSpotify(t.uri)));
+            if (!Player.ytm()) e.add(new GlassMenu.Entry(c.getString(R.string.open_in_spotify), Icons.LINK, false, () -> Player.openInSpotify(t.uri)));
         }
         e.add(new GlassMenu.Entry(c.getString(R.string.up_next), Icons.LIST, false, () -> openPanel(2)));
         e.add(new GlassMenu.Entry(c.getString(R.string.set_lyrics), Icons.LYRICS, false, () -> openPanel(1)));
@@ -1421,18 +1421,13 @@ final class NowPlaying extends FrameLayout {
             }
             return;
         }
-        String fmt = spec.formatLine();
-        String shortFmt = fmt.replace(" · ", " ").replace(" / ", "/").replace("USB Bit-Perfect", "USB BP");
+        // Just the tier, in words: the codec / bit depth / sample-rate detail lives in the sheet the badge opens.
+        // (It used to print the whole output spec, e.g. "HI-RES+ · SSC-UHQ 24bit/96kHz", which read like a log line.)
         String label = "";
-        if (tier == AudioInfo.TIER_MASTER) {
-            label = shortFmt.isEmpty() ? "HI-RES MASTER" : ("MASTER · " + shortFmt);
-        } else if (tier == AudioInfo.TIER_BLUE) {
-            label = shortFmt.isEmpty() ? "HI-RES+ · NPU" : ("HI-RES+ · " + shortFmt);
-        } else if (tier == AudioInfo.TIER_GOLD) {
-            label = shortFmt.isEmpty() ? "HI-RES · NPU" : ("HI-RES · " + shortFmt);
-        } else if (spec.external && !shortFmt.isEmpty()) {
-            label = shortFmt;
-        }
+        if (tier == AudioInfo.TIER_MASTER) label = "Master";
+        else if (tier == AudioInfo.TIER_BLUE) label = "Hi-Res+";
+        else if (tier == AudioInfo.TIER_GOLD) label = "Hi-Res";
+        else if (spec.external && spec.codec != null && !spec.codec.isEmpty()) label = spec.codec;
         boolean show = !label.isEmpty();
         boolean changed = !label.equals(lastBadgeLabel) || tier != lastBadgeTier;
         lastBadgeLabel = label;
@@ -1946,7 +1941,7 @@ final class NowPlaying extends FrameLayout {
         } else if (YouTubeMusic.isYtm(t) && t.artist != null && !t.artist.isEmpty() && !"YouTube Music".equals(t.artist)) {
             e.add(new GlassMenu.Entry(c.getString(R.string.go_artist), Icons.ARTIST, false, () -> { close(); main.openYtmArtistByName(t.artist); }));
         }
-        if (!Player.local() && !Player.ytm()) {
+        if (!Player.local()) {
             e.add(new GlassMenu.Entry(c.getString(Player.liked ? R.string.unlike : R.string.like), Player.liked ? Icons.HEART_FILL : Icons.HEART, false, Player::toggleLike));
         }
         if (!Player.local() && !Player.ytm() && t.uri != null && t.uri.startsWith("spotify:track:")) {

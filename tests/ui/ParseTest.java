@@ -97,4 +97,30 @@ public class ParseTest {
         assertTrue(g.getString("electronic"), g.getString("electronic").endsWith("p:댄스 및 일렉트로닉"));
         assertTrue(g.getString("ballad").endsWith("p:발라드"));
     }
+
+    private static Widgets.Item song(String artist, String artistUri) {
+        Widgets.Item it = new Widgets.Item();
+        it.type = "track";
+        it.id = artist + Math.random();
+        it.subtitle = "노래 • " + artist + " • 3:20";
+        it.track = new Player.Track();
+        it.track.artist = artist;
+        it.track.artistUri = artistUri;
+        return it;
+    }
+
+    @Test public void artistSongsSplitFromOthers() {
+        String id = "UCIOdfgVAkc_8rxhRAz9WRDw";
+        assertTrue(YouTubeMusic.isByArtist(song("Britney Spears", null), id, "Britney Spears"));
+        assertTrue(YouTubeMusic.isByArtist(song("Other", "ytm:browse:" + id), id, "Britney Spears"));
+        assertTrue(YouTubeMusic.isByArtist(song("will.i.am & Britney Spears", null), id, "britney spears"));
+        assertTrue(YouTubeMusic.isByArtist(song("Elton John, Britney Spears", null), id, "Britney Spears"));
+        assertFalse(YouTubeMusic.isByArtist(song("Melanie Martinez", "ytm:browse:UCxxxx"), id, "Britney Spears"));
+        assertFalse(YouTubeMusic.isByArtist(song("Britney Spears Tribute Band", null), id, "Britney Spears"));
+        YouTubeMusic.SearchBundle b = new YouTubeMusic.SearchBundle();
+        Widgets.Item a = new Widgets.Item(); a.type = "ytm_artist"; a.title = "Britney Spears"; a.id = id;
+        b.artists.add(a);
+        assertSame(a, YouTubeMusic.searchedArtist(b, "britney  spears"));
+        assertNull(YouTubeMusic.searchedArtist(b, "britney spears toxic"));
+    }
 }

@@ -214,6 +214,11 @@ final class Glass {
         boolean blur = true;
         /** Optional node (in host-local coordinates) composited over the backdrop before refraction. */
         RenderNode extra;
+        /**
+         * Host-local area the shape will stay inside while it animates (empty = just the shape). The offscreen layer
+         * behind blur / refraction is sized from this, so a growing menu doesn't reallocate a GPU texture every frame.
+         */
+        final RectF layerBounds = new RectF();
 
         private final RenderNode node = new RenderNode("glass");
         /** Created on first hardware draw that needs it (many surfaces, e.g. off-screen toggles, never do). */
@@ -270,6 +275,7 @@ final class Glass {
                 tmp.set(a);
                 if (!b.isEmpty()) tmp.union(b);
                 if (!c.isEmpty()) tmp.union(c);
+                if (!layerBounds.isEmpty()) tmp.union(layerBounds);
                 float[] off = backdrop != null ? offsetIn(host, backdrop) : new float[]{0f, 0f};
                 int w = (int) Math.ceil(tmp.width() + pad * 2), h = (int) Math.ceil(tmp.height() + pad * 2);
                 float ox = tmp.left - pad, oy = tmp.top - pad;

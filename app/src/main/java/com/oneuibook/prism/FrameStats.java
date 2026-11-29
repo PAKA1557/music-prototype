@@ -27,7 +27,7 @@ final class FrameStats {
     /** Per-activity state tag; written on the UI thread, read on the metrics thread. */
     private static volatile String screen = "start";
     private static volatile long lastScrollAt;
-    private static volatile int transitions;
+    private static volatile int transitions, menus;
     private static volatile boolean playerOpen;
 
     private static HandlerThread thread;
@@ -52,10 +52,13 @@ final class FrameStats {
     static void transitionStarted() { transitions++; }
     static void transitionEnded() { if (transitions > 0) transitions--; }
     static void setPlayerOpen(boolean open) { playerOpen = open; }
+    static void menuMorphStarted() { menus++; }
+    static void menuMorphEnded() { if (menus > 0) menus--; }
 
     private static String tag() {
         String state;
-        if (transitions > 0) state = "화면 전환";
+        if (menus > 0) state = "메뉴 열기·닫기";
+        else if (transitions > 0) state = "화면 전환";
         else if (SystemClock.uptimeMillis() - lastScrollAt < 150) state = "스크롤";
         else state = "정지";
         return (playerOpen ? "재생 화면" : screen) + " · " + state;

@@ -741,7 +741,22 @@ final class Player {
     }
 
     static void toggleLike() {
-        if (track == null || local() || ytm()) return;
+        if (track == null || local()) return;
+        if (ytm()) {
+            if (!YouTubeMusic.signedIn(activity)) { toast(R.string.ytm_like_signin); return; }
+            final Track t = track;
+            final boolean want = !liked;
+            liked = want;
+            LIKED_CACHE.put(t.id, want);
+            notifyAll0();
+            YouTubeMusic.setLiked(t, want, ok -> {
+                if (ok) { toast(want ? R.string.ytm_liked_added : R.string.ytm_liked_removed); return; }
+                LIKED_CACHE.put(t.id, !want);
+                if (track != null && t.id.equals(track.id)) { liked = !want; notifyAll0(); }
+                toast(R.string.action_failed);
+            });
+            return;
+        }
         final boolean now = !liked;
         liked = now;
         if (track.id != null) LIKED_CACHE.put(track.id, now);

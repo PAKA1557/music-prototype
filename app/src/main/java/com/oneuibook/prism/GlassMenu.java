@@ -128,6 +128,7 @@ final class GlassMenu extends FrameLayout {
         p.damping = Ui.gStyle ? 0.78f : 0.68f;
         p.onUpdate = this::onProgress;
         p.onEnd = () -> {
+            if (morphing) { morphing = false; FrameStats.menuMorphEnded(); }
             if (closing) {
                 if (fromHeader) main.header.setPillHidden(false);
                 restoreSource();
@@ -142,6 +143,13 @@ final class GlassMenu extends FrameLayout {
     }
 
     private boolean fromHeader;
+    /** True while the open / close spring runs (for the frame meter). */
+    private boolean morphing;
+
+    private void startMorph(float to) {
+        if (!morphing) { morphing = true; FrameStats.menuMorphStarted(); }
+        p.to(to);
+    }
 
     private static RectF headerPillInRoot(MainActivity m) {
         float[] o = Glass.abs(m.header);
@@ -170,7 +178,7 @@ final class GlassMenu extends FrameLayout {
             float left = (W - w) / 2f, bottom = H - Ui.navInset - Ui.dpf(12);
             target.set(left, bottom - h, left + w, bottom);
             list.layout((int) target.left, (int) target.top, (int) target.right, (int) target.bottom);
-            if (!closing && p.target == 0f && p.value == 0f) p.to(1f);
+            if (!closing && p.target == 0f && p.value == 0f) startMorph(1f);
             return;
         }
         boolean below = anchor.centerY() < H * 0.55f;
@@ -181,7 +189,7 @@ final class GlassMenu extends FrameLayout {
         top = Ui.clamp(top, Ui.statusInset + Ui.dpf(4), H - Ui.dpf(12) - h);
         target.set(left, top, left + w, top + h);
         list.layout((int) left, (int) top, (int) left + w, (int) top + h);
-        if (!closing && p.target == 0f && p.value == 0f) p.to(1f);
+        if (!closing && p.target == 0f && p.value == 0f) startMorph(1f);
     }
 
     /**
@@ -270,6 +278,7 @@ final class GlassMenu extends FrameLayout {
     }
 
     @Override protected void onDetachedFromWindow() {
+        if (morphing) { morphing = false; FrameStats.menuMorphEnded(); }
         restoreSource();
         super.onDetachedFromWindow();
     }
@@ -299,6 +308,13 @@ final class GlassMenu extends FrameLayout {
     }
 
     @Override protected void dispatchDraw(Canvas c) {
+        // one fixed-size blur layer for the whole morph (the drop's path from the button to the open menu, plus the
+        // spring's overshoot) instead of a new, slightly bigger texture on every frame
+        if (!target.isEmpty()) {
+            glass.layerBounds.set(target);
+            glass.layerBounds.union(anchor);
+            glass.layerBounds.inset(-target.width() * 0.1f, -target.height() * 0.1f);
+        }
         glass.shapes(cur, Math.min(blobRadius, Math.min(cur.width(), cur.height()) / 2f), null, 0, null, 0);
         // what the glass refracts: the player (when open over it) plus the button's own glyphs, which sink into
         // the drop and dissolve as it swells, and surface again as it shrinks back
@@ -338,7 +354,7 @@ final class GlassMenu extends FrameLayout {
         closing = true;
         p.stiffness = 380f;
         p.damping = 0.9f;
-        p.to(0f);
+        startMorph(0f);
     }
 
     static boolean dismissAny(ViewGroup root) {

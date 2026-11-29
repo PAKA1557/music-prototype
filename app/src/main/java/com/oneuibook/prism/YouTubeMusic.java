@@ -534,6 +534,52 @@ final class YouTubeMusic {
     }
 
     // ---------------------------------------------------------------- InnerTube requests
+    /**
+     * The web player's current version. YouTube Music decides which features a client gets by this number, and a
+     * build that kept sending a 2025 version stopped receiving newer pages (e.g. this year's Recap). It is read from
+     * music.youtube.com itself at most once a day and remembered; the constant is only the first-run fallback.
+     */
+    private static final String DEFAULT_CLIENT_VERSION = "1.20261124.13.00";
+    private static volatile String clientVersion;
+    private static volatile boolean versionRefreshing;
+
+    static String clientVersion() {
+        String v = clientVersion;
+        if (v == null) {
+            v = app == null ? null : MainActivity.prefs(app).getString("ytm_client_version", null);
+            if (v == null || !v.matches("1\\.\\d{8}\\.\\d{2}\\.\\d{2}") || v.compareTo(DEFAULT_CLIENT_VERSION) < 0) v = DEFAULT_CLIENT_VERSION;
+            clientVersion = v;
+        }
+        refreshClientVersion();
+        return v;
+    }
+
+    private static void refreshClientVersion() {
+        if (app == null || versionRefreshing || testFixtures != null) return;
+        long last = MainActivity.prefs(app).getLong("ytm_client_version_at", 0L);
+        if (System.currentTimeMillis() - last < 24L * 3600_000L) return;
+        versionRefreshing = true;
+        IO.execute(() -> {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new java.net.URL(ORIGIN + "/").openConnection();
+                c.setConnectTimeout(8000);
+                c.setReadTimeout(8000);
+                c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36");
+                String html = c.getResponseCode() == 200 ? Spotify.read(c.getInputStream()) : "";
+                c.disconnect();
+                java.util.regex.Matcher m = java.util.regex.Pattern
+                        .compile("\"INNERTUBE_CLIENT_VERSION\":\"(1\\.\\d{8}\\.\\d{2}\\.\\d{2})\"").matcher(html);
+                android.content.SharedPreferences.Editor e = MainActivity.prefs(app).edit().putLong("ytm_client_version_at", System.currentTimeMillis());
+                if (m.find() && m.group(1).compareTo(clientVersion()) >= 0) {
+                    clientVersion = m.group(1);
+                    e.putString("ytm_client_version", m.group(1));
+                }
+                e.apply();
+            } catch (Exception ignored) {
+            } finally { versionRefreshing = false; }
+        });
+    }
+
     private static JSONObject webRemixContext() throws Exception { return webRemixContext(null); }
 
     /** {@code glOverride}: search another market's catalogue ranking (e.g. "US" for Pop) instead of the device's. */
@@ -545,7 +591,7 @@ final class YouTubeMusic {
         return new JSONObject()
                 .put("client", new JSONObject()
                         .put("clientName", "WEB_REMIX")
-                        .put("clientVersion", "1.20250317.01.00")
+                        .put("clientVersion", clientVersion())
                         .put("hl", hl)
                         .put("gl", gl));
     }
@@ -583,6 +629,58 @@ final class YouTubeMusic {
         }
         if (r == null) r = postJson(url, body, null, false);
         return r;
+    }
+
+    // ---------------------------------------------------------------- Like (thumbs up = "Liked music")
+    /** Reads whether the signed-in user has liked this song (the "next" endpoint carries likeButtonRenderer). */
+    static void fetchLikeStatus(Player.Track t) {
+        if (t == null || testFixtures != null || !signedIn(app)) return;
+        final String id = t.id;
+        final String vid = sanitizeVideoId(videoIdOf(t.uri));
+        if (vid.isEmpty()) return;
+        IO.execute(() -> {
+            try {
+                JSONObject req = new JSONObject().put("context", webRemixContext()).put("videoId", vid);
+                JSONObject res = postJson(API_BASE + "next?prettyPrint=false", req, null, true);
+                if (res == null) return;
+                List<JSONObject> btns = new ArrayList<>();
+                collectByKey(res, "likeButtonRenderer", btns);
+                for (JSONObject b : btns) {
+                    JSONObject tg = b.optJSONObject("target");
+                    if (tg != null && !vid.equals(tg.optString("videoId", vid))) continue;
+                    String st = b.optString("likeStatus", "");
+                    if (st.isEmpty()) continue;
+                    final boolean val = "LIKE".equals(st);
+                    Player.LIKED_CACHE.put(id, val);
+                    Spotify.MAIN.post(() -> {
+                        if (Player.track != null && id.equals(Player.track.id) && Player.liked != val) {
+                            Player.liked = val;
+                            Player.notifyAll0();
+                        }
+                    });
+                    return;
+                }
+            } catch (Exception ignored) {}
+        });
+    }
+
+    /** Adds to / removes from "Liked music". Returns false (on the IO thread) when YouTube refused it. */
+    static void setLiked(Player.Track t, boolean like, Consumer<Boolean> done) {
+        final String vid = t == null ? "" : sanitizeVideoId(videoIdOf(t.uri));
+        if (vid.isEmpty() || !signedIn(app) || testFixtures != null) {
+            Spotify.MAIN.post(() -> done.accept(testFixtures != null));
+            return;
+        }
+        IO.execute(() -> {
+            boolean ok = false;
+            try {
+                JSONObject req = new JSONObject().put("context", webRemixContext())
+                        .put("target", new JSONObject().put("videoId", vid));
+                ok = postJson(API_BASE + (like ? "like/like" : "like/removelike") + "?prettyPrint=false", req, null, true) != null;
+            } catch (Exception ignored) {}
+            final boolean r = ok;
+            Spotify.MAIN.post(() -> done.accept(r));
+        });
     }
 
     /** Per-thread: parallel searches must not see each other's status codes. */
@@ -662,7 +760,7 @@ final class YouTubeMusic {
         c.setRequestProperty("X-Origin", ORIGIN);
         c.setRequestProperty("Referer", ORIGIN + "/");
         c.setRequestProperty("X-YouTube-Client-Name", "67");
-        c.setRequestProperty("X-YouTube-Client-Version", "1.20250317.01.00");
+        c.setRequestProperty("X-YouTube-Client-Version", clientVersion());
         if (userAgent != null) c.setRequestProperty("User-Agent", userAgent);
         if (sendAuth && app != null) {
             String ck = cookie(app);
@@ -1016,6 +1114,83 @@ final class YouTubeMusic {
             b.geoBlocked = true;
         }
         return b;
+    }
+
+    // ---------------------------------------------------------------- Artist search
+    /** The artist a search is about: the top result when it is an artist, or an artist named exactly like the query. */
+    static Widgets.Item searchedArtist(SearchBundle b, String query) {
+        if (b == null) return null;
+        if (b.topResult != null && "ytm_artist".equals(b.topResult.type)) return b.topResult;
+        String q = normName(query);
+        for (Widgets.Item a : b.artists) if ("ytm_artist".equals(a.type) && !q.isEmpty() && q.equals(normName(a.title))) return a;
+        return null;
+    }
+
+    /** Lower-case letters and digits only, so "Britney Spears", "britney  spears" and "BRITNEY-SPEARS" compare equal. */
+    static String normName(String s) {
+        if (s == null) return "";
+        StringBuilder sb = new StringBuilder();
+        String l = s.toLowerCase(Locale.ROOT);
+        for (int i = 0; i < l.length(); i++) { char ch = l.charAt(i); if (Character.isLetterOrDigit(ch)) sb.append(ch); }
+        return sb.toString();
+    }
+
+    /** Whether a song row is by this artist (as main or credited artist), by channel id or by name. */
+    static boolean isByArtist(Widgets.Item it, String artistId, String artistName) {
+        if (it == null) return false;
+        Player.Track t = it.track;
+        String id = normalizeArtistBrowseId(artistId == null ? "" : artistId);
+        if (t != null && t.artistUri != null && !id.isEmpty() && t.artistUri.endsWith(id)) return true;
+        String want = normName(artistName);
+        if (want.isEmpty()) return false;
+        String names = t != null && t.artist != null && !t.artist.isEmpty() ? t.artist : cleanSubtitleArtist(it.subtitle);
+        if (names == null) return false;
+        for (String part : names.split("(?i),|&|·|•|/|\\bfeat\\.?|\\bft\\.?|\\bwith\\b|\\band\\b|\\bx\\b|그리고")) {
+            if (want.equals(normName(part))) return true;
+        }
+        return want.equals(normName(names));
+    }
+
+    /**
+     * The artist page's own "Songs" list (signed-in pages carry it; it links to a playlist of all their songs).
+     * Calls back on the main thread with the songs found (possibly empty).
+     */
+    static void fetchArtistSongs(String artistId, String artistName, Consumer<List<Widgets.Item>> cb) {
+        final String bid = normalizeArtistBrowseId(artistId == null ? "" : artistId);
+        if (bid.isEmpty() || testFixtures != null) { Spotify.MAIN.post(() -> cb.accept(new ArrayList<>())); return; }
+        IO.execute(() -> {
+            List<Widgets.Item> out = new ArrayList<>();
+            try {
+                JSONObject req = new JSONObject().put("context", webRemixContext()).put("browseId", bid);
+                JSONObject res = postJsonPreferAuth(API_BASE + "browse?prettyPrint=false", req);
+                List<JSONObject> shelves = new ArrayList<>();
+                if (res != null) collectByKey(res, "musicShelfRenderer", shelves);
+                String allSongs = "";
+                for (JSONObject sh : shelves) {
+                    List<Widgets.Item> items = new ArrayList<>();
+                    extractAnyItemsRecursive(sh.opt("contents"), items, 30);
+                    for (Widgets.Item it : items) if (it.track != null && !containsId(out, it.id)) out.add(it);
+                    if (allSongs.isEmpty()) {
+                        String[] f = firstBrowse(sh.optJSONObject("bottomEndpoint"));
+                        if (f == null) f = firstBrowse(sh.optJSONObject("title"));
+                        if (f != null && f[0].startsWith("VL")) allSongs = f[0];
+                    }
+                }
+                if (!allSongs.isEmpty()) {
+                    JSONObject preq = new JSONObject().put("context", webRemixContext()).put("browseId", allSongs);
+                    JSONObject pres = postJsonPreferAuth(API_BASE + "browse?prettyPrint=false", preq);
+                    if (pres != null) {
+                        List<Widgets.Item> items = new ArrayList<>();
+                        extractAnyItemsRecursive(pres, items, 200);
+                        for (Widgets.Item it : items) if (it.track != null && !containsId(out, it.id)) out.add(it);
+                    }
+                }
+            } catch (Exception ignored) {}
+            // keep only their songs: the page can carry other people's tracks (e.g. "Fans might also like")
+            List<Widgets.Item> mine = new ArrayList<>();
+            for (Widgets.Item it : out) if (isByArtist(it, bid, artistName)) mine.add(it);
+            Spotify.MAIN.post(() -> cb.accept(mine));
+        });
     }
 
     // ---------------------------------------------------------------- Explore genres
@@ -2661,9 +2836,11 @@ final class YouTubeMusic {
         Player.progress = seekTo;
         Player.stamp = SystemClock.elapsedRealtime();
         Player.deviceName = app == null ? "YouTube Music" : app.getString(R.string.this_device);
-        Player.liked = false;
+        Boolean knownLike = Player.LIKED_CACHE.get(t.id);
+        Player.liked = knownLike != null && knownLike;
         if (changed) {
             Recap.recordPlay(app, t);
+            if (knownLike == null) fetchLikeStatus(t);
             for (Runnable r : new ArrayList<>(Player.trackListeners)) r.run();
         }
         Player.notifyAll0();

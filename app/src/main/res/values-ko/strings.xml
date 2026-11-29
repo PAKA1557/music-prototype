@@ -512,4 +512,9 @@
     <string name="diag_copy">복사</string>
     <string name="diag_copied">복사했어요</string>
     <string name="diag_reset">초기화</string>
+    <string name="ytm_like_signin">좋아요를 누르려면 YouTube Music에 로그인하세요</string>
+    <string name="ytm_liked_added">좋아요 표시한 음악에 추가했어요</string>
+    <string name="ytm_liked_removed">좋아요 표시한 음악에서 삭제했어요</string>
+    <string name="search_recommended">추천 음악</string>
+    <string name="artist_songs_title">%1$s의 노래</string>
 </resources>

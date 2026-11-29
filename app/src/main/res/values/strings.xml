@@ -512,4 +512,9 @@
     <string name="diag_copy">Copy</string>
     <string name="diag_copied">Copied</string>
     <string name="diag_reset">Reset</string>
+    <string name="ytm_like_signin">Sign in to YouTube Music to like songs</string>
+    <string name="ytm_liked_added">Added to Liked music</string>
+    <string name="ytm_liked_removed">Removed from Liked music</string>
+    <string name="search_recommended">Recommended</string>
+    <string name="artist_songs_title">%1$s songs</string>
 </resources>
