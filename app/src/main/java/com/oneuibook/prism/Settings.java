@@ -440,7 +440,9 @@ final class Settings {
             MainActivity.prefs(c).edit().putString("app_icon", key).apply();
             try {
                 android.content.pm.PackageManager pm = c.getPackageManager();
-                String pkg = c.getPackageName();
+                // class package, not the application id: aliases keep their class names when the app id is renamed
+                String pkg = MainActivity.class.getPackage().getName();
+                String appId = c.getPackageName();
                 String[][] map = {
                         {"classic", pkg + ".LauncherClassic"},
                         {"neon", pkg + ".LauncherNeon"},
@@ -449,14 +451,14 @@ final class Settings {
                 // Enable target alias FIRST before disabling the others so Android never sees 0 launcher activities
                 for (String[] m : map) {
                     if (m[0].equals(key)) {
-                        pm.setComponentEnabledSetting(new android.content.ComponentName(pkg, m[1]),
+                        pm.setComponentEnabledSetting(new android.content.ComponentName(appId, m[1]),
                                 android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
                                 android.content.pm.PackageManager.DONT_KILL_APP);
                     }
                 }
                 for (String[] m : map) {
                     if (!m[0].equals(key)) {
-                        pm.setComponentEnabledSetting(new android.content.ComponentName(pkg, m[1]),
+                        pm.setComponentEnabledSetting(new android.content.ComponentName(appId, m[1]),
                                 android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                                 android.content.pm.PackageManager.DONT_KILL_APP);
                     }
@@ -1296,22 +1298,24 @@ final class Settings {
             g.row(Icons.NOTE, Ui.ACCENT, m.getString(R.string.music_service), "Spotify · YouTube Music · " + m.getString(R.string.source_local), false, null);
             g.row(Icons.LYRICS, Ui.ACCENT, m.getString(R.string.lyrics_source), "LRCLIB · NetEase · QQ · Kugou · SimpMusic · lyrics.ovh", false, null);
             content.addView(g, Widgets.MW);
-            // updates from the GitHub releases
-            Widgets.Group u = new Widgets.Group(m, m.getString(R.string.upd_group));
-            View[] holder = new View[1];
-            View checkRow = u.row(Icons.DOWNLOAD, Ui.ACCENT, m.getString(R.string.upd_check), MainActivity.VERSION, true, v -> {
-                Object tv = holder[0].getTag();
-                if (tv instanceof TextView) ((TextView) tv).setText(R.string.loading);
-                Updater.check((r, err) -> {
-                    String s = err != null ? m.getString(R.string.upd_failed) : r == null ? m.getString(R.string.upd_latest) : m.getString(R.string.upd_available, r.version);
-                    if (tv instanceof TextView) ((TextView) tv).setText(s);
-                    else Toast.makeText(m, s, Toast.LENGTH_SHORT).show();
-                    if (r != null) Updater.offer(m, r);
+            // updates from the GitHub releases (upstream build only: a modified build can't install them)
+            if (Updater.upstreamBuild(m)) {
+                Widgets.Group u = new Widgets.Group(m, m.getString(R.string.upd_group));
+                View[] holder = new View[1];
+                View checkRow = u.row(Icons.DOWNLOAD, Ui.ACCENT, m.getString(R.string.upd_check), MainActivity.VERSION, true, v -> {
+                    Object tv = holder[0].getTag();
+                    if (tv instanceof TextView) ((TextView) tv).setText(R.string.loading);
+                    Updater.check((r, err) -> {
+                        String s = err != null ? m.getString(R.string.upd_failed) : r == null ? m.getString(R.string.upd_latest) : m.getString(R.string.upd_available, r.version);
+                        if (tv instanceof TextView) ((TextView) tv).setText(s);
+                        else Toast.makeText(m, s, Toast.LENGTH_SHORT).show();
+                        if (r != null) Updater.offer(m, r);
+                    });
                 });
-            });
-            holder[0] = checkRow;
-            toggleRow(u, Icons.CLOCK, m.getString(R.string.upd_auto), Updater.PREF_AUTO, true, null);
-            content.addView(u, Widgets.MW);
+                holder[0] = checkRow;
+                toggleRow(u, Icons.CLOCK, m.getString(R.string.upd_auto), Updater.PREF_AUTO, true, null);
+                content.addView(u, Widgets.MW);
+            }
             TextView t = (TextView) Widgets.caption(m, m.getString(R.string.about_note));
             content.addView(t);
         }

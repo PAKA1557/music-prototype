@@ -41,7 +41,7 @@ final class Updater {
     /** Background check, at most once a day, only if the user leaves automatic checks on. */
     static void autoCheck(Activity a) {
         android.content.SharedPreferences p = MainActivity.prefs(a);
-        if (!p.getBoolean(PREF_AUTO, true) || "robolectric".equals(android.os.Build.FINGERPRINT)) return;
+        if (!upstreamBuild(a) || !p.getBoolean(PREF_AUTO, true) || "robolectric".equals(android.os.Build.FINGERPRINT)) return;
         long now = System.currentTimeMillis();
         if (now - p.getLong("update_last", 0) < DAY) return;
         p.edit().putLong("update_last", now).apply();
@@ -49,6 +49,11 @@ final class Updater {
     }
 
     /** Fetches the latest release; calls back on the main thread with it if it is newer than this build. */
+    /** Upstream releases only apply to the upstream build; a renamed (modified) build can't install them. */
+    static boolean upstreamBuild(Context c) {
+        return c != null && MainActivity.class.getPackage().getName().equals(c.getPackageName());
+    }
+
     static void check(Cb cb) {
         new Thread(() -> {
             Release r = null;
