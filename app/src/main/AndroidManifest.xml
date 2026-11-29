@@ -59,7 +59,7 @@
         <!-- Default Classic Prism launcher icon -->
         <activity-alias
             android:name=".LauncherClassic"
-            android:targetActivity=".MainActivity"
+            android:targetActivity="com.oneuibook.prism.MainActivity"
             android:exported="true"
             android:enabled="true"
             android:icon="@mipmap/ic_launcher_classic"
@@ -74,7 +74,7 @@
         <!-- Option #3: Obsidian Neon Frame launcher icon -->
         <activity-alias
             android:name=".LauncherNeon"
-            android:targetActivity=".MainActivity"
+            android:targetActivity="com.oneuibook.prism.MainActivity"
             android:exported="true"
             android:enabled="false"
             android:icon="@mipmap/ic_launcher_neon"
@@ -89,7 +89,7 @@
         <!-- Option #5: Omnidirectional Spectrum Bloom launcher icon -->
         <activity-alias
             android:name=".LauncherBloom"
-            android:targetActivity=".MainActivity"
+            android:targetActivity="com.oneuibook.prism.MainActivity"
             android:exported="true"
             android:enabled="false"
             android:icon="@mipmap/ic_launcher_bloom"
