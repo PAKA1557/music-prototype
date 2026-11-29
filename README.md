@@ -1,9 +1,43 @@
-# 프리즘 (Prism) — 9.5.2
+# music-prototype
+
+> **원작자 표시**
+> 이 저장소는 [Bundelldebug](https://github.com/Bundelldebug)가 만든 오픈소스 앱
+> **[Prism (prism-music-android)](https://github.com/Bundelldebug/prism-music-android)** 9.5.31 버전을 바탕으로,
+> 개인 사용을 위해 수정한 버전입니다. 원본 코드의 저작권은 원작자에게 있으며 [MIT 라이선스](LICENSE)를 따릅니다.
+> 원작자의 커밋 기록도 그대로 보존되어 있습니다. 배포 목적이 아닌 개인용 프로토타입입니다.
+
+## 원본과 다른 점
+
+| 구분 | 변경 내용 |
+|---|---|
+| 유튜브 뮤직 전용 | 상단의 음악 플랫폼 선택 버튼을 없애고 항상 YouTube Music으로 동작합니다. 스포티파이 메뉴도 숨깁니다. (설정 → 일반 → '유튜브 뮤직 전용'으로 되돌릴 수 있음) |
+| 리캡 | 이번 달/올해/전체 버튼이 실제로 반영되고, 유튜브 뮤직 서버의 최근 감상 기록을 항상 보여줍니다. 공식 리캡은 가장 최신 연도 것을 고릅니다. |
+| 연결 오류 | 유튜브 뮤직 요청이 일시적으로 실패하면 자동으로 최대 2번 다시 시도합니다. 홈/탐색에서 오류 문구를 누르면 다시 불러옵니다. |
+| 검색 | 노래/동영상 결과 아래에 '더 보기'를 추가해 다음 결과를 계속 불러옵니다. 노래가 아닌 항목이 '노래' 목록에 섞이지 않게 했습니다. |
+| 버벅임 | 유리 효과 셰이더를 미리 컴파일해 재사용합니다. 가사는 같은 곡이면 다시 만들지 않고 스크롤에 관성을 넣었습니다. 재생목록은 몇 줄씩 나눠서 그립니다. |
+| 따로 설치 | 패키지 ID를 `com.oneuibook.prism.mod`로 바꿔 빌드하면 원본 앱 옆에 따로 설치됩니다. 원작자 앱의 자동 업데이트는 이 빌드에서 꺼집니다. |
+
+## 빌드 (Linux)
+
+JDK 21과 Android SDK(build-tools 35.0.0, platforms;android-35)가 필요합니다.
+
+```bash
+ANDROID_SDK=$HOME/android-sdk PRISM_PACKAGE=com.oneuibook.prism.mod ./build.sh
+```
+
+결과물은 `dist/PrismMusic_Android.apk`입니다. 서명 키 `keystore.jks`는 첫 빌드 때 만들어지며 저장소에 올라가지 않습니다.
+**같은 키로 서명해야 업데이트 설치가 되니 키 파일을 따로 보관하세요.** Windows에서는 원본의 `build.ps1`을 사용할 수 있습니다.
+
+---
+
+아래는 원작자가 작성한 원본 README입니다.
+
+## 프리즘 (Prism) — 원본 README
 
 글래스 효과 UI를 가진 안드로이드 음악 앱. 음악 서비스는 Spotify와 기기 음악, 한국어/영어/일본어 지원.
 외부 라이브러리 없이 안드로이드 기본 API만으로 처음부터 작성했고, 아이콘·그래픽도 모두 직접 그렸습니다.
 
-## 빌드 / 검사
+### 빌드 / 검사
 Gradle 없이 JDK 21 + Android build-tools 35.0.0 + platform android-35 로 빌드합니다.
 툴체인 폴더(안에 `jdk21\jdk-21.0.13+9`, `build-tools-35.0.0\android-15`, `platforms-android-35\android-35\android.jar`)를
 환경 변수 `PRISM_TOOLCHAIN` 으로 주거나, 프로젝트 폴더의 `toolchain.path` 파일 첫 줄에 적어 두세요(커밋되지 않음).
@@ -13,11 +47,11 @@ Gradle 없이 JDK 21 + Android build-tools 35.0.0 + platform android-35 로 빌�
 .\tests\ui\run.ps1       # Robolectric 네이티브 그래픽 스크린샷 → tests\ui\output\
 ```
 
-## 음악 소스
+### 음악 소스
 - **내 기기 음악**(기본값): 휴대폰에 저장된 음악을 앱이 직접 재생. Spotify 불필요. 상단 알약 왼쪽 버튼 메뉴에서 전환.
 - **Spotify**: 아래 설정 후 사용. 앱에서 재생할 수 없는 플레이리스트(Spotify 소유·곡 목록 비공개)는 미리 확인해 숨김.
 
-## Spotify 연결 (최초 1회)
+### Spotify 연결 (최초 1회)
 1. https://developer.spotify.com/dashboard 에서 앱 생성, **Web API** 선택
 2. Redirect URI에 `prismmusic://callback` 추가
 3. (개발 모드) User Management에 본인 Spotify 계정 추가
@@ -31,7 +65,7 @@ Spotify 곡은 앱 안의 "Prism" 플레이어(Spotify 공식 Web Playback SDK, 
 앱을 최근 앱 목록에서 닫아도 재생 중이면 계속 재생되고, 알림·잠금 화면에서 제어할 수 있습니다.
 **Spotify Premium 필요**. 가사는 LRCLIB(설정에서 끌 수 있음).
 
-## 화면 구성
+### 화면 구성
 | 화면 요소 | 구현 |
 |---|---|
 | 떠 있는 글래스 탭바 + 분리된 검색 버블 | `Dock.java`, `Glass.java` — AGSL 셰이더(굴절·색 분산·테두리 빛·부드러운 합치기) |
