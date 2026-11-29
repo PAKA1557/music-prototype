@@ -59,6 +59,8 @@ final class Player {
     static Activity activity;
     static final List<Runnable> listeners = new ArrayList<>();
     static final List<Runnable> trackListeners = new ArrayList<>();
+    /** Run when songs are appended to the queue (radio / autoplay top-ups). */
+    static final List<Runnable> queueListeners = new ArrayList<>();
     private static boolean polling, fast;
     private static long lastCommand, lastRepeatFix;
 

@@ -246,6 +246,7 @@ final class NowPlaying extends FrameLayout {
 
         Player.listeners.add(playerL);
         Player.trackListeners.add(trackL);
+        Player.queueListeners.add(() -> { if (panel == 2 && getVisibility() == VISIBLE) loadQueue(); });
     }
 
     private final Runnable playerL = this::onPlayer;

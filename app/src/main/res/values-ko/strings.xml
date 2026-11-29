@@ -517,4 +517,5 @@
     <string name="ytm_liked_removed">좋아요 표시한 음악에서 삭제했어요</string>
     <string name="search_recommended">추천 음악</string>
     <string name="artist_songs_title">%1$s의 노래</string>
+    <string name="ytm_radio_of">%1$s 기반 믹스</string>
 </resources>

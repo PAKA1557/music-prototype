@@ -2774,6 +2774,9 @@ final class YouTubeMusic {
         LocalMusic.stopForOther();
         Player.playingSourceUri = (sourceUri != null && !sourceUri.isEmpty()) ? sourceUri : "ytm:queue";
         Player.playingSourceTitle = (sourceTitle == null || sourceTitle.isEmpty()) ? "YouTube Music" : sourceTitle;
+        radioCont = "";
+        radioGen++;
+        radioLoading = false;
         original.clear();
         original.addAll(list);
         queue.clear();
@@ -2781,6 +2784,96 @@ final class YouTubeMusic {
         index = Math.max(0, Math.min(idx, list.size() - 1));
         if (Player.shuffle) shuffleRest();
         start(0);
+    }
+
+    // ---------------------------------------------------------------- Radio (YouTube Music's automix)
+    /** Continuation of the running radio ("" = none yet: the next top-up starts a radio from the last song). */
+    private static String radioCont = "";
+    private static int radioGen;
+    private static boolean radioLoading;
+
+    /**
+     * Like the official app: a song tapped on its own (Home shelves such as Quick picks, search, history) starts a
+     * radio built around it, instead of queueing only the other songs of that shelf.
+     */
+    static void playRadio(Player.Track seed, String sourceTitle) {
+        if (seed == null) return;
+        List<Player.Track> one = new ArrayList<>();
+        one.add(seed);
+        String title = app == null ? sourceTitle : app.getString(R.string.ytm_radio_of, seed.name);
+        play(one, 0, "ytm:radio:" + sanitizeVideoId(videoIdOf(seed.uri)), title);
+        topUpQueue();
+    }
+
+    /** Keeps the queue going past its end with songs like the last one (radio continuation), as the official app does. */
+    private static void topUpQueue() {
+        if (radioLoading || queue.isEmpty() || testFixtures != null) return;
+        if (index < queue.size() - 3) return;
+        if ("context".equals(Player.repeat) && !String.valueOf(Player.playingSourceUri).startsWith("ytm:radio:")) return;
+        // the queue's "autoplay" (∞) switch: off = stop at the end of an album / playlist
+        if (app != null && !Settings.pref(app, "autoplay", true) && !String.valueOf(Player.playingSourceUri).startsWith("ytm:radio:")) return;
+        Player.Track last = queue.get(queue.size() - 1);
+        final String vid = sanitizeVideoId(videoIdOf(last.uri));
+        if (vid.isEmpty()) return;
+        final String cont = radioCont;
+        final int gen = radioGen;
+        radioLoading = true;
+        IO.execute(() -> {
+            List<Player.Track> got = new ArrayList<>();
+            String next = "";
+            try {
+                JSONObject req = new JSONObject().put("context", webRemixContext());
+                if (!cont.isEmpty()) req.put("continuation", cont);
+                else req.put("videoId", vid).put("playlistId", "RDAMVM" + vid).put("isAudioOnly", true)
+                        .put("enablePersistentPlaylistPanel", true).put("tunerSettingValue", "AUTOMIX_SETTING_NORMAL");
+                JSONObject res = postJsonPreferAuth(API_BASE + "next?prettyPrint=false", req);
+                if (res != null) {
+                    parseRadio(res, got);
+                    next = radioContinuation(res);
+                }
+            } catch (Exception ignored) {}
+            final String nextCont = next;
+            Spotify.MAIN.post(() -> {
+                radioLoading = false;
+                if (gen != radioGen) return;     // the user started something else meanwhile
+                radioCont = nextCont;
+                int added = 0;
+                for (Player.Track t : got) {
+                    boolean dup = false;
+                    for (Player.Track q : queue) if (q.id != null && q.id.equals(t.id)) { dup = true; break; }
+                    if (dup) continue;
+                    queue.add(t);
+                    original.add(t);
+                    added++;
+                }
+                if (added > 0) { for (Runnable r : new ArrayList<>(Player.queueListeners)) r.run(); Player.notifyAll0(); }
+            });
+        });
+    }
+
+    /** Songs of a "next" (watch queue) response: playlistPanelVideoRenderer rows. */
+    static void parseRadio(JSONObject res, List<Player.Track> out) {
+        List<JSONObject> rows = new ArrayList<>();
+        collectByKey(res, "playlistPanelVideoRenderer", rows);
+        for (JSONObject r : rows) {
+            String vid = r.optString("videoId", "");
+            if (vid.length() != 11) continue;
+            String title = extractText(r.optJSONObject("title"));
+            if (title.isEmpty()) continue;
+            String byline = extractText(r.optJSONObject("shortBylineText"));
+            if (byline.isEmpty()) byline = cleanSubtitleArtist(extractText(r.optJSONObject("longBylineText")));
+            long dur = parseDurationFromText(extractText(r.optJSONObject("lengthText")));
+            Widgets.Item it = buildItem(vid, title, byline, "", extractBestThumb(r, vid), dur);
+            enrichTrackLinks(r.optJSONObject("longBylineText"), it.track);
+            out.add(it.track);
+        }
+    }
+
+    private static String radioContinuation(JSONObject res) {
+        List<JSONObject> c = new ArrayList<>();
+        collectByKey(res, "nextRadioContinuationData", c);
+        if (c.isEmpty()) collectByKey(res, "nextContinuationData", c);
+        return c.isEmpty() ? "" : c.get(0).optString("continuation", "");
     }
 
     /** Appends a track right after the currently playing track in the YTM queue (or starts it if queue is empty). */
@@ -2817,6 +2910,7 @@ final class YouTubeMusic {
     }
 
     private static void start(long seekTo) {
+        Spotify.MAIN.post(YouTubeMusic::topUpQueue);
         if (queue.isEmpty() || index < 0 || index >= queue.size()) return;
         final int gen = ++playGen;
         final Player.Track t = queue.get(index);

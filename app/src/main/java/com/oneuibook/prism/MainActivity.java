@@ -1122,8 +1122,13 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         idx = Math.max(0, Math.min(idx, items.size() - 1));
         Widgets.Item tapped = items.get(idx);
         if (tapped != null && tapped.track != null) {
-            if (YouTubeMusic.isYtm(tapped.track)) {
+            if (YouTubeMusic.isYtm(tapped.track) && !Settings.pref(this, "autoplay", true)) {
                 playYtmList(items, idx, null, ctx);
+                return;
+            }
+            if (YouTubeMusic.isYtm(tapped.track)) {
+                // a song on its own (Home shelves, search, history): a radio around it, like the official app
+                YouTubeMusic.playRadio(tapped.track, ctx);
                 return;
             }
             List<Player.Track> l = new ArrayList<>();

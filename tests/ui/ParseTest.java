@@ -123,4 +123,21 @@ public class ParseTest {
         assertSame(a, YouTubeMusic.searchedArtist(b, "britney  spears"));
         assertNull(YouTubeMusic.searchedArtist(b, "britney spears toxic"));
     }
+
+    @Test public void radioRowsBecomeTracks() throws Exception {
+        JSONObject row = new JSONObject("{\"playlistPanelVideoRenderer\":{\"videoId\":\"7qeBVP9AgGE\","
+                + "\"title\":{\"runs\":[{\"text\":\"Shots Fired\"}]},"
+                + "\"shortBylineText\":{\"runs\":[{\"text\":\"MARIN\"}]},"
+                + "\"longBylineText\":{\"runs\":[{\"text\":\"MARIN\"},{\"text\":\" • \"},{\"text\":\"Shots Fired\"}]},"
+                + "\"lengthText\":{\"runs\":[{\"text\":\"2:12\"}]}}}");
+        JSONObject res = new JSONObject().put("contents", new JSONArray().put(row).put(new JSONObject("{\"playlistPanelVideoRenderer\":{\"videoId\":\"bad\"}}")))
+                .put("continuations", new JSONArray().put(new JSONObject("{\"nextRadioContinuationData\":{\"continuation\":\"CONT\"}}")));
+        List<Player.Track> out = new ArrayList<>();
+        YouTubeMusic.parseRadio(res, out);
+        assertEquals(1, out.size());
+        assertEquals("Shots Fired", out.get(0).name);
+        assertEquals("MARIN", out.get(0).artist);
+        assertEquals(132_000L, out.get(0).duration);
+        assertEquals("ytm:track:7qeBVP9AgGE", out.get(0).uri);
+    }
 }
