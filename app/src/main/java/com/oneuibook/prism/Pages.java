@@ -3166,47 +3166,40 @@ final class Pages {
                 YouTubeMusic.fetchOfficialRecap(off -> {
                     if (my != req) return;
                     body.removeAllViews();
-                    if (off != null && off.fromOfficial && (!off.topTracks.isEmpty() || !off.playlists.isEmpty())) {
-                        String topAr = off.topArtists.isEmpty() ? "" : off.topArtists.get(0).title;
-                        body.addView(heroCard(m, off.headline, off.periodLabel, off.statSummary, topAr, true));
-                        if (!off.playlists.isEmpty()) {
-                            body.addView(Widgets.section(m, m.getString(R.string.recap_official_playlists)));
-                            LinearLayout row = Widgets.rail(body, 10);
-                            int sz = Widgets.squareDp();
-                            for (Widgets.Item pl : off.playlists) {
-                                Widgets.addToRail(row, Widgets.squareCard(m, pl, sz, v -> m.openItem(pl)), Ui.dp(sz));
-                            }
-                        }
-                        if (!off.topArtists.isEmpty()) {
-                            body.addView(Widgets.section(m, m.getString(R.string.recap_top_artists)));
-                            LinearLayout row = Widgets.rail(body, 10);
-                            int sz = Widgets.squareDp();
-                            for (Widgets.Item ar : off.topArtists) {
-                                Widgets.addToRail(row, Widgets.squareCard(m, ar, sz, v -> {
-                                    if ("ytm_artist".equals(ar.type) || (ar.uri != null && ar.uri.startsWith("ytm:browse:"))) m.openItem(ar);
-                                    else { m.onSearch(); m.onQuery(ar.title, true); }
-                                }), Ui.dp(sz));
-                            }
-                        }
-                        if (!off.topTracks.isEmpty()) {
-                            body.addView(Widgets.section(m, m.getString(R.string.recap_top_tracks)));
-                            LinearLayout card = new LinearLayout(m);
-                            card.setOrientation(LinearLayout.VERTICAL);
-                            card.setBackground(Ui.round(Ui.card(), Ui.cardRadius()));
-                            card.setClipToOutline(true);
-                            for (int i = 0; i < Math.min(20, off.topTracks.size()); i++) {
-                                final int idx = i;
-                                Widgets.Item it = off.topTracks.get(i);
-                                card.addView(Widgets.trackRow(m, it, i + 1,
-                                        v -> m.playList(off.topTracks, idx, off.headline), v -> m.trackMenu(it, v)), Widgets.MW);
-                            }
-                            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                            clp.leftMargin = clp.rightMargin = Ui.dp(16);
-                            body.addView(card, clp);
-                        }
-                        return;
+                    boolean hasRecent = off != null && !off.recent.isEmpty();
+                    boolean hasOfficial = off != null && off.fromOfficial && (!off.topTracks.isEmpty() || !off.playlists.isEmpty());
+                    // 1) Selected period (month / year / all) from plays recorded on this device — the period chips now apply
+                    if (Recap.ytmSummary(m, p).totalPlays > 0 || (!hasRecent && !hasOfficial)) renderOnDeviceRecap(m, true, p);
+                    // 2) Always-current server-side history, so Recap never looks stuck at an old season
+                    if (hasRecent) {
+                        body.addView(Widgets.section(m, m.getString(R.string.recap_recent_history)));
+                        body.addView(recapTrackCard(m, off.recent, 30, m.getString(R.string.recap_recent_history)));
                     }
-                    renderOnDeviceRecap(m, true, p);
+                    if (!hasOfficial) return;
+                    // 3) Official (seasonal) Recap, clearly labelled with its own title so its period is obvious
+                    body.addView(Widgets.section(m, m.getString(R.string.recap_official_section, off.headline)));
+                    if (!off.playlists.isEmpty()) {
+                        LinearLayout row = Widgets.rail(body, 10);
+                        int sz = Widgets.squareDp();
+                        for (Widgets.Item pl : off.playlists) {
+                            Widgets.addToRail(row, Widgets.squareCard(m, pl, sz, v -> m.openItem(pl)), Ui.dp(sz));
+                        }
+                    }
+                    if (!off.topArtists.isEmpty()) {
+                        body.addView(Widgets.section(m, m.getString(R.string.recap_top_artists)));
+                        LinearLayout row = Widgets.rail(body, 10);
+                        int sz = Widgets.squareDp();
+                        for (Widgets.Item ar : off.topArtists) {
+                            Widgets.addToRail(row, Widgets.squareCard(m, ar, sz, v -> {
+                                if ("ytm_artist".equals(ar.type) || (ar.uri != null && ar.uri.startsWith("ytm:browse:"))) m.openItem(ar);
+                                else { m.onSearch(); m.onQuery(ar.title, true); }
+                            }), Ui.dp(sz));
+                        }
+                    }
+                    if (!off.topTracks.isEmpty()) {
+                        body.addView(Widgets.section(m, m.getString(R.string.recap_top_tracks)));
+                        body.addView(recapTrackCard(m, off.topTracks, 20, off.headline));
+                    }
                 });
                 return;
             }
@@ -3261,6 +3254,22 @@ final class Pages {
                     }
                 });
             });
+        }
+
+        private View recapTrackCard(MainActivity m, List<Widgets.Item> items, int max, String ctx) {
+            LinearLayout card = new LinearLayout(m);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackground(Ui.round(Ui.card(), Ui.cardRadius()));
+            card.setClipToOutline(true);
+            for (int i = 0; i < Math.min(max, items.size()); i++) {
+                final int idx = i;
+                Widgets.Item it = items.get(i);
+                card.addView(Widgets.trackRow(m, it, i + 1, v -> m.playList(items, idx, ctx), v -> m.trackMenu(it, v)), Widgets.MW);
+            }
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            clp.leftMargin = clp.rightMargin = Ui.dp(16);
+            card.setLayoutParams(clp);
+            return card;
         }
 
         private void renderOnDeviceRecap(MainActivity m, boolean isYtm, String p) {

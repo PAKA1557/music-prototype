@@ -107,6 +107,17 @@ final class YouTubeMusic {
         final List<Widgets.Item> topArtists = new ArrayList<>();
         final List<Widgets.Item> topAlbums = new ArrayList<>();
         final List<Widgets.Item> playlists = new ArrayList<>();
+        /** Server-side listening history (FEmusic_history), newest first; always fetched so Recap never looks frozen. */
+        final List<Widgets.Item> recent = new ArrayList<>();
+    }
+
+    /** Largest 4-digit year (2000-2099) in a title, or 0. Used to pick the newest official Recap playlist. */
+    static int recapYear(String title) {
+        int best = 0;
+        if (title == null) return 0;
+        java.util.regex.Matcher mt = java.util.regex.Pattern.compile("(20\\d\\d)").matcher(title);
+        while (mt.find()) best = Math.max(best, Integer.parseInt(mt.group(1)));
+        return best;
     }
 
     static final class DetailData {
@@ -519,6 +530,8 @@ final class YouTubeMusic {
                         if (!containsId(out.playlists, pl.id)) out.playlists.add(pl);
                     }
                 }
+                // Newest Recap first (e.g. "2026 Recap" before "2025 Summer Recap"); stable for equal years
+                java.util.Collections.sort(out.playlists, (x, y) -> Integer.compare(recapYear(y.title), recapYear(x.title)));
                 if (out.topTracks.isEmpty() && !out.playlists.isEmpty()) {
                     Widgets.Item firstRecap = out.playlists.get(0);
                     String bid = firstRecap.uri != null && firstRecap.uri.startsWith("ytm:browse:")
@@ -534,19 +547,14 @@ final class YouTubeMusic {
                 }
             } catch (Exception ignored) {}
 
-            // 3) Supplement with official server-side YouTube Music History (FEmusic_history)
-            if (out.topTracks.isEmpty()) {
-                try {
-                    List<Widgets.Item> hist = fetchBrowseListSync("FEmusic_history", 40);
-                    for (Widgets.Item tr : hist) {
-                        if (tr.track != null && !containsId(out.topTracks, tr.id)) out.topTracks.add(tr);
-                    }
-                    if (!out.topTracks.isEmpty()) {
-                        out.fromOfficial = true;
-                        out.headline = "YouTube Music 공식 감상 기록";
-                    }
-                } catch (Exception ignored) {}
-            }
+            // 3) Always fetch the server-side listening history (FEmusic_history): it is the only source that is
+            //    always up to date. Official Recap pages/playlists are seasonal snapshots and can be months old.
+            try {
+                List<Widgets.Item> hist = fetchBrowseListSync("FEmusic_history", 60);
+                for (Widgets.Item tr : hist) {
+                    if (tr.track != null && !containsId(out.recent, tr.id)) out.recent.add(tr);
+                }
+            } catch (Exception ignored) {}
 
             // Synthesize top artists from official topTracks if artist shelf wasn't provided separately
             if (out.topArtists.isEmpty() && !out.topTracks.isEmpty()) {

@@ -425,6 +425,8 @@
     <string name="open_in_ytm">YouTube Music에서 열기</string>
     <string name="ytm_lib_signin">Google 계정에 로그인하면 내 보관함을 볼 수 있어요.</string>
     <string name="recap_official_playlists">공식 리캡 재생목록</string>
+    <string name="recap_recent_history">최근 감상 기록</string>
+    <string name="recap_official_section">공식 리캡 · %1$s</string>
     <string name="bpa_step_source">소스</string>
     <string name="bpa_step_engine">오디오 처리</string>
     <string name="bpa_step_output">출력 기기</string>

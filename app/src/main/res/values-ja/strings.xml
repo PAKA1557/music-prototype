@@ -425,6 +425,8 @@
     <string name="open_in_ytm">YouTube Music で開く</string>
     <string name="ytm_lib_signin">Google アカウントにログインするとライブラリを表示できます。</string>
     <string name="recap_official_playlists">公式リキャップ プレイリスト</string>
+    <string name="recap_recent_history">最近の再生履歴</string>
+    <string name="recap_official_section">公式リキャップ · %1$s</string>
     <string name="bpa_step_source">ソース</string>
     <string name="bpa_step_engine">オーディオ処理</string>
     <string name="bpa_step_output">出力機器</string>

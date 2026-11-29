@@ -425,6 +425,8 @@
     <string name="open_in_ytm">Open in YouTube Music</string>
     <string name="ytm_lib_signin">Sign in with Google to view your YouTube Music library.</string>
     <string name="recap_official_playlists">Official Recap playlists</string>
+    <string name="recap_recent_history">Recent listening history</string>
+    <string name="recap_official_section">Official Recap · %1$s</string>
     <string name="bpa_step_source">Source</string>
     <string name="bpa_step_engine">Audio processing</string>
     <string name="bpa_step_output">Output device</string>

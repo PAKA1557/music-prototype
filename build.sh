@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Linux port of build.ps1 (aapt2 + javac + d8, no Gradle).
+# Usage: ANDROID_SDK=/path/to/sdk ./build.sh   [PRISM_PACKAGE=com.example.id to install side-by-side]
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+SDK="${ANDROID_SDK:-$HOME/android-sdk}"
+BT="$SDK/build-tools/35.0.0"; AJ="$SDK/platforms/android-35/android.jar"
+B="$(mktemp -d)"; trap 'rm -rf "$B"' EXIT
+APP="$ROOT/app/src/main"; mkdir -p "$B"/{gen,classes,dex} "$ROOT/dist"
+echo "[1/5] aapt2"
+"$BT/aapt2" compile --dir "$APP/res" -o "$B/res.zip"
+EXTRA=(); [ -n "${PRISM_PACKAGE:-}" ] && EXTRA=(--rename-manifest-package "$PRISM_PACKAGE")
+"$BT/aapt2" link -I "$AJ" --manifest "$APP/AndroidManifest.xml" --java "$B/gen" "${EXTRA[@]}" -o "$B/unsigned.apk" "$B/res.zip"
+echo "[2/5] javac"
+find "$APP/java" "$B/gen" -name '*.java' > "$B/src.txt"
+javac --release 11 -encoding UTF-8 -Xlint:-options -nowarn -cp "$AJ" -d "$B/classes" @"$B/src.txt"
+echo "[3/5] d8"
+(cd "$B/classes" && jar cf "$B/classes.jar" .)
+"$BT/d8" --release --min-api 31 --lib "$AJ" --output "$B/dex" "$B/classes.jar"
+echo "[4/5] package"
+(cd "$B/dex" && zip -q "$B/unsigned.apk" *.dex)
+"$BT/zipalign" -f -P 16 4 "$B/unsigned.apk" "$B/aligned.apk"
+echo "[5/5] sign"
+KS="$ROOT/keystore.jks"
+[ -f "$KS" ] || keytool -genkeypair -keystore "$KS" -alias prism -keyalg RSA -keysize 2048 -validity 10000 \
+  -storepass android -keypass android -dname "CN=Prism Music Mod" 2>/dev/null
+"$BT/apksigner" sign --ks "$KS" --ks-key-alias prism --ks-pass pass:android --key-pass pass:android --out "$ROOT/dist/PrismMusic_Android.apk" "$B/aligned.apk"
+echo "BUILD SUCCESSFUL: $ROOT/dist/PrismMusic_Android.apk ($(du -h "$ROOT/dist/PrismMusic_Android.apk" | cut -f1))"
