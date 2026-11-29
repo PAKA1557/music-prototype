@@ -274,6 +274,15 @@ final class YouTubeMusic {
                 JSONObject req = new JSONObject().put("context", webRemixContext()).put("browseId", e.browseId);
                 if (!e.params.isEmpty()) req.put("params", e.params);
                 JSONObject res = postJson(API_BASE + "browse?prettyPrint=false", req, null, true);
+                if (e.browseId.startsWith("FE") && isUpdateNotice(res)) {
+                    // a Recap page (e.g. one season) that only the phone app may open
+                    for (String v : ANDROID_MUSIC_VERSIONS) {
+                        JSONObject areq = new JSONObject().put("context", androidContext(v)).put("browseId", e.browseId);
+                        if (!e.params.isEmpty()) areq.put("params", e.params);
+                        JSONObject r = postJson(API_BASE + "browse?prettyPrint=false", areq, null, true);
+                        if (r != null && !isUpdateNotice(r)) { res = r; break; }
+                    }
+                }
                 if (res != null) {
                     if (e.browseId.startsWith("FE")) {
                         classifyRecapShelves(shelvesOf(res), out);
@@ -689,7 +698,7 @@ final class YouTubeMusic {
     /** Diagnostics: the exact status and body YouTube Music returns for a browse/search call. {code, body}. */
     static String[] rawPost(String path, JSONObject body, boolean sendAuth) {
         try {
-            HttpURLConnection c = openPost(API_BASE + path, null, sendAuth && signedIn(app));
+            HttpURLConnection c = openPost(API_BASE + path, null, sendAuth && signedIn(app), body);
             byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
             try (OutputStream os = c.getOutputStream()) { os.write(bytes); }
             int code = c.getResponseCode();
@@ -700,6 +709,64 @@ final class YouTubeMusic {
         } catch (Exception e) {
             return new String[]{"error", String.valueOf(e)};
         }
+    }
+
+    /**
+     * The YouTube Music phone app's client. Some pages are only served to it: since 2025 the Recap page answers the
+     * web player with just "update YouTube Music to see your Recap". Signed in with the same web login (cookie +
+     * SAPISIDHASH), as other open-source players do for the app-only timed lyrics.
+     */
+    static final String[] ANDROID_MUSIC_VERSIONS = {"8.47.54", "7.21.50"};
+
+    static JSONObject androidContext(String version) throws Exception {
+        String hl = Locale.getDefault().getLanguage();
+        String gl = YtmVpn.effectiveGl(app);
+        if (hl == null || hl.isEmpty()) hl = "ko";
+        if (gl == null || gl.isEmpty()) gl = "KR";
+        return new JSONObject().put("client", new JSONObject()
+                .put("clientName", "ANDROID_MUSIC")
+                .put("clientVersion", version)
+                .put("androidSdkVersion", Math.max(30, android.os.Build.VERSION.SDK_INT))
+                .put("osName", "Android")
+                .put("osVersion", android.os.Build.VERSION.RELEASE)
+                .put("platform", "MOBILE")
+                .put("clientFormFactor", "SMALL_FORM_FACTOR")
+                .put("userAgent", "com.google.android.apps.youtube.music/" + version + " (Linux; U; Android "
+                        + android.os.Build.VERSION.RELEASE + ") gzip")
+                .put("hl", hl)
+                .put("gl", gl));
+    }
+
+    /** True when a page is only YouTube's "update the app to see this" notice (no shelves, no header). */
+    static boolean isUpdateNotice(JSONObject res) {
+        if (res == null) return true;
+        List<JSONObject> msgs = new ArrayList<>();
+        collectByKey(res, "messageRenderer", msgs);
+        if (msgs.isEmpty()) return false;
+        List<JSONObject> shelves = new ArrayList<>();
+        collectByKey(res, "musicCarouselShelfRenderer", shelves);
+        collectByKey(res, "musicShelfRenderer", shelves);
+        collectByKey(res, "highlightsCarouselModel", shelves);
+        collectByKey(res, "musicElementHeaderRenderer", shelves);
+        return shelves.isEmpty();
+    }
+
+    /** The Recap page: as the web player first, then as the phone app when the web only gets the update notice. */
+    static JSONObject fetchRecapPage() {
+        JSONObject res = null;
+        try {
+            JSONObject req = new JSONObject().put("context", webRemixContext()).put("browseId", "FEmusic_listening_review");
+            res = postJson(API_BASE + "browse?prettyPrint=false", req, null, true);
+        } catch (Exception ignored) {}
+        if (!isUpdateNotice(res)) return res;
+        for (String v : ANDROID_MUSIC_VERSIONS) {
+            try {
+                JSONObject req = new JSONObject().put("context", androidContext(v)).put("browseId", "FEmusic_listening_review");
+                JSONObject r = postJson(API_BASE + "browse?prettyPrint=false", req, null, true);
+                if (r != null && !isUpdateNotice(r)) return r;
+            } catch (Exception ignored) {}
+        }
+        return res;
     }
 
     static JSONObject diagContext() throws Exception { return webRemixContext(); }
@@ -749,6 +816,14 @@ final class YouTubeMusic {
     }
 
     private static HttpURLConnection openPost(String url, String userAgent, boolean sendAuth) throws Exception {
+        return openPost(url, userAgent, sendAuth, null);
+    }
+
+    /** {@code body}: when its context names the Android app client, the headers say so too (see androidContext). */
+    private static HttpURLConnection openPost(String url, String userAgent, boolean sendAuth, JSONObject body) throws Exception {
+        JSONObject cl = body == null ? null : body.optJSONObject("context");
+        cl = cl == null ? null : cl.optJSONObject("client");
+        boolean android = cl != null && "ANDROID_MUSIC".equals(cl.optString("clientName"));
         HttpURLConnection c = YtmVpn.openConnection(url);
         c.setInstanceFollowRedirects(false);
         c.setRequestMethod("POST");
@@ -759,9 +834,15 @@ final class YouTubeMusic {
         c.setRequestProperty("Origin", ORIGIN);
         c.setRequestProperty("X-Origin", ORIGIN);
         c.setRequestProperty("Referer", ORIGIN + "/");
-        c.setRequestProperty("X-YouTube-Client-Name", "67");
-        c.setRequestProperty("X-YouTube-Client-Version", clientVersion());
-        if (userAgent != null) c.setRequestProperty("User-Agent", userAgent);
+        if (android) {
+            c.setRequestProperty("X-YouTube-Client-Name", "21");
+            c.setRequestProperty("X-YouTube-Client-Version", cl.optString("clientVersion"));
+            c.setRequestProperty("User-Agent", cl.optString("userAgent"));
+        } else {
+            c.setRequestProperty("X-YouTube-Client-Name", "67");
+            c.setRequestProperty("X-YouTube-Client-Version", clientVersion());
+            if (userAgent != null) c.setRequestProperty("User-Agent", userAgent);
+        }
         if (sendAuth && app != null) {
             String ck = cookie(app);
             if (!ck.isEmpty()) {
@@ -776,7 +857,7 @@ final class YouTubeMusic {
 
     private static JSONObject postJsonOnce(String url, JSONObject body, String userAgent, boolean sendAuth) throws Exception {
         LAST_HTTP.get()[0] = 0;
-        HttpURLConnection c = openPost(url, userAgent, sendAuth);
+        HttpURLConnection c = openPost(url, userAgent, sendAuth, body);
         byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
         try (OutputStream os = c.getOutputStream()) { os.write(bytes); }
         int code = c.getResponseCode();
@@ -931,11 +1012,7 @@ final class YouTubeMusic {
                 Spotify.MAIN.post(() -> cb.accept(out));
                 return;
             }
-            JSONObject res = null;
-            try {
-                JSONObject req = new JSONObject().put("context", webRemixContext()).put("browseId", "FEmusic_listening_review");
-                res = postJson(API_BASE + "browse?prettyPrint=false", req, null, true);
-            } catch (Exception ignored) {}
+            JSONObject res = fetchRecapPage();
             List<Widgets.Item> lib = fetchBrowseListSync("FEmusic_liked_playlists", 60);
             parseRecapList(res, lib, out);
             if (!out.recaps.isEmpty()) {
@@ -2777,6 +2854,7 @@ final class YouTubeMusic {
         radioCont = "";
         radioGen++;
         radioLoading = false;
+        radioSeen.clear();
         original.clear();
         original.addAll(list);
         queue.clear();
@@ -2791,6 +2869,8 @@ final class YouTubeMusic {
     private static String radioCont = "";
     private static int radioGen;
     private static boolean radioLoading;
+    /** Ids (incl. video twins) and title|artist keys already in this queue. */
+    private static final java.util.Set<String> radioSeen = new java.util.HashSet<>();
 
     /**
      * Like the official app: a song tapped on its own (Home shelves such as Quick picks, search, history) starts a
@@ -2820,6 +2900,7 @@ final class YouTubeMusic {
         radioLoading = true;
         IO.execute(() -> {
             List<Player.Track> got = new ArrayList<>();
+            java.util.Set<String> aka = new java.util.HashSet<>();
             String next = "";
             try {
                 JSONObject req = new JSONObject().put("context", webRemixContext());
@@ -2828,7 +2909,7 @@ final class YouTubeMusic {
                         .put("enablePersistentPlaylistPanel", true).put("tunerSettingValue", "AUTOMIX_SETTING_NORMAL");
                 JSONObject res = postJsonPreferAuth(API_BASE + "next?prettyPrint=false", req);
                 if (res != null) {
-                    parseRadio(res, got);
+                    parseRadio(res, got, aka);
                     next = radioContinuation(res);
                 }
             } catch (Exception ignored) {}
@@ -2837,11 +2918,15 @@ final class YouTubeMusic {
                 radioLoading = false;
                 if (gen != radioGen) return;     // the user started something else meanwhile
                 radioCont = nextCont;
+                radioSeen.addAll(aka);
+                for (Player.Track q : queue) { if (q.id != null) radioSeen.add(q.id); radioSeen.add(songKey(q)); }
+                radioSeen.remove("");
                 int added = 0;
                 for (Player.Track t : got) {
-                    boolean dup = false;
-                    for (Player.Track q : queue) if (q.id != null && q.id.equals(t.id)) { dup = true; break; }
-                    if (dup) continue;
+                    // already queued, the video twin of a queued song, or the same song under another upload
+                    if (t.id == null || radioSeen.contains(t.id) || radioSeen.contains(songKey(t))) continue;
+                    radioSeen.add(t.id);
+                    if (!songKey(t).isEmpty()) radioSeen.add(songKey(t));
                     queue.add(t);
                     original.add(t);
                     added++;
@@ -2851,13 +2936,20 @@ final class YouTubeMusic {
         });
     }
 
-    /** Songs of a "next" (watch queue) response: playlistPanelVideoRenderer rows. */
-    static void parseRadio(JSONObject res, List<Player.Track> out) {
+    /**
+     * Songs of a "next" (watch queue) response. Signed in, a song that also has a music video comes as
+     * playlistPanelVideoWrapperRenderer { primaryRenderer, counterpart[] }: only the primary one is queued (the
+     * official app uses the counterpart for its song / video switch). Taking both played every such song twice.
+     * {@code alsoKnownAs} collects the counterparts' ids so they are recognised as duplicates later.
+     */
+    static void parseRadio(JSONObject res, List<Player.Track> out, java.util.Set<String> alsoKnownAs) {
         List<JSONObject> rows = new ArrayList<>();
-        collectByKey(res, "playlistPanelVideoRenderer", rows);
+        collectRadioRows(res, rows, alsoKnownAs);
         for (JSONObject r : rows) {
             String vid = r.optString("videoId", "");
             if (vid.length() != 11) continue;
+            // the row marked "selected" is the song the radio was started from, i.e. the one already playing
+            if (r.optBoolean("selected", false)) continue;
             String title = extractText(r.optJSONObject("title"));
             if (title.isEmpty()) continue;
             String byline = extractText(r.optJSONObject("shortBylineText"));
@@ -2867,6 +2959,45 @@ final class YouTubeMusic {
             enrichTrackLinks(r.optJSONObject("longBylineText"), it.track);
             out.add(it.track);
         }
+    }
+
+    static void parseRadio(JSONObject res, List<Player.Track> out) { parseRadio(res, out, null); }
+
+    private static void collectRadioRows(Object node, List<JSONObject> out, java.util.Set<String> aka) {
+        if (node instanceof JSONObject) {
+            JSONObject o = (JSONObject) node;
+            JSONObject w = o.optJSONObject("playlistPanelVideoWrapperRenderer");
+            if (w != null) {
+                JSONObject prim = w.optJSONObject("primaryRenderer");
+                JSONObject pv = prim == null ? null : prim.optJSONObject("playlistPanelVideoRenderer");
+                if (pv != null) out.add(pv);
+                if (aka != null) {
+                    List<JSONObject> cps = new ArrayList<>();
+                    collectByKey(w.opt("counterpart"), "playlistPanelVideoRenderer", cps);
+                    for (JSONObject cp : cps) if (!cp.optString("videoId").isEmpty()) aka.add("ytm:" + cp.optString("videoId"));
+                }
+                return;
+            }
+            JSONObject pv = o.optJSONObject("playlistPanelVideoRenderer");
+            if (pv != null) { out.add(pv); return; }
+            java.util.Iterator<String> it = o.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                if ("counterpart".equals(k)) continue;
+                collectRadioRows(o.opt(k), out, aka);
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray a = (JSONArray) node;
+            for (int i = 0; i < a.length(); i++) collectRadioRows(a.opt(i), out, aka);
+        }
+    }
+
+    /** Same song by title and artist, whatever the upload (song vs. music video, re-uploads). */
+    private static String songKey(Player.Track t) {
+        String title = t.name == null ? "" : t.name.replaceAll("(?i)\\((official|lyrics?|audio|music video|mv|hd|4k|visualizer)[^)]*\\)|\\[[^]]*]", "");
+        String artist = t.artist == null ? "" : t.artist.split(",|&|·|•")[0];
+        String k = normName(title);
+        return k.isEmpty() ? "" : k + "|" + normName(artist);
     }
 
     private static String radioContinuation(JSONObject res) {

@@ -46,6 +46,20 @@ final class Diagnostics {
                 probe(probes, "charts_anonymous", "FEmusic_charts", false);
                 JSONObject mg = probe(probes, "moods_and_genres", "FEmusic_moods_and_genres", true);
                 probe(probes, "explore", "FEmusic_explore", true);
+                // the Recap as the phone app sees it (the web player only gets an "update the app" notice)
+                for (String v : YouTubeMusic.ANDROID_MUSIC_VERSIONS) {
+                    JSONObject req = new JSONObject().put("context", YouTubeMusic.androidContext(v)).put("browseId", "FEmusic_listening_review");
+                    store(probes, "recap_android_" + v, YouTubeMusic.rawPost("browse?prettyPrint=false", req, true), true);
+                }
+                // the radio YouTube Music builds around the song playing now (what "Up next" is filled from)
+                Player.Track t = Player.track;
+                String vid = t != null && YouTubeMusic.isYtm(t) ? YouTubeMusic.sanitizeVideoId(YouTubeMusic.videoIdOf(t.uri)) : "";
+                if (!vid.isEmpty()) {
+                    JSONObject req = new JSONObject().put("context", YouTubeMusic.diagContext()).put("videoId", vid)
+                            .put("playlistId", "RDAMVM" + vid).put("isAudioOnly", true)
+                            .put("enablePersistentPlaylistPanel", true).put("tunerSettingValue", "AUTOMIX_SETTING_NORMAL");
+                    store(probes, "radio", YouTubeMusic.rawPost("next?prettyPrint=false", req, true), true);
+                }
                 root.put("parsed", YouTubeMusic.diagSummary(recap, liked, mg, charts));
                 root.put("frames", frames);
                 root.put("responses", probes);
@@ -97,7 +111,10 @@ final class Diagnostics {
     /** One browse call: status, size and body (parsed JSON when possible). Returns the parsed body or null. */
     private static JSONObject probe(JSONObject probes, String key, String browseId, boolean auth) throws Exception {
         JSONObject req = new JSONObject().put("context", YouTubeMusic.diagContext()).put("browseId", browseId);
-        String[] r = YouTubeMusic.rawPost("browse?prettyPrint=false", req, auth);
+        return store(probes, key, YouTubeMusic.rawPost("browse?prettyPrint=false", req, auth), auth);
+    }
+
+    private static JSONObject store(JSONObject probes, String key, String[] r, boolean auth) throws Exception {
         JSONObject p = new JSONObject().put("status", r[0]).put("signedIn", auth).put("bytes", r[1].length());
         JSONObject parsed = null;
         try { parsed = new JSONObject(r[1]); } catch (Exception ignored) {}

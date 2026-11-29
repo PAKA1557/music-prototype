@@ -140,4 +140,26 @@ public class ParseTest {
         assertEquals(132_000L, out.get(0).duration);
         assertEquals("ytm:track:7qeBVP9AgGE", out.get(0).uri);
     }
+
+    private static JSONObject panelRow(String vid, String title, String artist) throws Exception {
+        return new JSONObject().put("videoId", vid)
+                .put("title", new JSONObject().put("runs", new JSONArray().put(new JSONObject().put("text", title))))
+                .put("shortBylineText", new JSONObject().put("runs", new JSONArray().put(new JSONObject().put("text", artist))));
+    }
+
+    @Test public void radioTakesOnlyThePrimaryOfSongVideoPairs() throws Exception {
+        JSONObject wrapper = new JSONObject().put("playlistPanelVideoWrapperRenderer", new JSONObject()
+                .put("primaryRenderer", new JSONObject().put("playlistPanelVideoRenderer", panelRow("AAAAAAAAAAA", "Dear Friend", "Paul McCartney")))
+                .put("counterpart", new JSONArray().put(new JSONObject().put("counterpartRenderer",
+                        new JSONObject().put("playlistPanelVideoRenderer", panelRow("BBBBBBBBBBB", "Dear Friend (Official Video)", "Paul McCartney"))))));
+        JSONObject plain = new JSONObject().put("playlistPanelVideoRenderer", panelRow("CCCCCCCCCCC", "Piano Man", "Billy Joel"));
+        JSONObject res = new JSONObject().put("playlistPanelRenderer", new JSONObject().put("contents", new JSONArray().put(wrapper).put(plain)));
+        List<Player.Track> out = new ArrayList<>();
+        java.util.Set<String> aka = new java.util.HashSet<>();
+        YouTubeMusic.parseRadio(res, out, aka);
+        assertEquals(2, out.size());
+        assertEquals("ytm:AAAAAAAAAAA", out.get(0).id);
+        assertEquals("ytm:CCCCCCCCCCC", out.get(1).id);
+        assertTrue(aka.contains("ytm:BBBBBBBBBBB"));
+    }
 }
