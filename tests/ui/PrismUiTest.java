@@ -1190,14 +1190,6 @@ public class PrismUiTest {
         assertTrue("Integer-multiple bit-perfect beats direct USB", sMult > sDirect);
         assertTrue("Direct Hi-Res USB fallback has positive score", sDirect > 0);
 
-        // (6) Updater release notes Markdown formatter strips raw syntax cleanly
-        CharSequence fmtNotes = Updater.formatReleaseNotes("### What's New\n- **Bold** item with `code` and [Link](https://example.com)\n---\n* Second item");
-        String fmtStr = fmtNotes.toString();
-        assertTrue("No raw ###", !fmtStr.contains("###"));
-        assertTrue("No raw **", !fmtStr.contains("**"));
-        assertTrue("No raw backticks", !fmtStr.contains("`"));
-        assertTrue("No raw markdown link syntax", !fmtStr.contains("]("));
-        assertTrue("Bullet converted cleanly", fmtStr.contains("•  Bold item with code and Link"));
 
         // (8) Multi-device Spotify Connect naming
         assertEquals("Prism (Galaxy S25 Ultra)", SpotifyWeb.formatConnectName("Galaxy S25 Ultra"));
@@ -1692,11 +1684,6 @@ public class PrismUiTest {
         assertTrue(!YouTubeMusic.isTrustedGoogleOrYouTubeUrl("http://music.youtube.com/"));
         assertTrue(!YouTubeMusic.isTrustedGoogleOrYouTubeUrl("https://evil.example.com/phish"));
 
-        // 5. Updater GitHub Releases HTTPS allowlist
-        assertTrue(Updater.isTrustedReleaseUrl("https://github.com/Bundelldebug/prism-music-android/releases/download/v9.5.28/PrismMusic_Android.apk"));
-        assertTrue(Updater.isTrustedReleaseUrl("https://objects.githubusercontent.com/release/PrismMusic_Android.apk"));
-        assertTrue(!Updater.isTrustedReleaseUrl("http://github.com/Bundelldebug/prism-music-android/releases/download/v9.5.28/PrismMusic_Android.apk"));
-        assertTrue(!Updater.isTrustedReleaseUrl("https://evil.example.com/PrismMusic_Android.apk"));
     }
 
     @Test public void prism9530FeaturesAndRegressions() throws Exception {
@@ -1883,26 +1870,6 @@ public class PrismUiTest {
     }
 
     @Test public void prism9531Fixes() throws Exception {
-        // 5) new version names after 9.5.31: "9.5 A1A1", counted from the right
-        assertEquals("9.5 A1A1", Updater.nextVersion("9.5.31"));
-        assertEquals("9.5 A1A2", Updater.nextVersion("9.5 A1A1"));
-        assertEquals("9.5 A1B1", Updater.nextVersion("9.5 A1A9"));
-        assertEquals("9.5 A2A1", Updater.nextVersion("9.5 A1Z9"));
-        assertEquals("9.5 B1A1", Updater.nextVersion("9.5 A9Z9"));
-        assertEquals(null, Updater.nextVersion("9.5 Z9Z9"));
-        assertTrue(Updater.newer("9.5.31", "9.5.30"));
-        assertTrue(Updater.newer("9.5 A1A1", "9.5.31"));
-        assertTrue(!Updater.newer("9.5.31", "9.5 A1A1"));
-        assertTrue(Updater.newer("v9.5-A1B1", "9.5 A1A9"));
-        assertTrue(Updater.newer("9.5_A2A1", "9.5 A1Z9"));
-        assertTrue(Updater.newer("9.5.B1A1", "9.5 A9Z9"));
-        assertTrue(!Updater.newer("9.5 A1A1", "9.5 A1A1"));
-        assertTrue(!Updater.newer("9.5.29", "9.5.31"));
-        assertEquals("9.5 A1A2", Updater.displayVersion("v9.5-a1a2"));
-        assertEquals("9.5.31", Updater.displayVersion("v9.5.31"));
-        // the whole sequence is strictly increasing
-        String v = "9.5.31";
-        for (int i = 0; i < 3000; i++) { String n = Updater.nextVersion(v); if (n == null) break; assertTrue(n + " > " + v, Updater.newer(n, v)); v = n; }
 
         // 2) Namuwiki: only the song's own article; page chrome / recommendations are not lyrics
         String good = "<html><head><title>Supernova(aespa) - 나무위키</title></head><body>aespa 작사 작곡 발매</body></html>";

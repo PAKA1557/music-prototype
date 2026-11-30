@@ -182,7 +182,6 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         }
         handleIntent(getIntent());
         // new release on GitHub? (at most once a day, can be turned off in Settings → About)
-        if (state == null) root.postDelayed(() -> Updater.autoCheck(this), 3000);
         // release years / genres for the Recap, looked up quietly in the background
         if (state == null) root.postDelayed(() -> RecapMeta.fill(this, null), 20000);
         // tablet: the sidebar stays open across rotation / fold re-creation (only where the tablet UI applies)
