@@ -518,4 +518,6 @@
     <string name="search_recommended">Recommended</string>
     <string name="artist_songs_title">%1$s songs</string>
     <string name="ytm_radio_of">%1$s Radio</string>
+    <string name="av_audio">Song</string>
+    <string name="av_video">Video</string>
 </resources>

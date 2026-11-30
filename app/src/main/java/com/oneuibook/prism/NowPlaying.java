@@ -79,6 +79,8 @@ final class NowPlaying extends FrameLayout {
     // children
     private final Content content;
     private final View handle;
+    private final LinearLayout avToggle;
+    private final Icons.IconView avAudio, avVideo;
     private final TextView title, artist, elapsed, remain, chipText;
     private final GlassChip chip;
     private final GlassChip actionPill;
@@ -145,6 +147,23 @@ final class NowPlaying extends FrameLayout {
         handle = new View(m);
         handle.setBackground(Ui.round(0x66FFFFFF, 3));
         content.addView(handle);
+
+        // song / video switch (as in YouTube Music), only for tracks that are video uploads
+        avToggle = new LinearLayout(m);
+        avToggle.setOrientation(LinearLayout.HORIZONTAL);
+        avToggle.setPadding(Ui.dp(3), Ui.dp(3), Ui.dp(3), Ui.dp(3));
+        avToggle.setBackground(Ui.round(0x40000000, 100));
+        avAudio = new Icons.IconView(m, Icons.HEADPHONES, 17, 0xFFFFFFFF);
+        avVideo = new Icons.IconView(m, Icons.VIDEO, 17, 0xFFFFFFFF);
+        avToggle.addView(avAudio, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(30)));
+        avToggle.addView(avVideo, new LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(30)));
+        avAudio.setContentDescription(m.getString(R.string.av_audio));
+        avVideo.setContentDescription(m.getString(R.string.av_video));
+        avAudio.setOnClickListener(v -> setVideoView(false));
+        avVideo.setOnClickListener(v -> setVideoView(true));
+        avToggle.setVisibility(GONE);
+        content.addView(avToggle);
+        refreshAvToggle();
 
         title = Ui.text(m, "", 21, Ui.bold, 0xFFFFFFFF);
         artist = Ui.text(m, "", 19, Ui.regular, 0xB3FFFFFF);
@@ -519,6 +538,16 @@ final class NowPlaying extends FrameLayout {
         }
 
         @Override protected void onLayout(boolean ch, int l, int t, int r, int b) {
+            layoutAll(l, t, r, b);
+            // the switch takes the grabber's place, centred on it
+            if (avToggle.getVisibility() == VISIBLE) {
+                int cx = (handle.getLeft() + handle.getRight()) / 2, cy = Math.max(Ui.statusInset + avToggle.getMeasuredHeight() / 2 + Ui.dp(2),
+                        (handle.getTop() + handle.getBottom()) / 2 + Ui.dp(4));
+                place(avToggle, cx - avToggle.getMeasuredWidth() / 2, cy - avToggle.getMeasuredHeight() / 2);
+            }
+        }
+
+        private void layoutAll(int l, int t, int r, int b) {
             int W = r - l, H = b - t;
             computeSlots(W, H);
             outBtn.setVisibility(GONE);
@@ -826,6 +855,9 @@ final class NowPlaying extends FrameLayout {
         art.set(Ui.lerp(miniArt.left, mapped.left, ap), Ui.lerp(miniArt.top, mapped.top, ap),
                 Ui.lerp(miniArt.right, mapped.right, ap), Ui.lerp(miniArt.bottom, mapped.bottom, ap));
         float artRadius = Ui.lerp(Ui.dpf(7), Ui.dpf(mode > 0.5f ? 8 : (oneui && !wide ? 30 : 12)), ap);
+        // a music video (fan cam, live clip…): its picture in the cover slot once the player is fully open
+        YouTubeMusic.placeVideo(this, art, artRadius, p >= 0.995f && Math.abs(dragY) < 1f && swap >= 1f && videoView(getContext())
+                && (main.aod == null || main.aod.getVisibility() != View.VISIBLE));
 
         // soft shadow of the whole card while it is morphing
         clip.reset();
@@ -1164,8 +1196,31 @@ final class NowPlaying extends FrameLayout {
     }
 
     // ---------------------------------------------------------------- state
+    static boolean videoView(Context c) { return Settings.pref(c, "ytm_video_view", false); }
+
+    private void setVideoView(boolean on) {
+        MainActivity.prefs(getContext()).edit().putBoolean("ytm_video_view", on).apply();
+        refreshAvToggle();
+        invalidate();
+    }
+
+    private void refreshAvToggle() {
+        boolean show = Player.ytm() && YouTubeMusic.isVideoTrack(Player.track);
+        boolean on = videoView(getContext());
+        avAudio.setBackground(on ? null : Ui.round(0x40FFFFFF, 100));
+        avVideo.setBackground(on ? Ui.round(0x40FFFFFF, 100) : null);
+        avAudio.setColor(on ? 0x99FFFFFF : 0xFFFFFFFF);
+        avVideo.setColor(on ? 0xFFFFFFFF : 0x99FFFFFF);
+        if ((avToggle.getVisibility() == VISIBLE) != show) {
+            avToggle.setVisibility(show ? VISIBLE : GONE);
+            handle.setAlpha(show ? 0f : 1f);
+            content.requestLayout();
+        }
+    }
+
     private void onTrack() {
         Player.Track t = Player.track;
+        refreshAvToggle();
         if (t == null) return;
         if (Settings.pref(getContext(), "lyrics", true)) Lyrics.prefetch(t);
         crossfade(title, t.name);

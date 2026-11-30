@@ -518,4 +518,6 @@
     <string name="search_recommended">추천 음악</string>
     <string name="artist_songs_title">%1$s의 노래</string>
     <string name="ytm_radio_of">%1$s 기반 믹스</string>
+    <string name="av_audio">노래</string>
+    <string name="av_video">동영상</string>
 </resources>

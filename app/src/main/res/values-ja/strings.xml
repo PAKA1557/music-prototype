@@ -511,4 +511,6 @@
     <string name="search_recommended">おすすめの音楽</string>
     <string name="artist_songs_title">%1$s の曲</string>
     <string name="ytm_radio_of">%1$s のラジオ</string>
+    <string name="av_audio">曲</string>
+    <string name="av_video">動画</string>
 </resources>

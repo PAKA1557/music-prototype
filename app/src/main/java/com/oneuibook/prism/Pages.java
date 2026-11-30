@@ -677,7 +677,18 @@ final class Pages {
         private int currentIdx = 0;
         private int seedSalt = 0;
 
+        /** >= 0: a single genre page opened from a search "browse genres" tile (no chip bar). */
+        private int onlyGenre = -1;
+
         ExplorePage(MainActivity m) { super(m, m.getString(R.string.tab_explore), true); }
+
+        /** One YouTube Music genre's official page (the search tiles used to run a text search for its name). */
+        ExplorePage(MainActivity m, int genreIdx, String label) {
+            super(m, label, true);
+            onlyGenre = genreIdx;
+            back = true;
+            headerIcons = new int[0];
+        }
 
         @Override void build() {
             MainActivity m = main;
@@ -732,6 +743,13 @@ final class Pages {
 
         private void buildYtm() {
             MainActivity m = main;
+            if (onlyGenre >= 0) {
+                body = new LinearLayout(m);
+                body.setOrientation(LinearLayout.VERTICAL);
+                content.addView(body, Widgets.MW);
+                loadYtmGenre(onlyGenre);
+                return;
+            }
             String[] genres = m.getResources().getStringArray(R.array.genres);
             Widgets.Chips chips = new Widgets.Chips(m, genres, idx -> loadYtmGenre(idx));
             LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -3684,7 +3702,12 @@ final class Pages {
                 tile.setBackground(gd);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(colW, Ui.dp(96));
                 if ((i - 1) % gcols < gcols - 1) lp.rightMargin = Ui.dp(12);
-                tile.setOnClickListener(v -> pickSuggestion(q));
+                final int gi = i;
+                tile.setOnClickListener(v -> {
+                    // YouTube Music: the genre's own page, not a text search for "pop" (which matched K-pop titles)
+                    if (m.isYtmSource()) { Pages.ExplorePage gp = new ExplorePage(m, gi, label); gp.returnToSearch = true; m.push(gp); }
+                    else pickSuggestion(q);
+                });
                 Ui.press(tile, 0.96f);
                 grid.addView(tile, lp);
             }

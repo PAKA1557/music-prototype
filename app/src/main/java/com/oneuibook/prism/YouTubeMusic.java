@@ -1157,6 +1157,9 @@ final class YouTubeMusic {
                 return r;
             } catch (Exception e) { return null; }
         });
+        java.util.concurrent.Future<List<Widgets.Item>> fMine = IO.submit(() -> {
+            try { return gl == null ? personalSongs() : new ArrayList<Widgets.Item>(); } catch (Exception e) { return new ArrayList<Widgets.Item>(); }
+        });
         java.util.concurrent.Future<JSONObject> fSongs = IO.submit(() -> {
             try {
                 JSONObject req = new JSONObject()
@@ -1182,6 +1185,15 @@ final class YouTubeMusic {
             parseSearchResponse(songsRes, b, true);
             b.songsCont = findContinuationToken(songsRes);
         }
+        try {
+            List<Widgets.Item> mine = personalMatches(cleanQ, fMine.get(8, java.util.concurrent.TimeUnit.SECONDS), 3);
+            for (int i = mine.size() - 1; i >= 0; i--) {
+                Widgets.Item it = mine.get(i);
+                b.tracks.removeIf(t -> it.id.equals(t.id));
+                b.videos.removeIf(t -> it.id.equals(t.id));
+                b.tracks.add(0, it);
+            }
+        } catch (Exception ignored) {}
         // If songs are still empty but videos were found, promote videos into tracks so playback is never dead
         if (b.tracks.isEmpty() && !b.videos.isEmpty()) {
             b.tracks.addAll(b.videos);
@@ -2584,12 +2596,95 @@ final class YouTubeMusic {
         return sb.toString();
     }
 
+    private static boolean videoShown;
+    private static String videoStyledFor = "";
+    private static final android.graphics.Rect videoBox = new android.graphics.Rect();
+    private static float videoRadius;
+
+    /** A YouTube video upload (i.ytimg.com frame) rather than a song with album art (googleusercontent). */
+    static boolean isVideoTrack(Player.Track t) {
+        return t != null && t.art != null && t.art.contains("ytimg.com/vi");
+    }
+
+    /** Makes the player page show nothing but its <video>, filling the WebView (idempotent). */
+    private static final String VIDEO_ONLY_JS = "(function(){var v=document.querySelector('video.html5-main-video')||document.querySelector('video');"
+            + "if(!v)return 0;var s=document.getElementById('__prismv');"
+            + "if(!s){s=document.createElement('style');s.id='__prismv';(document.head||document.documentElement).appendChild(s);}"
+            + "s.textContent='html,body{background:#000!important;overflow:hidden!important}"
+            + "video.html5-main-video{position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;"
+            + "object-fit:cover!important;z-index:2147483647!important;transform:none!important;background:#000!important;opacity:1!important;visibility:visible!important}';"
+            + "for(var e=v.parentElement;e&&e!==document.documentElement;e=e.parentElement){"
+            + "e.style.setProperty('transform','none','important');e.style.setProperty('filter','none','important');"
+            + "e.style.setProperty('contain','none','important');e.style.setProperty('z-index','2147483647','important');"
+            + "e.style.setProperty('opacity','1','important');e.style.setProperty('visibility','visible','important');}"
+            + "return 1;})()";
+
+    /**
+     * Shows the hidden player WebView over the Now Playing cover while a video upload plays (it is decoding the
+     * picture anyway), and shrinks it back to its 2dp, near-transparent spot otherwise. Called every Now Playing frame.
+     */
+    static void placeVideo(View np, android.graphics.RectF art, float radius, boolean open) {
+        if (web == null || !(web.getParent() instanceof ViewGroup)) return;
+        boolean want = open && Player.ytm() && isVideoTrack(Player.track) && art.width() > Ui.dp(48)
+                && !activeVideoId.isEmpty();
+        ViewGroup root = (ViewGroup) web.getParent();
+        if (!want) {
+            if (!videoShown) return;
+            videoShown = false;
+            web.setAlpha(0.01f);
+            web.setTranslationX(0f);
+            web.setTranslationY(0f);
+            web.setClipToOutline(false);
+            web.setOnTouchListener(null);
+            ViewGroup.LayoutParams lp = web.getLayoutParams();
+            if (lp != null && (lp.width != Ui.dp(2) || lp.height != Ui.dp(2))) { lp.width = Ui.dp(2); lp.height = Ui.dp(2); web.setLayoutParams(lp); }
+            return;
+        }
+        if (!videoShown) {
+            videoShown = true;
+            // above Now Playing, under any menu opened later (added after it); no detach, so playback goes on
+            root.bringChildToFront(web);
+            web.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                @Override public void getOutline(View v, android.graphics.Outline o) {
+                    o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), videoRadius);
+                }
+            });
+            web.setClipToOutline(true);
+            // the picture is only a picture: taps and drags go to Now Playing (swipe down, double tap…), never the page
+            web.setOnTouchListener((v, e) -> {
+                android.view.MotionEvent c = android.view.MotionEvent.obtain(e);
+                c.offsetLocation(v.getX() - np.getX(), v.getY() - np.getY());
+                np.dispatchTouchEvent(c);
+                c.recycle();
+                return true;
+            });
+        }
+        if (!activeVideoId.equals(videoStyledFor)) {
+            videoStyledFor = activeVideoId;
+            web.evaluateJavascript(VIDEO_ONLY_JS, r -> { if (!"1".equals(r)) videoStyledFor = ""; });
+        }
+        int w = Math.round(art.width()), h = Math.round(art.height());
+        ViewGroup.LayoutParams lp = web.getLayoutParams();
+        if (lp != null && (Math.abs(lp.width - w) > 1 || Math.abs(lp.height - h) > 1)) { lp.width = w; lp.height = h; web.setLayoutParams(lp); }
+        web.setTranslationX(np.getX() + art.left);
+        web.setTranslationY(np.getY() + art.top);
+        if (videoRadius != radius) { videoRadius = radius; web.invalidateOutline(); }
+        web.setAlpha(1f);
+    }
+
     /** Re-attaches an already running YTM WebView into a newly created Activity (survives rotation / fold / unfold). */
     static void attachWeb(Activity a, ViewGroup root) {
         if (web == null || a == null || root == null) return;
         final boolean shouldResume = wantPlaying || SystemClock.elapsedRealtime() < preservePlayUntilMs;
         if (webCtx != null) webCtx.setBaseContext(a);
         if (web.getParent() instanceof ViewGroup) ((ViewGroup) web.getParent()).removeView(web);
+        videoShown = false;
+        videoStyledFor = "";
+        web.setAlpha(0.01f);
+        web.setTranslationX(0f);
+        web.setTranslationY(0f);
+        web.setClipToOutline(false);
+        web.setOnTouchListener(null);
         root.addView(web, 0, new FrameLayout.LayoutParams(Ui.dp(2), Ui.dp(2)));
         try {
             web.onResume();
@@ -3021,13 +3116,52 @@ final class YouTubeMusic {
         if (app == null || !signedIn(app) || System.currentTimeMillis() - familiarAt < FAMILIAR_TTL) return;
         familiarAt = System.currentTimeMillis();
         java.util.Set<String> s = new java.util.HashSet<>();
-        for (Widgets.Item it : fetchBrowseListSync("FEmusic_history", 200)) {
+        for (Widgets.Item it : personalSongs()) {
             if (it.track == null) continue;
             if (it.track.id != null) s.add(it.track.id);
             s.add(songKey(it.track));
         }
         s.remove("");
         if (!s.isEmpty()) familiar = s;
+    }
+
+    private static volatile List<Widgets.Item> personal = new ArrayList<>();
+    private static volatile long personalAt;
+
+    /** Recently played + liked songs of the signed-in user (cached 10 min); worker thread only. */
+    static List<Widgets.Item> personalSongs() {
+        if (app == null || !signedIn(app) || testFixtures != null) return new ArrayList<>();
+        if (System.currentTimeMillis() - personalAt < 10 * 60_000L) return personal;
+        personalAt = System.currentTimeMillis();
+        List<Widgets.Item> out = new ArrayList<>();
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        for (String bid : new String[]{"FEmusic_history", "VLLM"})
+            for (Widgets.Item it : fetchBrowseListSync(bid, 200))
+                if (it.track != null && it.id != null && ids.add(it.id)) out.add(it);
+        if (!out.isEmpty()) personal = out;
+        return personal;
+    }
+
+    /**
+     * The user's own songs matching a search: covers, live versions and less known uploads they play rank
+     * low (or not at all) in the catalogue search, so the ones from their history / likes go first.
+     */
+    static List<Widgets.Item> personalMatches(String query, List<Widgets.Item> pool, int max) {
+        List<Widgets.Item> out = new ArrayList<>();
+        String q = normName(query);
+        if (q.length() < 2) return out;
+        String[] words = query.toLowerCase(Locale.ROOT).trim().split("\\s+");
+        for (Widgets.Item it : pool) {
+            if (it.track == null) continue;
+            String title = normName(it.track.name), all = normName(it.track.name + " " + it.track.artist);
+            boolean hit = title.contains(q);
+            if (!hit && words.length > 1) {
+                hit = true;
+                for (String w : words) if (!w.isEmpty() && !all.contains(normName(w))) { hit = false; break; }
+            }
+            if (hit) { out.add(it); if (out.size() >= max) break; }
+        }
+        return out;
     }
 
     private static boolean isFamiliar(Player.Track t) {
