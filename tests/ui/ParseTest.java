@@ -346,18 +346,15 @@ public class ParseTest {
         assertNull(Lyrics.stripCredits(Lyrics.parse("[00:00.00]作词 : A\n[00:01.00]作曲 : B", "")));
     }
 
-    @Test public void lineOnlyLyricsAreNotGivenGuessedEnds() {
-        // Sunflower-like: slow short lines a few seconds apart, then a long instrumental break
-        Lyrics.Result r = Lyrics.parse("[00:09.50]Ayy, ayy, ayy, ayy\n[00:16.20]Ooh, ooh, ooh, ohh\n"
-                + "[00:22.80]Needless to say, I keep her in check\n[00:50.00]Then you're left in the dust", "");
+    @Test public void lineOnlyLyricsSweepOverTheirSungLength() {
+        // only line starts known: each line fills over an estimate of how long it is sung, then the dots show
+        // until the next line when the gap is clearly longer than that
+        Lyrics.Result r = Lyrics.parse("[00:09.50]Ayy, ayy, ayy, ayy\n[00:12.00]Ooh, ooh, ooh, ohh\n"
+                + "[00:14.50]Needless to say, I keep her in check\n[00:50.00]Then you're left in the dust", "");
         Lyrics.finalizeEndTimes(r, 158_000L);
-        // short gaps: the line lasts until the next one (no early "..." in the middle of singing)
-        assertEquals(16_200L, r.lines.get(0).endTime);
-        assertEquals(22_800L, r.lines.get(1).endTime);
-        // a 27 s gap: an end well after the line, before the next one
-        long e = r.lines.get(2).endTime;
-        assertTrue("end after the line has had time", e >= 22_800L + 6000L);
-        assertTrue("end before the next line", e <= 50_000L - 2500L);
+        assertEquals(12_000L, r.lines.get(0).endTime);   // next line comes before the estimate runs out
+        long est = Lyrics.estimateVocalDurationMs("Needless to say, I keep her in check");
+        assertEquals(14_500L + est, r.lines.get(2).endTime);   // long break: fill ends, interlude dots
     }
 
     @Test public void wordTimedVersionOfTheSameLyricsIsPreferred() {

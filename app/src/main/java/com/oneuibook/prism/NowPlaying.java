@@ -2789,8 +2789,10 @@ final class NowPlaying extends FrameLayout {
                 }
                 return Ui.clamp(filled / totalChars, 0f, 1f);
             }
-            // only the line's start is known: light the whole line (a sweep at a guessed speed runs ahead of slow singing)
-            return pos >= line.time ? 1f : 0f;
+            long start = line.time;
+            long end = line.endTime > start ? line.endTime
+                    : (idx + 1 < res.lines.size() ? res.lines.get(idx + 1).time : start + 4000L);
+            return Ui.clamp((pos - start) / (float) Math.max(250L, end - start), 0f, 1f);
         }
 
         /** Draws the active lyric line filling smoothly left-to-right across all wrapped rows with a soft gradient edge. */

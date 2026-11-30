@@ -118,7 +118,7 @@ final class Lyrics {
         synchronized (CACHE) { CACHE.clear(); MISSING.clear(); generation++; }
         Context ctx = c != null ? c : Img.appContext;
         if (ctx != null) {
-            for (String dirName : new String[]{"lyrics_v4", "lyrics_v5", "lyrics_v6", "lyrics_v7", "lyrics_v8", "lyrics_v9"}) {
+            for (String dirName : new String[]{"lyrics_v4", "lyrics_v5", "lyrics_v6", "lyrics_v7", "lyrics_v8", "lyrics_v9", "lyrics_v10"}) {
                 File d = new File(ctx.getCacheDir(), dirName);
                 File[] fs = d.listFiles();
                 if (fs != null) for (File f : fs) f.delete();
@@ -1527,7 +1527,7 @@ final class Lyrics {
     // ---- disk cache (v5: Namuwiki top-priority lyrics + native translation tracks) ----
     private static File file(String id) {
         if (Img.appContext == null) return null;
-        File d = new File(Img.appContext.getCacheDir(), "lyrics_v9");
+        File d = new File(Img.appContext.getCacheDir(), "lyrics_v10");
         d.mkdirs();
         return new File(d, Integer.toHexString(id.hashCode()) + "_" + id.length() + ".json");
     }
@@ -1599,9 +1599,6 @@ final class Lyrics {
         return Math.max(2000L, Math.min(6800L, est));
     }
 
-    /** A gap between two lines this long is an instrumental break even when the lyrics don't mark it. */
-    static final long LONG_BREAK_MS = 10_000L;
-
     /** Share of lines that carry their own word timing. */
     static float wordCoverage(Result r) {
         if (r == null || r.lines.isEmpty()) return 0f;
@@ -1669,11 +1666,9 @@ final class Lyrics {
             long est = estimateVocalDurationMs(cur.text);
             if (next > cur.time) {
                 long gap = next - cur.time;
-                // Only the line's start is known. A guess from its letters ("Ayy, ayy, ayy, ayy" = 2.5 s) ends long
-                // before a slow line is sung, so the line simply lasts until the next one; only a real break
-                // (10 s or more) gets an end, generously after the line, for the interlude dots.
-                if (gap >= LONG_BREAK_MS) {
-                    cur.endTime = cur.time + Math.max(6000L, Math.min(gap - 2500L, est * 2));
+                // If there is a clear instrumental interlude (> est + 2.2s), end vocal fill at cur.time + est!
+                if (gap > est + 2200L) {
+                    cur.endTime = cur.time + est;
                 } else {
                     cur.endTime = next;
                 }
