@@ -1106,6 +1106,8 @@ final class YouTubeMusic {
                     List<Widgets.Item> all = new ArrayList<>();
                     extractAnyItemsRecursive(res, all, 40);
                     for (Widgets.Item it : all) if (it.track != null) out.add(it);
+                    String lq = app == null ? "" : MainActivity.prefs(app).getString("diag_last_query", "");
+                    if (!lq.isEmpty()) rankSongs(lq, out);
                     next = findContinuationToken(res);
                     if (next.equals(token)) next = "";
                 }
@@ -1115,8 +1117,53 @@ final class YouTubeMusic {
         });
     }
 
+    /** Versions people rarely mean unless they type the word: instrumentals, karaoke, sped-up edits, covers… */
+    private static final String[] VARIANT_WORDS = {"instrumental", "inst", "karaoke", "backing track", "minus one",
+            "sped up", "speed up", "slowed", "reverb", "nightcore", "8d", "bass boosted", "cover", "remix", "acoustic",
+            "piano", "lofi", "lo-fi", "music box", "orchestra", "tribute", "originally performed", "in the style of",
+            "made famous", "반주", "커버", "피아노", "오르골", "インスト", "カラオケ"};
+
+    private static boolean hasWord(String low, String w) {
+        int i = low.indexOf(w);
+        while (i >= 0) {
+            boolean a = i == 0 || !Character.isLetterOrDigit(low.charAt(i - 1));
+            int e = i + w.length();
+            boolean z = e >= low.length() || !Character.isLetterOrDigit(low.charAt(e));
+            if (a && z) return true;
+            i = low.indexOf(w, i + 1);
+        }
+        return false;
+    }
+
+    /**
+     * Search songs: the original first. YouTube Music's own order puts instrumentals / karaoke / sped-up uploads
+     * ahead of the original surprisingly often ("die for you" → "Die For You (Instrumental)"). Stable: otherwise
+     * its order is kept. Variants named in the query are not pushed down.
+     */
+    static void rankSongs(String query, List<Widgets.Item> list) {
+        if (query == null || list == null || list.size() < 2) return;
+        final String q = query.toLowerCase(Locale.ROOT);
+        final String nq = normName(query);
+        java.util.Map<Widgets.Item, Integer> score = new java.util.IdentityHashMap<>();
+        for (Widgets.Item it : list) {
+            String title = it.track != null && it.track.name != null ? it.track.name : (it.title == null ? "" : it.title);
+            String artist = it.track != null && it.track.artist != null ? it.track.artist : (it.subtitle == null ? "" : it.subtitle);
+            String low = (title + " " + artist).toLowerCase(Locale.ROOT);
+            int sc = 0;
+            for (String w : VARIANT_WORDS) if (hasWord(low, w) && !hasWord(q, w)) { sc += 2; break; }
+            String nt = normName(title.replaceAll("\\([^)]*\\)|\\[[^]]*]", ""));
+            // the title is what was typed (alone, or with the artist's name)
+            if (!nt.isEmpty() && (nt.equals(nq) || nq.startsWith(nt) || nq.endsWith(nt))) sc -= 1;
+            score.put(it, sc);
+        }
+        java.util.List<Widgets.Item> sorted = new ArrayList<>(list);
+        sorted.sort((a, c) -> Integer.compare(score.get(a), score.get(c)));
+        list.clear();
+        list.addAll(sorted);
+    }
+
     /** YouTube Music official InnerTube search filter for Songs (ATV audio tracks). */
-    private static final String SEARCH_PARAMS_SONGS = "EgWKAQIIAWoMEAMQBBAJEAoQBRAV";
+    static final String SEARCH_PARAMS_SONGS = "EgWKAQIIAWoMEAMQBBAJEAoQBRAV";
 
     /**
      * Full YouTube Music search with proper YTM ranking:
@@ -1157,6 +1204,7 @@ final class YouTubeMusic {
                 return r;
             } catch (Exception e) { return null; }
         });
+        if (gl == null && app != null) MainActivity.prefs(app).edit().putString("diag_last_query", cleanQ).apply();
         java.util.concurrent.Future<List<Widgets.Item>> fMine = IO.submit(() -> {
             try { return gl == null ? personalSongs() : new ArrayList<Widgets.Item>(); } catch (Exception e) { return new ArrayList<Widgets.Item>(); }
         });
@@ -1185,6 +1233,7 @@ final class YouTubeMusic {
             parseSearchResponse(songsRes, b, true);
             b.songsCont = findContinuationToken(songsRes);
         }
+        rankSongs(cleanQ, b.tracks);
         try {
             List<Widgets.Item> mine = personalMatches(cleanQ, fMine.get(8, java.util.concurrent.TimeUnit.SECONDS), 3);
             for (int i = mine.size() - 1; i >= 0; i--) {

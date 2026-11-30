@@ -162,4 +162,20 @@ public class ParseTest {
         assertEquals("ytm:CCCCCCCCCCC", out.get(1).id);
         assertTrue(aka.contains("ytm:BBBBBBBBBBB"));
     }
+
+    @Test public void searchPutsTheOriginalBeforeInstrumentals() {
+        List<Widgets.Item> l = new ArrayList<>();
+        l.add(YouTubeMusic.buildItem("aaaaaaaaaa1", "Die For You (Instrumental)", "The Weeknd", "", "", 260000));
+        l.add(YouTubeMusic.buildItem("aaaaaaaaaa2", "Die For You - Karaoke Version", "Sing King", "", "", 260000));
+        l.add(YouTubeMusic.buildItem("aaaaaaaaaa3", "Die For You", "The Weeknd", "", "", 260000));
+        l.add(YouTubeMusic.buildItem("aaaaaaaaaa4", "Die For You (Remix)", "The Weeknd, Ariana Grande", "", "", 232000));
+        YouTubeMusic.rankSongs("die for you", l);
+        assertEquals("aaaaaaaaaa3", YouTubeMusic.videoIdOf(l.get(0).track.uri));
+        // asked for by name: the remix stays where YouTube Music put it among the matches
+        List<Widgets.Item> r = new ArrayList<>();
+        r.add(YouTubeMusic.buildItem("bbbbbbbbbb1", "Die For You (Remix)", "The Weeknd, Ariana Grande", "", "", 232000));
+        r.add(YouTubeMusic.buildItem("bbbbbbbbbb2", "Die For You", "The Weeknd", "", "", 260000));
+        YouTubeMusic.rankSongs("die for you remix", r);
+        assertEquals("bbbbbbbbbb1", YouTubeMusic.videoIdOf(r.get(0).track.uri));
+    }
 }

@@ -60,6 +60,14 @@ final class Diagnostics {
                             .put("enablePersistentPlaylistPanel", true).put("tunerSettingValue", "AUTOMIX_SETTING_NORMAL");
                     store(probes, "radio", YouTubeMusic.rawPost("next?prettyPrint=false", req, true), true);
                 }
+                // the last search typed in the app, as YouTube Music answers it (all results, then songs only)
+                String lq = MainActivity.prefs(m).getString("diag_last_query", "");
+                if (!lq.isEmpty()) {
+                    JSONObject req = new JSONObject().put("context", YouTubeMusic.diagContext()).put("query", lq);
+                    store(probes, "search_all", YouTubeMusic.rawPost("search?prettyPrint=false", req, true), true);
+                    req.put("params", YouTubeMusic.SEARCH_PARAMS_SONGS);
+                    store(probes, "search_songs", YouTubeMusic.rawPost("search?prettyPrint=false", req, true), true);
+                }
                 root.put("parsed", YouTubeMusic.diagSummary(recap, liked, mg, charts));
                 root.put("frames", frames);
                 root.put("responses", probes);
