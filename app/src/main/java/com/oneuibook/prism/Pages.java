@@ -320,8 +320,8 @@ final class Pages {
                 float rad = Ui.dpf(radDp);
                 // Base translucent glass surface (safe inside backdrop — zero RenderNode recursion!)
                 int baseCol = Ui.dark
-                        ? (Ui.gStyle ? 0xFF1A1B22 : Ui.glassBlend(0xFF1C1C22, 0xE622232B, 0xCC262834))
-                        : (Ui.gStyle ? 0xFFFFFFFF : Ui.glassBlend(0xFFFFFFFF, 0xF0F7F9FF, 0xE0F4F7FF));
+                        ? (Ui.gStyle ? 0xFF222326 : Ui.glassBlend(0xFF222326, 0xE6242529, 0xCC27282D))
+                        : (Ui.gStyle ? 0xFFF6F6F7 : Ui.glassBlend(0xFFF6F6F7, 0xF0F2F3F5, 0xE0EEF0F3));
                 p.setShader(null);
                 p.setColor(baseCol);
                 c.drawRoundRect(r, rad, rad, p);

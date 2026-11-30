@@ -106,17 +106,17 @@ final class Ui {
     static float dpf(float v) { return v * density; }
     static float sp(float v) { return v * density * fontScale; }
 
-    // ---- palette (G style matches One UI 8.5/9.x recording & reference APKs) ----
-    static int bg() { return dark ? (gStyle ? 0xFF010102 : 0xFF000000) : (gStyle ? 0xFFF2F2F5 : 0xFFFFFFFF); }
-    static int groupedBg() { return dark ? (gStyle ? 0xFF010102 : 0xFF000000) : (gStyle ? 0xFFF2F2F5 : 0xFFF2F2F7); }
-    static int card() { return dark ? (gStyle ? 0xFF17171A : 0xFF1C1C1E) : (gStyle ? 0xFFFFFFFF : 0xFFFFFFFF); }
-    static int text() { return dark ? (gStyle ? 0xFFFCFCFF : 0xFFFFFFFF) : (gStyle ? 0xFF010102 : 0xFF000000); }
-    static int text2() { return dark ? (gStyle ? 0xFF99999E : 0x99EBEBF5) : (gStyle ? 0xFF77777A : 0x993C3C43); }
+    // ---- palette: soft neutral greys (no pure white or black, so neither mode glares) ----
+    static int bg() { return dark ? 0xFF18191B : (gStyle ? 0xFFECEDEF : 0xFFF6F6F7); }
+    static int groupedBg() { return dark ? 0xFF18191B : 0xFFECEDEF; }
+    static int card() { return dark ? 0xFF222326 : 0xFFF6F6F7; }
+    static int text() { return dark ? 0xFFE4E5E8 : 0xFF26272A; }
+    static int text2() { return dark ? 0xFF96979C : 0xFF76777C; }
     static int text3() { return dark ? 0x66EBEBF5 : 0x4D3C3C43; }
-    static int chip() { return dark ? (gStyle ? 0xFF252528 : 0xFF1C1C1E) : (gStyle ? 0xFFE8E8ED : 0xFFF2F1F6); }
+    static int chip() { return dark ? 0xFF2B2C30 : (gStyle ? 0xFFE0E1E4 : 0xFFE6E7EA); }
     static int separator() { return dark ? (gStyle ? 0x1EFFFFFF : 0x33FFFFFF) : (gStyle ? 0x10000000 : 0x1F000000); }
-    static int placeholder() { return dark ? 0xFF2C2C2E : 0xFFE9E9EE; }
-    static int glassTint() { return dark ? 0x5C1C1C1E : 0x5CFAFAFC; }
+    static int placeholder() { return dark ? 0xFF2E2F33 : 0xFFE3E4E7; }
+    static int glassTint() { return dark ? 0x5C222326 : 0x5CF3F3F5; }
     static int glassStroke() { return dark ? 0x33FFFFFF : 0x24000000; }
     static int gStroke() { return dark ? 0x1FFFFFFF : 0x12000000; }
     static int gOutlineTop() { return dark ? 0x24FFFFFF : 0xB2FFFFFF; }
@@ -143,7 +143,7 @@ final class Ui {
     static int gTint(int t) {
         int a = t >>> 24;
         if (a >= 242) return t;
-        int rgb = (dark ? 0xFF3A3A3D : 0xFFFCFCFF) & 0xFFFFFF;
+        int rgb = (dark ? 0xFF3A3B3F : 0xFFF4F4F6) & 0xFFFFFF;
         int minA = Math.round(lerp(dark ? 236f : 244f, dark ? 182f : 188f, glassT));
         int ga = Math.max(a, minA);
         return (ga << 24) | rgb;
@@ -152,11 +152,11 @@ final class Ui {
         return glassT >= 0.5f ? mix(medium, high, (glassT - 0.5f) * 2f) : mix(opaque, medium, glassT * 2f);
     }
     static int barTint() {
-        return dark ? glassBlend(0xFF1C1C1E, 0xA61C1C1E, 0x521C1C1E) : glassBlend(0xFFFAFAFC, 0xA8FAFAFC, 0x40FFFFFF);
+        return dark ? glassBlend(0xFF222326, 0xA6222326, 0x52222326) : glassBlend(0xFFF3F3F5, 0xA8F3F3F5, 0x40F6F6F7);
     }
     static float barBlur() { return glassT >= 0.5f ? lerp(6f, 2f, (glassT - 0.5f) * 2f) : 6f; }
     static int menuTint() {
-        return dark ? glassBlend(0xF51C1C1E, 0xB81C1C1E, 0x8C1C1C1E) : glassBlend(0xF5FAFAFC, 0xBDFAFAFC, 0x8CFAFAFC);
+        return dark ? glassBlend(0xF5222326, 0xB8222326, 0x8C222326) : glassBlend(0xF5F3F3F5, 0xBDF3F3F5, 0x8CF3F3F5);
     }
     static float readGlassT(SharedPreferences p) {
         if (p.contains("glass_t")) return clamp(p.getFloat("glass_t", 0.5f), 0f, 1f);
