@@ -2092,6 +2092,24 @@ final class YouTubeMusic {
         return false;
     }
 
+    /** Release year of a YouTube Music album page ("Album • 2024" in its header), 0 when it has none. */
+    static int albumYearSync(String browseId) {
+        if (browseId == null || browseId.isEmpty() || testFixtures != null) return 0;
+        try {
+            JSONObject req = new JSONObject().put("context", webRemixContext()).put("browseId", browseId);
+            JSONObject res = postJson(API_BASE + "browse?prettyPrint=false", req, null, true);
+            if (res == null) return -1;
+            DetailData d = new DetailData();
+            d.browseId = browseId;
+            d.type = "ytm_album";
+            parseDetailResponse(res, d);
+            java.util.regex.Matcher mt = java.util.regex.Pattern.compile("\\b(19[0-9]{2}|20[0-9]{2})\\b").matcher(d.subtitle + " " + d.meta);
+            return mt.find() ? Integer.parseInt(mt.group(1)) : 0;
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
     static void parseDetailResponse(JSONObject res, DetailData d) {
         if (res == null || d == null) return;
         // 1) Header metadata (include musicVisualHeaderRenderer used by YTM Artist pages!)

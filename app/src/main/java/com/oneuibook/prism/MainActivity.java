@@ -893,6 +893,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     @Override public void onBackPressed() {
         if (aod != null && aod.isOpen()) { aod.close(); return; }
         if (GlassMenu.dismissAny(root)) return;
+        if (RecapStory.dismiss(root)) return;
         if (np.getVisibility() == View.VISIBLE && playerP > 0.5f) { np.close(); return; }
         if (searching) { onExitSearch(); return; }
         if (tabs[tab].pop()) return;

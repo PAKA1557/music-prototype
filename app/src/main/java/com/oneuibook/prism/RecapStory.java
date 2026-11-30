@@ -1,0 +1,646 @@
+package com.oneuibook.prism;
+
+import android.content.ContentValues;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.RadialGradient;
+import android.graphics.Shader;
+import android.net.Uri;
+import android.provider.MediaStore;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * The Recap as a full-screen story: one figure per page with its own colour field, tap right / left to move,
+ * hold to pause, and a summary card at the end that can be saved and shared as an image.
+ */
+final class RecapStory extends FrameLayout {
+    static final long PAGE_MS = 6500;
+
+    private final MainActivity m;
+    private final RecapStats.Report rep;
+    private final List<Page> pages = new ArrayList<>();
+    private final FrameLayout stage;
+    private final Progress progress;
+    private int index = -1;
+    private long pageStart, pausedAt;
+    private boolean paused;
+    private int topInset = Ui.dp(28), bottomInset = Ui.dp(16);
+
+    /** One page: its two background colours and a builder for its content. */
+    private static final class Page {
+        int c1, c2;
+        java.util.function.Function<Context, View> build;
+        String art;   // optional: colours are taken from this cover once loaded
+    }
+
+    private final Runnable ticker = new Runnable() {
+        @Override public void run() {
+            if (!isAttachedToWindow()) return;
+            if (!paused) {
+                float f = (System.currentTimeMillis() - pageStart) / (float) PAGE_MS;
+                progress.set(index, Math.min(1f, f));
+                if (f >= 1f && index < pages.size() - 1) { go(index + 1); }
+            }
+            postDelayed(this, 16);
+        }
+    };
+
+    static void open(MainActivity m, RecapStats.Report rep) {
+        if (rep == null || rep.empty()) return;
+        RecapStory s = new RecapStory(m, rep);
+        m.root.addView(s, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        s.setAlpha(0f);
+        s.setScaleX(0.96f);
+        s.setScaleY(0.96f);
+        s.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(320).setInterpolator(Ui.DECEL).start();
+    }
+
+    /** Closes an open story (back button). */
+    static boolean dismiss(ViewGroup root) {
+        for (int i = root.getChildCount() - 1; i >= 0; i--) {
+            View v = root.getChildAt(i);
+            if (v instanceof RecapStory) { ((RecapStory) v).close(); return true; }
+        }
+        return false;
+    }
+
+    private RecapStory(MainActivity m, RecapStats.Report rep) {
+        super(m);
+        this.m = m;
+        this.rep = rep;
+        setClickable(true);
+        setBackgroundColor(0xFF0B0B10);
+        buildPages();
+        stage = new FrameLayout(m);
+        addView(stage, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        progress = new Progress(m, pages.size());
+        addView(progress, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(4), Gravity.TOP));
+        TextView close = Ui.text(m, "✕", 22f, Ui.bold, 0xFFFFFFFF);
+        close.setGravity(Gravity.CENTER);
+        close.setOnClickListener(v -> close());
+        addView(close, new LayoutParams(Ui.dp(48), Ui.dp(48), Gravity.TOP | Gravity.END));
+        setOnApplyWindowInsetsListener((v, ins) -> {
+            topInset = ins.getSystemWindowInsetTop() + Ui.dp(10);
+            bottomInset = ins.getSystemWindowInsetBottom() + Ui.dp(16);
+            ((LayoutParams) progress.getLayoutParams()).topMargin = topInset;
+            ((LayoutParams) close.getLayoutParams()).topMargin = topInset + Ui.dp(6);
+            progress.requestLayout();
+            close.requestLayout();
+            return ins;
+        });
+        go(0);
+        postDelayed(ticker, 16);
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        requestApplyInsets();
+    }
+
+    void close() {
+        animate().alpha(0f).scaleX(0.96f).scaleY(0.96f).setDuration(220).withEndAction(() -> {
+            ViewGroup p = (ViewGroup) getParent();
+            if (p != null) p.removeView(this);
+        }).start();
+    }
+
+    private float downX;
+    private long downAt;
+
+    @Override public boolean onTouchEvent(MotionEvent e) {
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                downX = e.getX();
+                downAt = System.currentTimeMillis();
+                pause(true);
+                return true;
+            case MotionEvent.ACTION_UP:
+                pause(false);
+                if (System.currentTimeMillis() - downAt < 300) {
+                    if (downX < getWidth() / 3f) go(Math.max(0, index - 1));
+                    else if (index < pages.size() - 1) go(index + 1);
+                    else close();
+                }
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+                pause(false);
+                return true;
+        }
+        return super.onTouchEvent(e);
+    }
+
+    private void pause(boolean p) {
+        if (p == paused) return;
+        paused = p;
+        if (p) pausedAt = System.currentTimeMillis();
+        else pageStart += System.currentTimeMillis() - pausedAt;
+    }
+
+    private void go(int i) {
+        if (i < 0 || i >= pages.size()) return;
+        boolean forward = i >= index;
+        index = i;
+        pageStart = System.currentTimeMillis();
+        for (int k = 0; k < pages.size(); k++) progress.set(k, k < i ? 1f : 0f);
+        Page pg = pages.get(i);
+        Backdrop bd = new Backdrop(m, pg.c1, pg.c2);
+        if (pg.art != null && !pg.art.isEmpty()) Img.load(pg.art, 160, b -> {
+            if (b == null) return;
+            int[] pal = Img.palette(b);
+            bd.setColors(pal[0], pal[3]);
+        });
+        View content = pg.build.apply(m);
+        FrameLayout layer = new FrameLayout(m);
+        layer.addView(bd, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        LayoutParams cl = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        cl.topMargin = topInset + Ui.dp(40);
+        cl.bottomMargin = bottomInset;
+        layer.addView(content, cl);
+        View old = stage.getChildCount() > 0 ? stage.getChildAt(stage.getChildCount() - 1) : null;
+        stage.addView(layer);
+        layer.setAlpha(0f);
+        layer.setTranslationX(Ui.dpf(forward ? 24 : -24));
+        layer.animate().alpha(1f).translationX(0).setDuration(300).setInterpolator(Ui.DECEL).withEndAction(() -> {
+            if (old != null) stage.removeView(old);
+        }).start();
+        // children rise in one after another
+        if (content instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) content;
+            for (int k = 0; k < g.getChildCount(); k++) {
+                View c = g.getChildAt(k);
+                c.setAlpha(0f);
+                c.setTranslationY(Ui.dpf(18));
+                c.animate().alpha(1f).translationY(0).setStartDelay(90L + k * 70L).setDuration(420).setInterpolator(Ui.DECEL).start();
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ pages
+
+    private void add(int c1, int c2, String art, java.util.function.Function<Context, View> b) {
+        Page p = new Page();
+        p.c1 = c1; p.c2 = c2; p.art = art; p.build = b;
+        pages.add(p);
+    }
+
+    private static LinearLayout column(Context c, int gravity) {
+        LinearLayout l = new LinearLayout(c);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setGravity(gravity);
+        l.setPadding(Ui.dp(28), Ui.dp(12), Ui.dp(28), Ui.dp(24));
+        return l;
+    }
+
+    private static TextView t(Context c, String s, float sp, android.graphics.Typeface tf, int color) {
+        TextView v = Ui.text(c, s, sp, tf, color);
+        v.setSingleLine(false);
+        v.setGravity(Gravity.CENTER);
+        return v;
+    }
+
+    private static LinearLayout.LayoutParams gap(int dp) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(dp);
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
+        return lp;
+    }
+
+    private static View art(Context c, String url, int sizeDp, boolean round) {
+        Img.ArtView a = new Img.ArtView(c, round ? sizeDp / 2f : 18);
+        a.circle = round;
+        a.setUrl(url);
+        a.setElevation(Ui.dpf(12));
+        a.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(sizeDp), Ui.dp(sizeDp)));
+        return a;
+    }
+
+    /** A number that counts up when shown. */
+    private static TextView counter(Context c, long value, float sp) {
+        TextView v = t(c, "0", sp, Ui.heavy, 0xFFFFFFFF);
+        v.setLetterSpacing(-0.04f);
+        v.post(() -> Ui.animate(0f, 1f, 1100, Ui.DECEL, a ->
+                v.setText(String.format(Locale.getDefault(), "%,d", Math.round(value * (float) a.getAnimatedValue())))));
+        return v;
+    }
+
+    private void buildPages() {
+        final RecapStats.Report r = rep;
+        final String per = RecapUi.period(m, r.period);
+        final int accent = Ui.ACCENT;
+
+        add(accent, 0xFF2B1B6B, null, c -> {
+            LinearLayout l = column(c, Gravity.CENTER);
+            l.addView(t(c, c.getString(R.string.rc_story_intro_kicker), 15f, Ui.semibold, 0xCCFFFFFF));
+            TextView big = t(c, per, 46f, Ui.heavy, 0xFFFFFFFF);
+            big.setLetterSpacing(-0.04f);
+            l.addView(big, gap(10));
+            String range = RecapUi.range(r.period);
+            if (!range.isEmpty()) l.addView(t(c, range, 16f, Ui.medium, 0xCCFFFFFF), gap(6));
+            l.addView(t(c, c.getString(R.string.rc_story_intro), 17f, Ui.medium, 0xE6FFFFFF), gap(28));
+            return l;
+        });
+
+        add(0xFF0E3B5C, 0xFF1B8C8C, null, c -> {
+            LinearLayout l = column(c, Gravity.CENTER);
+            l.addView(t(c, c.getString(R.string.rc_story_time_kicker), 17f, Ui.medium, 0xE6FFFFFF));
+            l.addView(counter(c, Math.round(r.totalMs / 60_000.0), 64f), gap(12));
+            l.addView(t(c, c.getString(R.string.rc_minutes_word), 20f, Ui.bold, 0xFFFFFFFF));
+            long hours = r.totalMs / 3_600_000L;
+            l.addView(t(c, hours >= 24 ? c.getString(R.string.rc_story_days, hours / 24, hours % 24) : RecapUi.dur(c, r.totalMs), 16f, Ui.medium, 0xCCFFFFFF), gap(18));
+            String d = RecapUi.delta(c, r.deltaMs(), r.period);
+            if (!d.isEmpty()) l.addView(chip(c, d), gap(16));
+            l.addView(t(c, c.getString(R.string.rc_story_plays, r.plays, r.uniqueTracks), 15f, Ui.regular, 0xCCFFFFFF), gap(18));
+            return l;
+        });
+
+        if (!r.topArtists.isEmpty()) {
+            RecapStats.Rank a = r.topArtists.get(0);
+            add(0xFF5B2A86, 0xFFE0457B, a.art, c -> {
+                LinearLayout l = column(c, Gravity.CENTER);
+                l.addView(t(c, c.getString(R.string.rc_story_top_artist), 17f, Ui.medium, 0xE6FFFFFF));
+                l.addView(art(c, a.art, 210, true), artLp(210, 22));
+                TextView n = t(c, a.name, 36f, Ui.heavy, 0xFFFFFFFF);
+                n.setLetterSpacing(-0.03f);
+                l.addView(n, gap(22));
+                l.addView(t(c, c.getString(R.string.rc_story_artist_time, RecapUi.minutes(a.ms), RecapUi.pct(r.artistShare(a))), 16f, Ui.medium, 0xE6FFFFFF), gap(8));
+                return l;
+            });
+            if (r.topArtists.size() >= 3) add(0xFF2A1F5C, 0xFF7B3FA0, null, c -> rankPage(c, c.getString(R.string.recap_top_artists), r.topArtists, true));
+        }
+
+        if (!r.topTracks.isEmpty()) {
+            RecapStats.Rank s = r.topTracks.get(0);
+            add(0xFF7A2E1F, 0xFFE89A3C, s.art, c -> {
+                LinearLayout l = column(c, Gravity.CENTER);
+                l.addView(t(c, c.getString(R.string.rc_story_top_track), 17f, Ui.medium, 0xE6FFFFFF));
+                l.addView(art(c, s.art, 230, false), artLp(230, 22));
+                TextView n = t(c, s.name, 30f, Ui.heavy, 0xFFFFFFFF);
+                n.setLetterSpacing(-0.03f);
+                l.addView(n, gap(22));
+                l.addView(t(c, s.sub == null ? "" : s.sub, 17f, Ui.medium, 0xE6FFFFFF), gap(4));
+                l.addView(chip(c, c.getString(R.string.rc_story_track_plays, s.plays)), gap(16));
+                return l;
+            });
+            if (r.topTracks.size() >= 3) add(0xFF3A1E14, 0xFFB5552F, null, c -> rankPage(c, c.getString(R.string.recap_top_tracks), r.topTracks, false));
+        }
+
+        if (r.exactEvents > 0) {
+            int peak = 0, wpk = 0;
+            for (int i = 0; i < 24; i++) if (r.hourMs[i] > r.hourMs[peak]) peak = i;
+            for (int i = 0; i < 7; i++) if (r.weekdayMs[i] > r.weekdayMs[wpk]) wpk = i;
+            final int ph = peak, pw = wpk;
+            add(0xFF0B1E3D, 0xFF3B4FB5, null, c -> {
+                LinearLayout l = column(c, Gravity.CENTER);
+                l.addView(t(c, c.getString(R.string.rc_story_clock_kicker), 17f, Ui.medium, 0xE6FFFFFF));
+                View clock = new RecapCharts.Clock(c, r.hourMs, 0xFFFFD166);
+                l.addView(clock, sized(250));
+                l.addView(t(c, RecapUi.hourLabel(c, ph), 44f, Ui.heavy, 0xFFFFFFFF), gap(10));
+                String wd = c.getResources().getStringArray(R.array.rc_weekdays_long)[pw];
+                l.addView(t(c, c.getString(R.string.rc_story_clock, wd), 16f, Ui.medium, 0xE6FFFFFF), gap(8));
+                return l;
+            });
+        }
+
+        if (!r.newArtists.isEmpty() || !r.newTracks.isEmpty()) {
+            RecapStats.Rank nt = r.newTracks.isEmpty() ? null : r.newTracks.get(0);
+            add(0xFF0F4D3A, 0xFF57C785, nt == null ? null : nt.art, c -> {
+                LinearLayout l = column(c, Gravity.CENTER);
+                l.addView(t(c, c.getString(R.string.rc_story_discovery_kicker), 17f, Ui.medium, 0xE6FFFFFF));
+                l.addView(counter(c, r.newArtists.size(), 72f), gap(10));
+                l.addView(t(c, c.getString(R.string.rc_story_new_artists), 19f, Ui.bold, 0xFFFFFFFF));
+                l.addView(t(c, c.getString(R.string.rc_story_new_tracks, r.newTracks.size(), RecapUi.pct(r.discoveryShare)), 15f, Ui.regular, 0xE6FFFFFF), gap(12));
+                if (nt != null) {
+                    l.addView(t(c, c.getString(R.string.rc_story_best_new), 14f, Ui.semibold, 0xCCFFFFFF), gap(26));
+                    l.addView(miniRow(c, nt), gap(8));
+                }
+                return l;
+            });
+        }
+
+        if (r.exactEvents > 0) {
+            add(0xFF3D0F2E, 0xFFB0306A, null, c -> {
+                LinearLayout l = column(c, Gravity.CENTER);
+                l.addView(t(c, c.getString(R.string.rc_story_habits), 17f, Ui.medium, 0xE6FFFFFF));
+                if (r.longestStreak > 0) {
+                    l.addView(counter(c, r.longestStreak, 72f), gap(10));
+                    l.addView(t(c, c.getString(R.string.rc_story_streak), 18f, Ui.bold, 0xFFFFFFFF));
+                }
+                LinearLayout grid = new LinearLayout(c);
+                grid.setOrientation(LinearLayout.VERTICAL);
+                if (r.longestSession != null) grid.addView(statLine(c, c.getString(R.string.rc_longest_session), RecapUi.dur(c, r.longestSession.ms)));
+                grid.addView(statLine(c, c.getString(R.string.rc_completion), RecapUi.pct(r.completionRate())));
+                grid.addView(statLine(c, c.getString(R.string.rc_skip_rate), RecapUi.pct(r.skipRate())));
+                if (r.mostRepeated != null && r.mostRepeatedRun >= 2)
+                    grid.addView(statLine(c, c.getString(R.string.rc_most_repeated), r.mostRepeated.name + " ×" + r.mostRepeatedRun));
+                LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                gl.topMargin = Ui.dp(26);
+                grid.setBackground(Ui.round(0x26FFFFFF, 20));
+                grid.setPadding(Ui.dp(18), Ui.dp(8), Ui.dp(18), Ui.dp(8));
+                l.addView(grid, gl);
+                return l;
+            });
+        }
+
+        final String[] persona = persona(m, r);
+        add(0xFF1A1A2E, accent, null, c -> {
+            LinearLayout l = column(c, Gravity.CENTER);
+            l.addView(t(c, c.getString(R.string.rc_story_persona_kicker), 17f, Ui.medium, 0xE6FFFFFF));
+            TextView p = t(c, persona[0], 40f, Ui.heavy, 0xFFFFFFFF);
+            p.setLetterSpacing(-0.03f);
+            l.addView(p, gap(16));
+            l.addView(t(c, persona[1], 17f, Ui.medium, 0xE6FFFFFF), gap(14));
+            l.addView(t(c, c.getString(R.string.rc_story_diversity, Math.round(r.diversity * 100), RecapUi.pct(r.concentration)), 14f, Ui.regular, 0xCCFFFFFF), gap(26));
+            return l;
+        });
+
+        add(0xFF111118, 0xFF2A2A3A, null, c -> {
+            FrameLayout f = new FrameLayout(c);
+            View card = summaryCard(c, r);
+            FrameLayout.LayoutParams sl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+            sl.leftMargin = sl.rightMargin = Ui.dp(22);
+            sl.bottomMargin = Ui.dp(40);
+            f.addView(card, sl);
+            TextView share = RecapUi.pill(c, c.getString(R.string.rc_share_card), 0xFFFFFFFF, 0xFF111111);
+            share.setOnClickListener(v -> shareSummary(m, r));
+            FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(46), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            bl.bottomMargin = Ui.dp(8);
+            f.addView(share, bl);
+            return f;
+        });
+    }
+
+    private static LinearLayout.LayoutParams artLp(int sizeDp, int topDp) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(sizeDp), Ui.dp(sizeDp));
+        lp.topMargin = Ui.dp(topDp);
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
+        return lp;
+    }
+
+    private static LinearLayout.LayoutParams sized(int dp) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(dp), Ui.dp(dp));
+        lp.topMargin = Ui.dp(14);
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
+        return lp;
+    }
+
+    private static TextView chip(Context c, String s) {
+        TextView v = Ui.text(c, s, 14f, Ui.semibold, 0xFFFFFFFF);
+        v.setPadding(Ui.dp(14), Ui.dp(7), Ui.dp(14), Ui.dp(7));
+        v.setBackground(Ui.round(0x33FFFFFF, 18));
+        return v;
+    }
+
+    private static View statLine(Context c, String k, String v) {
+        LinearLayout r = new LinearLayout(c);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, Ui.dp(9), 0, Ui.dp(9));
+        r.addView(Ui.text(c, k, 15f, Ui.medium, 0xCCFFFFFF), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView vt = Ui.text(c, v, 16f, Ui.bold, 0xFFFFFFFF);
+        vt.setMaxWidth(Ui.dp(200));
+        r.addView(vt);
+        return r;
+    }
+
+    private static View miniRow(Context c, RecapStats.Rank r) {
+        LinearLayout row = new LinearLayout(c);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(Ui.round(0x26FFFFFF, 18));
+        row.setPadding(Ui.dp(10), Ui.dp(10), Ui.dp(16), Ui.dp(10));
+        View a = art(c, r.art, 52, false);
+        a.setElevation(0);
+        row.addView(a);
+        LinearLayout col = new LinearLayout(c);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(Ui.dp(12), 0, 0, 0);
+        col.addView(Ui.text(c, r.name, 16f, Ui.bold, 0xFFFFFFFF));
+        col.addView(Ui.text(c, (r.sub == null ? "" : r.sub + " · ") + c.getString(R.string.recap_plays, r.plays), 13f, Ui.regular, 0xCCFFFFFF));
+        row.addView(col, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return row;
+    }
+
+    /** Numbered top five with pictures; the first is large. */
+    private static View rankPage(Context c, String title, List<RecapStats.Rank> list, boolean round) {
+        LinearLayout l = column(c, Gravity.CENTER_VERTICAL);
+        TextView h = Ui.text(c, title, 30f, Ui.heavy, 0xFFFFFFFF);
+        h.setLetterSpacing(-0.03f);
+        l.addView(h);
+        for (int i = 0; i < Math.min(5, list.size()); i++) {
+            RecapStats.Rank r = list.get(i);
+            LinearLayout row = new LinearLayout(c);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            TextView n = Ui.text(c, String.valueOf(i + 1), i == 0 ? 34f : 26f, Ui.heavy, 0xFFFFFFFF);
+            n.setGravity(Gravity.CENTER);
+            row.addView(n, new LinearLayout.LayoutParams(Ui.dp(40), ViewGroup.LayoutParams.WRAP_CONTENT));
+            int sz = i == 0 ? 84 : 60;
+            View a = art(c, r.art, sz, round);
+            a.setElevation(Ui.dpf(4));
+            row.addView(a);
+            LinearLayout col = new LinearLayout(c);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setPadding(Ui.dp(14), 0, 0, 0);
+            TextView nm = Ui.text(c, r.name, i == 0 ? 21f : 17f, Ui.bold, 0xFFFFFFFF);
+            col.addView(nm);
+            String sub = round ? RecapUi.dur(c, r.ms) : (r.sub == null ? "" : r.sub + " · ") + c.getString(R.string.recap_plays, r.plays);
+            col.addView(Ui.text(c, sub, 13.5f, Ui.regular, 0xCCFFFFFF));
+            row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rl.topMargin = Ui.dp(i == 0 ? 24 : 14);
+            l.addView(row, rl);
+        }
+        return l;
+    }
+
+    /** A one-word listener type and its explanation, from the period's figures. */
+    static String[] persona(Context c, RecapStats.Report r) {
+        int peak = 0;
+        for (int i = 0; i < 24; i++) if (r.hourMs[i] > r.hourMs[peak]) peak = i;
+        boolean night = r.exactEvents > 0 && (peak >= 22 || peak <= 3);
+        boolean morning = r.exactEvents > 0 && peak >= 5 && peak <= 9;
+        String[] names = c.getResources().getStringArray(R.array.rc_personas);
+        String[] notes = c.getResources().getStringArray(R.array.rc_persona_notes);
+        int k;
+        if (r.mostRepeatedRun >= 5 || r.repeatShare() >= 0.3f) k = 0;          // replayer
+        else if (r.discoveryShare >= 0.4f) k = 1;                               // explorer
+        else if (r.concentration >= 0.65f) k = 2;                               // devoted
+        else if (night) k = 3;                                                  // night owl
+        else if (morning) k = 4;                                                // early bird
+        else if (r.diversity >= 0.8f) k = 5;                                    // wide taste
+        else k = 6;                                                             // steady
+        return new String[]{names[k], notes[k]};
+    }
+
+    // ------------------------------------------------------------------ summary card
+
+    /** The shareable card: period, minutes, top five artists and songs. */
+    static View summaryCard(Context c, RecapStats.Report r) {
+        LinearLayout card = new LinearLayout(c) {
+            private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            { setWillNotDraw(false); }
+            @Override protected void onDraw(Canvas cv) {
+                float rad = Ui.dpf(28);
+                p.setShader(new LinearGradient(0, 0, getWidth(), getHeight(),
+                        new int[]{Ui.ACCENT, Ui.mix(Ui.ACCENT, 0xFF3B2BBF, 0.6f), 0xFF14142A}, null, Shader.TileMode.CLAMP));
+                cv.drawRoundRect(0, 0, getWidth(), getHeight(), rad, rad, p);
+                p.setShader(new RadialGradient(getWidth() * 0.85f, getHeight() * 0.08f, getWidth() * 0.6f, 0x40FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+                cv.drawRoundRect(0, 0, getWidth(), getHeight(), rad, rad, p);
+                p.setShader(null);
+            }
+        };
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(Ui.dp(22), Ui.dp(22), Ui.dp(22), Ui.dp(20));
+        card.addView(Ui.text(c, c.getString(R.string.rc_summary_kicker), 13f, Ui.semibold, 0xCCFFFFFF));
+        TextView per = Ui.text(c, RecapUi.period(c, r.period), 30f, Ui.heavy, 0xFFFFFFFF);
+        per.setLetterSpacing(-0.03f);
+        card.addView(per);
+        LinearLayout nums = new LinearLayout(c);
+        nums.setPadding(0, Ui.dp(14), 0, Ui.dp(6));
+        nums.addView(bigNum(c, RecapUi.minutes(r.totalMs), c.getString(R.string.rc_minutes_word)), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        nums.addView(bigNum(c, String.format(Locale.getDefault(), "%,d", r.plays), c.getString(R.string.rc_plays)), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        nums.addView(bigNum(c, String.valueOf(r.artists), c.getString(R.string.rc_artists)), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(nums);
+        LinearLayout cols = new LinearLayout(c);
+        cols.setPadding(0, Ui.dp(10), 0, 0);
+        cols.addView(top5(c, c.getString(R.string.recap_top_artists), r.topArtists, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tl.leftMargin = Ui.dp(12);
+        cols.addView(top5(c, c.getString(R.string.recap_top_tracks), r.topTracks, false), tl);
+        card.addView(cols);
+        TextView foot = Ui.text(c, "NowAndThen", 12f, Ui.bold, 0x99FFFFFF);
+        foot.setPadding(0, Ui.dp(16), 0, 0);
+        card.addView(foot);
+        return card;
+    }
+
+    private static View bigNum(Context c, String v, String label) {
+        LinearLayout l = new LinearLayout(c);
+        l.setOrientation(LinearLayout.VERTICAL);
+        TextView n = Ui.text(c, v, 24f, Ui.heavy, 0xFFFFFFFF);
+        n.setLetterSpacing(-0.03f);
+        l.addView(n);
+        l.addView(Ui.text(c, label, 12f, Ui.medium, 0xCCFFFFFF));
+        return l;
+    }
+
+    private static View top5(Context c, String title, List<RecapStats.Rank> list, boolean artists) {
+        LinearLayout l = new LinearLayout(c);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.addView(Ui.text(c, title, 13f, Ui.bold, 0xFFFFFFFF));
+        for (int i = 0; i < Math.min(5, list.size()); i++) {
+            TextView t = Ui.text(c, (i + 1) + "  " + list.get(i).name, 13.5f, i == 0 ? Ui.bold : Ui.medium, i == 0 ? 0xFFFFFFFF : 0xE6FFFFFF);
+            t.setPadding(0, Ui.dp(5), 0, 0);
+            l.addView(t);
+        }
+        return l;
+    }
+
+    /** Renders the summary card to a picture in Pictures/NowAndThen and offers to share it. */
+    static void shareSummary(MainActivity m, RecapStats.Report r) {
+        if (r == null || r.empty()) return;
+        View card = summaryCard(m, r);
+        int w = Ui.dp(360);
+        card.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        card.layout(0, 0, card.getMeasuredWidth(), card.getMeasuredHeight());
+        int pad = Ui.dp(18);
+        Bitmap b = Bitmap.createBitmap(card.getMeasuredWidth() + pad * 2, card.getMeasuredHeight() + pad * 2, Bitmap.Config.ARGB_8888);
+        Canvas cv = new Canvas(b);
+        cv.drawColor(0xFF0B0B10);
+        cv.translate(pad, pad);
+        card.draw(cv);
+        Spotify.IO.execute(() -> {
+            Uri uri = null;
+            try {
+                ContentValues v = new ContentValues();
+                v.put(MediaStore.Images.Media.DISPLAY_NAME, "recap-" + System.currentTimeMillis() + ".png");
+                v.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
+                v.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/NowAndThen");
+                uri = m.getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
+                if (uri != null) try (OutputStream os = m.getContentResolver().openOutputStream(uri)) { b.compress(Bitmap.CompressFormat.PNG, 100, os); }
+            } catch (Exception ignored) { uri = null; }
+            final Uri saved = uri;
+            m.runOnUiThread(() -> {
+                if (saved == null) { Toast.makeText(m, R.string.action_failed, Toast.LENGTH_SHORT).show(); return; }
+                Toast.makeText(m, R.string.rc_card_saved, Toast.LENGTH_SHORT).show();
+                Intent i = new Intent(Intent.ACTION_SEND);
+                i.setType("image/png");
+                i.putExtra(Intent.EXTRA_STREAM, saved);
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                try { m.startActivity(Intent.createChooser(i, m.getString(R.string.rc_share_card))); } catch (Exception ignored) {}
+            });
+        });
+    }
+
+    // ------------------------------------------------------------------ chrome
+
+    /** Two-colour field with slow drifting light. */
+    static final class Backdrop extends View {
+        private int c1, c2;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final long born = System.currentTimeMillis();
+
+        Backdrop(Context c, int c1, int c2) { super(c); this.c1 = c1; this.c2 = c2; }
+
+        void setColors(int a, int b) {
+            int from1 = c1, from2 = c2;
+            Ui.animate(0f, 1f, 500, Ui.STANDARD, an -> {
+                float f = (float) an.getAnimatedValue();
+                c1 = Ui.mix(from1, Ui.mix(a, 0xFF000000, 0.15f), f);
+                c2 = Ui.mix(from2, Ui.mix(b, 0xFF000000, 0.3f), f);
+                invalidate();
+            });
+        }
+
+        @Override protected void onDraw(Canvas cv) {
+            float w = getWidth(), h = getHeight();
+            p.setShader(new LinearGradient(0, 0, w * 0.3f, h, c1, c2, Shader.TileMode.CLAMP));
+            cv.drawRect(0, 0, w, h, p);
+            float t = (System.currentTimeMillis() - born) / 1000f;
+            float x = w * (0.5f + 0.35f * (float) Math.sin(t * 0.35f)), y = h * (0.3f + 0.15f * (float) Math.cos(t * 0.27f));
+            p.setShader(new RadialGradient(x, y, w * 0.9f, 0x33FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+            cv.drawRect(0, 0, w, h, p);
+            p.setShader(new LinearGradient(0, h * 0.6f, 0, h, 0x00000000, 0x55000000, Shader.TileMode.CLAMP));
+            cv.drawRect(0, 0, w, h, p);
+            p.setShader(null);
+            postInvalidateDelayed(33);
+        }
+    }
+
+    /** Segmented progress along the top. */
+    static final class Progress extends View {
+        private final float[] f;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        Progress(Context c, int n) { super(c); f = new float[n]; }
+
+        void set(int i, float v) { if (i >= 0 && i < f.length && f[i] != v) { f[i] = v; invalidate(); } }
+
+        @Override protected void onDraw(Canvas cv) {
+            int n = f.length;
+            if (n == 0) return;
+            float pad = Ui.dpf(12), gap = Ui.dpf(4), h = getHeight();
+            float w = (getWidth() - 2 * pad - gap * (n - 1)) / n;
+            for (int i = 0; i < n; i++) {
+                float x = pad + i * (w + gap);
+                p.setColor(0x4DFFFFFF);
+                cv.drawRoundRect(x, 0, x + w, h, h / 2, h / 2, p);
+                p.setColor(0xFFFFFFFF);
+                cv.drawRoundRect(x, 0, x + w * f[i], h, h / 2, h / 2, p);
+            }
+        }
+    }
+}

@@ -532,4 +532,167 @@
     <string name="backup_saved_title">Listening history backed up</string>
     <string name="backup_imported">Restored: %1$d new plays added</string>
     <string name="backup_import_failed">Could not restore: %1$s</string>
+    <string name="rc_albums">Albums</string>
+    <string name="rc_all_time">All time</string>
+    <string name="rc_artist_share">Share of your listening</string>
+    <string name="rc_artist_trend">Your top artists over time</string>
+    <string name="rc_artists">Artists</string>
+    <string name="rc_basics">At a glance</string>
+    <string name="rc_by_day">Day by day</string>
+    <string name="rc_by_hour">By time of day</string>
+    <string name="rc_by_month">Month by month</string>
+    <string name="rc_by_weekday">By day of the week</string>
+    <string name="rc_card_saved">Saved to Pictures/NowAndThen</string>
+    <string name="rc_completion">Songs heard to the end</string>
+    <string name="rc_concentration">Top 10 artists’ share</string>
+    <string name="rc_consistent">Most steady artist</string>
+    <string name="rc_daily_avg">Per day</string>
+    <string name="rc_days">%1$d days</string>
+    <string name="rc_days_away">back after %1$d days</string>
+    <string name="rc_days_listened">%1$d days</string>
+    <string name="rc_decades">By release decade</string>
+    <string name="rc_discovery">Discoveries</string>
+    <string name="rc_discovery_share">Time on music new to you</string>
+    <string name="rc_diversity">Variety</string>
+    <string name="rc_empty">Nothing played yet in this period. Songs you play in this app (YouTube Music and songs on this phone) show up here.</string>
+    <string name="rc_estimate_note">Part of this period comes from the older counts kept before exact recording began: they counted a song as soon as it loaded and may have dropped older months, so treat those parts as estimates.</string>
+    <string name="rc_genre_note">Estimated from each song’s main artist (MusicBrainz).</string>
+    <string name="rc_genres_consent">Genres are looked up by artist name on MusicBrainz (musicbrainz.org), one artist per second, and kept on this phone. Only artist names are sent. Release years come from YouTube Music album pages. Turn on?</string>
+    <string name="rc_genres_decades">Genres and decades</string>
+    <string name="rc_genres_off">Top genres, release decades and new-vs-old need song details from outside your listening log.</string>
+    <string name="rc_genres_turn_on">Look up genres and years</string>
+    <string name="rc_h">%1$d h</string>
+    <string name="rc_h_m">%1$d h %2$d min</string>
+    <string name="rc_in_a_row">%1$d times in a row</string>
+    <string name="rc_longest_session">Longest session</string>
+    <string name="rc_m">%1$d min</string>
+    <string name="rc_milestones">Milestones</string>
+    <string name="rc_minutes_word">minutes</string>
+    <string name="rc_monthly_artists">Top artists each month</string>
+    <string name="rc_monthly_genres">Top genres each month</string>
+    <string name="rc_most_repeated">Most replayed</string>
+    <string name="rc_ms_artists">%1$s artists heard</string>
+    <string name="rc_ms_hours">%1$s hours of music</string>
+    <string name="rc_ms_plays">%1$s plays</string>
+    <string name="rc_new_artists">New artists</string>
+    <string name="rc_new_tracks">New songs</string>
+    <string name="rc_new_vs_old">This year’s releases : older</string>
+    <string name="rc_not_yet">not yet</string>
+    <string name="rc_others">Everyone else</string>
+    <string name="rc_over_days">over %1$d days</string>
+    <string name="rc_patterns">How you listen</string>
+    <string name="rc_patterns_none">Times of day, weekdays, sessions, skips and full listens come from exact records, which start with the next song you play.</string>
+    <string name="rc_patterns_note">From exact records since %1$s. A play counts after 30 s or half the song; a skip is Next before that; a full listen is 90 %% heard.</string>
+    <string name="rc_peak_hour">Most around %1$s</string>
+    <string name="rc_peak_weekday">%1$s is your day</string>
+    <string name="rc_play_all">Play</string>
+    <string name="rc_playlist">Recap playlist</string>
+    <string name="rc_playlist_desc">Made from your Recap</string>
+    <string name="rc_playlist_note">Your top %1$d songs of this period, ready to play or keep as a playlist.</string>
+    <string name="rc_playlist_saved">Saved "%1$s"</string>
+    <string name="rc_plays">Plays</string>
+    <string name="rc_recap_of">%1$s Recap</string>
+    <string name="rc_rediscovered">Back after a long break</string>
+    <string name="rc_repeat_share">With repeat on</string>
+    <string name="rc_save_playlist">Save as playlist</string>
+    <string name="rc_scope">Counts what you play in this app (YouTube Music and songs on this phone). Exact records since %1$s.</string>
+    <string name="rc_season_label">%2$s %1$d</string>
+    <string name="rc_share_card">Share card</string>
+    <string name="rc_shuffle_share">With shuffle on</string>
+    <string name="rc_skip_rate">Skipped</string>
+    <string name="rc_story_artist_time">%1$s minutes · %2$s of your listening</string>
+    <string name="rc_story_best_new">Your best find</string>
+    <string name="rc_story_clock">and %1$s was your day</string>
+    <string name="rc_story_clock_kicker">You listened most around</string>
+    <string name="rc_story_days">That’s %1$d days %2$d hours</string>
+    <string name="rc_story_discovery_kicker">You kept finding new music</string>
+    <string name="rc_story_diversity">Variety %1$d/100 · top 10 artists %2$s</string>
+    <string name="rc_story_habits">Your listening habits</string>
+    <string name="rc_story_intro">Let’s look back at what you played.</string>
+    <string name="rc_story_intro_kicker">Your Recap</string>
+    <string name="rc_story_new_artists">artists new to you</string>
+    <string name="rc_story_new_tracks">%1$d new songs · %2$s of your time</string>
+    <string name="rc_story_persona_kicker">Your listening type</string>
+    <string name="rc_story_plays">%1$d plays · %2$d different songs</string>
+    <string name="rc_story_streak">days in a row</string>
+    <string name="rc_story_time_kicker">You listened for</string>
+    <string name="rc_story_top_artist">Your top artist</string>
+    <string name="rc_story_top_track">Your top song</string>
+    <string name="rc_story_track_plays">Played %1$d times</string>
+    <string name="rc_streak">Longest streak</string>
+    <string name="rc_summary_kicker">My Recap</string>
+    <string name="rc_taste">Taste and change</string>
+    <string name="rc_taste_note">Variety is how evenly your time spreads across artists (100 = perfectly even). New songs are those released in the year you heard them.</string>
+    <string name="rc_this_app">This app</string>
+    <string name="rc_top_albums_n">Top %1$d albums</string>
+    <string name="rc_top_artists_n">Top %1$d artists</string>
+    <string name="rc_top_day">Biggest day</string>
+    <string name="rc_top_genres">Top genres</string>
+    <string name="rc_top_new_tracks">Most played since you found them</string>
+    <string name="rc_top_tracks">Top songs</string>
+    <string name="rc_top_tracks_n">Top %1$d songs</string>
+    <string name="rc_total_time">Listening time</string>
+    <string name="rc_turn_on">Turn on</string>
+    <string name="rc_unique_tracks">Different songs</string>
+    <string name="rc_watch_story">Watch</string>
+    <string name="rc_year_known">Release year known for %1$s of your listening.</string>
+    <string name="rc_year_label">%1$d</string>
+    <string name="rc_your_recap">Your Recap</string>
+    <string name="rc_ytm_playlists">YouTube Music Recap playlists</string>
+    <string name="rc_ytm_playlists_note">Recap playlists YouTube Music saved to your library earlier. They are YouTube’s own lists, separate from the figures above.</string>
+    <string-array name="rc_kinds">
+        <item>Month</item>
+        <item>Season</item>
+        <item>Year</item>
+        <item>All time</item>
+    </string-array>
+    <string-array name="rc_seasons">
+        <item>Winter</item>
+        <item>Spring</item>
+        <item>Summer</item>
+        <item>Fall</item>
+    </string-array>
+    <string-array name="rc_vs_prev">
+        <item>vs last month</item>
+        <item>vs last season</item>
+        <item>vs last year</item>
+        <item></item>
+    </string-array>
+    <string-array name="rc_weekdays">
+        <item>M</item>
+        <item>T</item>
+        <item>W</item>
+        <item>T</item>
+        <item>F</item>
+        <item>S</item>
+        <item>S</item>
+    </string-array>
+    <string-array name="rc_weekdays_long">
+        <item>Monday</item>
+        <item>Tuesday</item>
+        <item>Wednesday</item>
+        <item>Thursday</item>
+        <item>Friday</item>
+        <item>Saturday</item>
+        <item>Sunday</item>
+    </string-array>
+    <string-array name="rc_personas">
+        <item>The Replayer</item>
+        <item>The Explorer</item>
+        <item>The Devotee</item>
+        <item>The Night Owl</item>
+        <item>The Early Bird</item>
+        <item>The Wanderer</item>
+        <item>The Steady One</item>
+    </string-array>
+    <string-array name="rc_persona_notes">
+        <item>When a song lands, you play it again and again.</item>
+        <item>Much of your time went to music you had never played before.</item>
+        <item>A few artists carried most of your listening.</item>
+        <item>Your music comes alive late at night.</item>
+        <item>You start the day with music.</item>
+        <item>Your time spread widely across many artists.</item>
+        <item>You keep a steady rotation you come back to.</item>
+    </string-array>
+    <string name="rc_genres_consent_short">Genres are looked up by artist name on MusicBrainz (only artist names are sent, one per second); release years come from YouTube Music album pages. Both are kept on this phone.</string>
 </resources>

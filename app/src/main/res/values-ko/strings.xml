@@ -532,4 +532,167 @@
     <string name="backup_saved_title">감상 기록을 백업했어요</string>
     <string name="backup_imported">복원했어요: 새 재생 기록 %1$d개 추가</string>
     <string name="backup_import_failed">복원하지 못했어요: %1$s</string>
+    <string name="rc_albums">앨범</string>
+    <string name="rc_all_time">전체 기간</string>
+    <string name="rc_artist_share">아티스트별 청취 비중</string>
+    <string name="rc_artist_trend">아티스트별 청취 추이</string>
+    <string name="rc_artists">아티스트</string>
+    <string name="rc_basics">기본 청취 통계</string>
+    <string name="rc_by_day">일별 청취</string>
+    <string name="rc_by_hour">시간대별 청취량</string>
+    <string name="rc_by_month">월별 청취량 변화</string>
+    <string name="rc_by_weekday">요일별 청취량</string>
+    <string name="rc_card_saved">사진 › NowAndThen 폴더에 저장했어요</string>
+    <string name="rc_completion">곡 완주율</string>
+    <string name="rc_concentration">청취 집중도 (Top 10 아티스트 비중)</string>
+    <string name="rc_consistent">가장 꾸준히 들은 아티스트</string>
+    <string name="rc_daily_avg">일평균 청취 시간</string>
+    <string name="rc_days">%1$d일</string>
+    <string name="rc_days_away">%1$d일 만에 다시</string>
+    <string name="rc_days_listened">%1$d일 들음</string>
+    <string name="rc_decades">발매 연대</string>
+    <string name="rc_discovery">발견과 재발견</string>
+    <string name="rc_discovery_share">새 음악 청취 비율</string>
+    <string name="rc_diversity">취향 다양성</string>
+    <string name="rc_empty">이 기간에 들은 곡이 아직 없어요. 이 앱에서 들은 곡(YouTube Music, 기기 음악)이 여기 모여요.</string>
+    <string name="rc_estimate_note">이 기간 일부는 정확한 기록 전에 남아 있던 집계로 계산했어요. 예전 집계는 곡을 불러오기만 해도 1회로 셌고 오래된 달은 지워졌을 수 있어서, 그 부분은 추정치예요.</string>
+    <string name="rc_genre_note">곡의 대표 아티스트 기준 추정 장르예요 (MusicBrainz).</string>
+    <string name="rc_genres_consent">장르는 MusicBrainz(musicbrainz.org)에 아티스트 이름으로 1초에 한 명씩 조회하고, 결과는 이 휴대폰에 저장해요. 보내는 것은 아티스트 이름뿐이에요. 발매 연도는 YouTube Music 앨범 페이지에서 가져와요. 켤까요?</string>
+    <string name="rc_genres_decades">장르와 발매 연대</string>
+    <string name="rc_genres_off">Top 장르, 발매 연대, 신곡·구곡 비율은 감상 기록 밖의 곡 정보가 필요해요.</string>
+    <string name="rc_genres_turn_on">장르·발매 연도 정보 켜기</string>
+    <string name="rc_h">%1$d시간</string>
+    <string name="rc_h_m">%1$d시간 %2$d분</string>
+    <string name="rc_in_a_row">연속 %1$d번 재생</string>
+    <string name="rc_longest_session">최장 청취 세션</string>
+    <string name="rc_m">%1$d분</string>
+    <string name="rc_milestones">청취 마일스톤</string>
+    <string name="rc_minutes_word">분</string>
+    <string name="rc_monthly_artists">월별 아티스트 순위</string>
+    <string name="rc_monthly_genres">월별 장르 변화</string>
+    <string name="rc_most_repeated">최다 반복 재생 곡</string>
+    <string name="rc_ms_artists">들은 아티스트 %1$s명</string>
+    <string name="rc_ms_hours">누적 %1$s시간</string>
+    <string name="rc_ms_plays">누적 %1$s회 재생</string>
+    <string name="rc_new_artists">새로 발견한 아티스트</string>
+    <string name="rc_new_tracks">새로 발견한 곡</string>
+    <string name="rc_new_vs_old">신곡 : 구곡</string>
+    <string name="rc_not_yet">아직 없음</string>
+    <string name="rc_others">그 외</string>
+    <string name="rc_over_days">%1$d일 기준</string>
+    <string name="rc_patterns">청취 패턴</string>
+    <string name="rc_patterns_none">시간대·요일·세션·스킵·완주 통계는 정확한 재생 기록으로 계산해요. 다음에 듣는 곡부터 쌓여요.</string>
+    <string name="rc_patterns_note">%1$s부터의 정확한 기록 기준이에요. 30초 또는 곡의 절반을 들으면 1회, 그 전에 다음 곡으로 넘기면 스킵, 90%% 이상 들으면 완주예요.</string>
+    <string name="rc_peak_hour">%1$s에 가장 많이 들었어요</string>
+    <string name="rc_peak_weekday">%1$s에 가장 많이 들었어요</string>
+    <string name="rc_play_all">재생</string>
+    <string name="rc_playlist">리캡 플레이리스트</string>
+    <string name="rc_playlist_desc">리캡으로 만든 플레이리스트</string>
+    <string name="rc_playlist_note">이 기간 Top %1$d곡을 바로 듣거나 플레이리스트로 저장할 수 있어요.</string>
+    <string name="rc_playlist_saved">"%1$s" 저장했어요</string>
+    <string name="rc_plays">재생 횟수</string>
+    <string name="rc_recap_of">%1$s 리캡</string>
+    <string name="rc_rediscovered">오랜만에 다시 들은 곡</string>
+    <string name="rc_repeat_share">반복 재생 비중</string>
+    <string name="rc_save_playlist">플레이리스트로 저장</string>
+    <string name="rc_scope">이 앱에서 들은 YouTube Music과 기기 음악을 집계해요. 정확한 기록 시작: %1$s.</string>
+    <string name="rc_season_label">%1$d %2$s</string>
+    <string name="rc_share_card">요약 카드 공유</string>
+    <string name="rc_shuffle_share">셔플 재생 비중</string>
+    <string name="rc_skip_rate">스킵률</string>
+    <string name="rc_story_artist_time">%1$s분 · 전체의 %2$s</string>
+    <string name="rc_story_best_new">가장 많이 들은 새 곡</string>
+    <string name="rc_story_clock">요일로는 %1$s</string>
+    <string name="rc_story_clock_kicker">가장 많이 들은 시간</string>
+    <string name="rc_story_days">%1$d일 %2$d시간이에요</string>
+    <string name="rc_story_discovery_kicker">새로운 음악을 찾아 나섰어요</string>
+    <string name="rc_story_diversity">다양성 %1$d/100 · Top 10 아티스트 비중 %2$s</string>
+    <string name="rc_story_habits">당신의 청취 습관</string>
+    <string name="rc_story_intro">어떤 음악과 함께했는지 돌아볼게요.</string>
+    <string name="rc_story_intro_kicker">나의 리캡</string>
+    <string name="rc_story_new_artists">명의 새 아티스트</string>
+    <string name="rc_story_new_tracks">새 곡 %1$d곡 · 청취 시간의 %2$s</string>
+    <string name="rc_story_persona_kicker">당신의 리스너 유형</string>
+    <string name="rc_story_plays">%1$d회 재생 · 서로 다른 곡 %2$d곡</string>
+    <string name="rc_story_streak">일 연속으로 들었어요</string>
+    <string name="rc_story_time_kicker">이만큼 들었어요</string>
+    <string name="rc_story_top_artist">가장 많이 들은 아티스트</string>
+    <string name="rc_story_top_track">가장 많이 들은 곡</string>
+    <string name="rc_story_track_plays">%1$d번 들었어요</string>
+    <string name="rc_streak">최장 연속 청취 일수</string>
+    <string name="rc_summary_kicker">나의 리캡</string>
+    <string name="rc_taste">취향과 변화</string>
+    <string name="rc_taste_note">다양성은 청취 시간이 아티스트에 얼마나 고르게 퍼졌는지예요(100 = 완전히 고름). 신곡은 들은 해에 발매된 곡이에요.</string>
+    <string name="rc_this_app">이 앱</string>
+    <string name="rc_top_albums_n">Top %1$d 앨범</string>
+    <string name="rc_top_artists_n">Top %1$d 아티스트</string>
+    <string name="rc_top_day">최다 청취일</string>
+    <string name="rc_top_genres">Top 장르</string>
+    <string name="rc_top_new_tracks">첫 청취 이후 가장 많이 들은 곡</string>
+    <string name="rc_top_tracks">Top 곡</string>
+    <string name="rc_top_tracks_n">Top %1$d 곡</string>
+    <string name="rc_total_time">총 청취 시간</string>
+    <string name="rc_turn_on">켜기</string>
+    <string name="rc_unique_tracks">고유 청취 곡</string>
+    <string name="rc_watch_story">스토리 보기</string>
+    <string name="rc_year_known">청취 시간의 %1$s에 대해 발매 연도를 알아요.</string>
+    <string name="rc_year_label">%1$d년</string>
+    <string name="rc_your_recap">나의 리캡</string>
+    <string name="rc_ytm_playlists">YouTube Music 리캡 재생목록</string>
+    <string name="rc_ytm_playlists_note">YouTube Music이 예전에 보관함에 저장해 둔 리캡 재생목록이에요. 위 통계와는 별개인 YouTube 자체 목록이에요.</string>
+    <string-array name="rc_kinds">
+        <item>월간</item>
+        <item>계절</item>
+        <item>연간</item>
+        <item>전체</item>
+    </string-array>
+    <string-array name="rc_seasons">
+        <item>겨울</item>
+        <item>봄</item>
+        <item>여름</item>
+        <item>가을</item>
+    </string-array>
+    <string-array name="rc_vs_prev">
+        <item>지난달 대비</item>
+        <item>지난 계절 대비</item>
+        <item>작년 대비</item>
+        <item></item>
+    </string-array>
+    <string-array name="rc_weekdays">
+        <item>월</item>
+        <item>화</item>
+        <item>수</item>
+        <item>목</item>
+        <item>금</item>
+        <item>토</item>
+        <item>일</item>
+    </string-array>
+    <string-array name="rc_weekdays_long">
+        <item>월요일</item>
+        <item>화요일</item>
+        <item>수요일</item>
+        <item>목요일</item>
+        <item>금요일</item>
+        <item>토요일</item>
+        <item>일요일</item>
+    </string-array>
+    <string-array name="rc_personas">
+        <item>반복 장인</item>
+        <item>탐험가</item>
+        <item>한 우물 리스너</item>
+        <item>밤의 리스너</item>
+        <item>아침형 리스너</item>
+        <item>넓은 취향</item>
+        <item>꾸준한 리스너</item>
+    </string-array>
+    <string-array name="rc_persona_notes">
+        <item>마음에 든 곡은 몇 번이고 다시 들었어요.</item>
+        <item>처음 듣는 음악에 많은 시간을 썼어요.</item>
+        <item>몇몇 아티스트가 청취의 대부분을 차지했어요.</item>
+        <item>늦은 밤에 음악을 가장 많이 들었어요.</item>
+        <item>음악으로 하루를 시작했어요.</item>
+        <item>여러 아티스트를 고르게 들었어요.</item>
+        <item>늘 돌아가는 단골 목록이 있어요.</item>
+    </string-array>
+    <string name="rc_genres_consent_short">장르는 MusicBrainz에 아티스트 이름으로 조회해요(아티스트 이름만, 1초에 한 번). 발매 연도는 YouTube Music 앨범 페이지에서 가져와요. 결과는 이 휴대폰에 저장돼요.</string>
 </resources>

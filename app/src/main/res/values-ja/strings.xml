@@ -525,4 +525,167 @@
     <string name="backup_saved_title">再生履歴をバックアップしました</string>
     <string name="backup_imported">復元しました: 新しい再生記録 %1$d 件</string>
     <string name="backup_import_failed">復元できませんでした: %1$s</string>
+    <string name="rc_albums">アルバム</string>
+    <string name="rc_all_time">全期間</string>
+    <string name="rc_artist_share">アーティスト別の割合</string>
+    <string name="rc_artist_trend">アーティスト別の推移</string>
+    <string name="rc_artists">アーティスト</string>
+    <string name="rc_basics">基本の再生統計</string>
+    <string name="rc_by_day">日別の再生</string>
+    <string name="rc_by_hour">時間帯別</string>
+    <string name="rc_by_month">月別の推移</string>
+    <string name="rc_by_weekday">曜日別</string>
+    <string name="rc_card_saved">写真 › NowAndThen に保存しました</string>
+    <string name="rc_completion">最後まで聴いた割合</string>
+    <string name="rc_concentration">集中度(トップ10の割合)</string>
+    <string name="rc_consistent">いちばん継続して聴いた</string>
+    <string name="rc_daily_avg">1日平均</string>
+    <string name="rc_days">%1$d日</string>
+    <string name="rc_days_away">%1$d日ぶり</string>
+    <string name="rc_days_listened">%1$d日</string>
+    <string name="rc_decades">リリース年代</string>
+    <string name="rc_discovery">発見と再発見</string>
+    <string name="rc_discovery_share">新しい音楽の割合</string>
+    <string name="rc_diversity">多様性</string>
+    <string name="rc_empty">この期間に聴いた曲はまだありません。このアプリで聴いた曲(YouTube Music・端末の曲)がここに集まります。</string>
+    <string name="rc_estimate_note">この期間の一部は正確な記録の前の集計から計算しています。以前の集計は曲を読み込んだだけで1回と数え、古い月が消えている場合があるため、その部分は推定値です。</string>
+    <string name="rc_genre_note">曲のメインアーティストから推定したジャンルです(MusicBrainz)。</string>
+    <string name="rc_genres_consent">ジャンルはMusicBrainz(musicbrainz.org)にアーティスト名で1秒に1件ずつ問い合わせ、結果はこの端末に保存します。送るのはアーティスト名だけです。リリース年はYouTube Musicのアルバムページから取得します。オンにしますか?</string>
+    <string name="rc_genres_decades">ジャンルとリリース年代</string>
+    <string name="rc_genres_off">トップジャンル・リリース年代・新旧の割合には、再生記録以外の曲情報が必要です。</string>
+    <string name="rc_genres_turn_on">ジャンルとリリース年を取得</string>
+    <string name="rc_h">%1$d時間</string>
+    <string name="rc_h_m">%1$d時間%2$d分</string>
+    <string name="rc_in_a_row">%1$d回連続</string>
+    <string name="rc_longest_session">最長の連続再生</string>
+    <string name="rc_m">%1$d分</string>
+    <string name="rc_milestones">マイルストーン</string>
+    <string name="rc_minutes_word">分</string>
+    <string name="rc_monthly_artists">月別アーティスト順位</string>
+    <string name="rc_monthly_genres">月別ジャンル</string>
+    <string name="rc_most_repeated">いちばんリピートした曲</string>
+    <string name="rc_ms_artists">聴いたアーティスト %1$s 組</string>
+    <string name="rc_ms_hours">累計 %1$s 時間</string>
+    <string name="rc_ms_plays">累計 %1$s 回再生</string>
+    <string name="rc_new_artists">新しく見つけたアーティスト</string>
+    <string name="rc_new_tracks">新しく見つけた曲</string>
+    <string name="rc_new_vs_old">新曲 : 旧曲</string>
+    <string name="rc_not_yet">まだありません</string>
+    <string name="rc_others">その他</string>
+    <string name="rc_over_days">%1$d日間</string>
+    <string name="rc_patterns">聴き方のパターン</string>
+    <string name="rc_patterns_none">時間帯・曜日・セッション・スキップ・完走は正確な再生記録から計算します。次に聴く曲から記録されます。</string>
+    <string name="rc_patterns_note">%1$s からの正確な記録に基づきます。30秒または曲の半分で1回、その前に次へ進むとスキップ、90%%以上で完走です。</string>
+    <string name="rc_peak_hour">%1$s ごろがいちばん多い</string>
+    <string name="rc_peak_weekday">%1$s がいちばん多い</string>
+    <string name="rc_play_all">再生</string>
+    <string name="rc_playlist">リキャップのプレイリスト</string>
+    <string name="rc_playlist_desc">リキャップから作成</string>
+    <string name="rc_playlist_note">この期間のトップ%1$d曲をすぐ再生、またはプレイリストとして保存できます。</string>
+    <string name="rc_playlist_saved">「%1$s」を保存しました</string>
+    <string name="rc_plays">再生回数</string>
+    <string name="rc_recap_of">%1$s リキャップ</string>
+    <string name="rc_rediscovered">久しぶりに聴いた曲</string>
+    <string name="rc_repeat_share">リピート再生の割合</string>
+    <string name="rc_save_playlist">プレイリストに保存</string>
+    <string name="rc_scope">このアプリで聴いたYouTube Musicと端末の曲を集計します。正確な記録の開始: %1$s。</string>
+    <string name="rc_season_label">%1$d年 %2$s</string>
+    <string name="rc_share_card">カードを共有</string>
+    <string name="rc_shuffle_share">シャッフル再生の割合</string>
+    <string name="rc_skip_rate">スキップ率</string>
+    <string name="rc_story_artist_time">%1$s分 · 全体の%2$s</string>
+    <string name="rc_story_best_new">いちばん聴いた新曲</string>
+    <string name="rc_story_clock">曜日では%1$s</string>
+    <string name="rc_story_clock_kicker">いちばん聴いた時間</string>
+    <string name="rc_story_days">%1$d日と%2$d時間です</string>
+    <string name="rc_story_discovery_kicker">新しい音楽に出会いました</string>
+    <string name="rc_story_diversity">多様性 %1$d/100 · トップ10の割合 %2$s</string>
+    <string name="rc_story_habits">聴き方のくせ</string>
+    <string name="rc_story_intro">どんな音楽と過ごしたか振り返りましょう。</string>
+    <string name="rc_story_intro_kicker">わたしのリキャップ</string>
+    <string name="rc_story_new_artists">組の新しいアーティスト</string>
+    <string name="rc_story_new_tracks">新曲%1$d曲 · 再生時間の%2$s</string>
+    <string name="rc_story_persona_kicker">あなたのリスナータイプ</string>
+    <string name="rc_story_plays">%1$d回再生 · %2$d曲</string>
+    <string name="rc_story_streak">日連続で聴きました</string>
+    <string name="rc_story_time_kicker">聴いた時間</string>
+    <string name="rc_story_top_artist">いちばん聴いたアーティスト</string>
+    <string name="rc_story_top_track">いちばん聴いた曲</string>
+    <string name="rc_story_track_plays">%1$d回再生</string>
+    <string name="rc_streak">最長連続日数</string>
+    <string name="rc_summary_kicker">わたしのリキャップ</string>
+    <string name="rc_taste">好みと変化</string>
+    <string name="rc_taste_note">多様性は再生時間がアーティストにどれだけ均等に分かれているかです(100=完全に均等)。新曲は聴いた年にリリースされた曲です。</string>
+    <string name="rc_this_app">このアプリ</string>
+    <string name="rc_top_albums_n">トップ%1$dアルバム</string>
+    <string name="rc_top_artists_n">トップ%1$dアーティスト</string>
+    <string name="rc_top_day">いちばん聴いた日</string>
+    <string name="rc_top_genres">トップジャンル</string>
+    <string name="rc_top_new_tracks">見つけてからいちばん聴いた曲</string>
+    <string name="rc_top_tracks">トップ曲</string>
+    <string name="rc_top_tracks_n">トップ%1$d曲</string>
+    <string name="rc_total_time">合計再生時間</string>
+    <string name="rc_turn_on">オン</string>
+    <string name="rc_unique_tracks">聴いた曲数</string>
+    <string name="rc_watch_story">ストーリーを見る</string>
+    <string name="rc_year_known">再生時間の%1$sについてリリース年がわかっています。</string>
+    <string name="rc_year_label">%1$d年</string>
+    <string name="rc_your_recap">わたしのリキャップ</string>
+    <string name="rc_ytm_playlists">YouTube Music のリキャップ</string>
+    <string name="rc_ytm_playlists_note">以前YouTube Musicがライブラリに保存したリキャップです。上の統計とは別の、YouTube独自のリストです。</string>
+    <string-array name="rc_kinds">
+        <item>月</item>
+        <item>季節</item>
+        <item>年</item>
+        <item>全期間</item>
+    </string-array>
+    <string-array name="rc_seasons">
+        <item>冬</item>
+        <item>春</item>
+        <item>夏</item>
+        <item>秋</item>
+    </string-array>
+    <string-array name="rc_vs_prev">
+        <item>先月比</item>
+        <item>前の季節比</item>
+        <item>前年比</item>
+        <item></item>
+    </string-array>
+    <string-array name="rc_weekdays">
+        <item>月</item>
+        <item>火</item>
+        <item>水</item>
+        <item>木</item>
+        <item>金</item>
+        <item>土</item>
+        <item>日</item>
+    </string-array>
+    <string-array name="rc_weekdays_long">
+        <item>月曜日</item>
+        <item>火曜日</item>
+        <item>水曜日</item>
+        <item>木曜日</item>
+        <item>金曜日</item>
+        <item>土曜日</item>
+        <item>日曜日</item>
+    </string-array>
+    <string-array name="rc_personas">
+        <item>リピートの達人</item>
+        <item>探検家</item>
+        <item>一途なリスナー</item>
+        <item>夜のリスナー</item>
+        <item>朝型リスナー</item>
+        <item>幅広い好み</item>
+        <item>安定のリスナー</item>
+    </string-array>
+    <string-array name="rc_persona_notes">
+        <item>気に入った曲は何度でも聴き返しました。</item>
+        <item>初めて聴く音楽に多くの時間を使いました。</item>
+        <item>少数のアーティストが再生の大半を占めました。</item>
+        <item>夜遅くにいちばん音楽を聴きました。</item>
+        <item>音楽で一日を始めました。</item>
+        <item>たくさんのアーティストを幅広く聴きました。</item>
+        <item>いつものお気に入りを安定して聴いています。</item>
+    </string-array>
+    <string name="rc_genres_consent_short">ジャンルはMusicBrainzにアーティスト名で問い合わせます(アーティスト名のみ、1秒に1回)。リリース年はYouTube Musicのアルバムページから取得します。結果はこの端末に保存されます。</string>
 </resources>
