@@ -693,13 +693,19 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         searchPage.show();
         searchPage.setAlpha(0f);
         searchPage.setTranslationY(Ui.dp(16));
-        searchPage.animate().alpha(1f).translationY(0).setDuration(320).setInterpolator(Ui.EMPHASIZED).start();
+        // the tab underneath is fully covered once the search page is in: stop drawing it (scrolling results
+        // used to redraw both pages every frame)
+        NavStack under = tabs[tab];
+        searchPage.animate().alpha(1f).translationY(0).setDuration(320).setInterpolator(Ui.EMPHASIZED)
+                .withEndAction(() -> { if (searching && tabs[tab] == under) under.setVisibility(View.INVISIBLE); }).start();
         dock.setSearchMode(true);
         syncHeader();
     }
 
     @Override public void onExitSearch() {
         searching = false;
+        for (NavStack t : tabs) if (t != null && t.getVisibility() == View.INVISIBLE) t.setVisibility(View.VISIBLE);
+        tabs[tab].setVisibility(View.VISIBLE);
         dock.setSearchMode(false);
         if (searchPage != null) {
             Pages.SearchPage s = searchPage;

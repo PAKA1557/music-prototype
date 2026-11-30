@@ -258,6 +258,8 @@ final class Dock extends FrameLayout {
     boolean inSearch() { return search > 0.5f; }
 
     void hideIme() {
+        // scrolling calls this every frame: only talk to the keyboard while the field still has it
+        if (!field.hasFocus()) return;
         InputMethodManager imm = (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
         imm.hideSoftInputFromWindow(field.getWindowToken(), 0);
         field.clearFocus();
