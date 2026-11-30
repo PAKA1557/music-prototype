@@ -432,7 +432,7 @@ final class SpotifyWeb {
             Spotify.MAIN.post(() -> {
                 deviceId = id;
                 activate();
-                if (web != null) NpuAudio.apply(web.getContext());
+                if (web != null) Tone.apply(web.getContext());
                 List<Runnable> l = new ArrayList<>(waiting);
                 waiting.clear();
                 for (Runnable r : l) r.run();

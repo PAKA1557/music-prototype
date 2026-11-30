@@ -780,7 +780,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             autoAodRxRegistered = false;
         }
         if (Player.activity == this) Player.activity = null;
-        if (isFinishing() && !Player.playing) NpuAudio.release();
+        if (isFinishing() && !Player.playing) Tone.release();
         // closing the app (Recents swipe / back) while Spotify plays in-app: the player keeps running in this process
         // under the media service, like any music app. Paused, or a re-creation: just let go of this window.
         if (isFinishing() && !(Player.playing && (LocalMusic.PlaybackService.inApp() || Player.ytm()))) {

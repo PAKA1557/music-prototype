@@ -2890,13 +2890,7 @@ final class YouTubeMusic {
             + "    var p=getP(),v=getV();"
             + "    if(p&&p.setVolume)p.setVolume(vol);"
             + "    if(v)v.volume=Math.max(0,Math.min(1,vol/100));"
-            + "    if(window.__prismPanner){window.__prismPanner.pan.value=pan;return;}"
-            + "    if(Math.abs(pan)>0.02&&v&&v.currentSrc&&v.currentSrc.indexOf('blob:')===0&&!v.__prismPanWired){"
-            + "      var AC=window.AudioContext||window.webkitAudioContext;"
-            + "      if(AC){var ac=new AC({latencyHint:'playback'});var src=ac.createMediaElementSource(v);"
-            + "        var pn=ac.createStereoPanner();pn.pan.value=pan;src.connect(pn);pn.connect(ac.destination);"
-            + "        window.__prismAc=ac;window.__prismPanner=pn;v.__prismPanWired=true;ac.resume();}"
-            + "    }"
+            // left / right balance is part of the equalizer's chain (window.__prismFx)
             + "  }catch(e){}"
             + "}"
             + "function preferHighAudio(p){"
@@ -2949,7 +2943,7 @@ final class YouTubeMusic {
             + "  var p=getP(),v=getV();"
             + "  try{if(p&&p.unMute)p.unMute();if(p&&p.setVolume)p.setVolume(window.__prismVol);if(p&&p.playVideo)p.playVideo();}catch(e){}"
             + "  try{if(v){v.muted=false;v.play().catch(function(){});}}catch(e){}"
-            + "  if(window.__prismAc)try{window.__prismAc.resume();}catch(e){}"
+            + "  if(window.__prismFx&&window.__prismFx.ctx)try{window.__prismFx.ctx.resume();}catch(e){}"
             + "};"
             + "window.__prismPause=function(){"
             + "  window.__prismWantPlay=false;window.__prismNudgeLeft=0;"
@@ -3051,6 +3045,7 @@ final class YouTubeMusic {
             + "  if(!ad&&window.__prismSawTarget&&(pState===0||(v&&v.ended&&dur>5)||(dur>10&&ct>=dur-0.35&&playing))){"
             + "    fireEnded();return;"
             + "  }"
+            + "  try{if(window.__prismFx)window.__prismFx.tick(p,v,curVid,ad);}catch(e){}"
             + "  try{PrismYtm.onState(window.__prismGen,playing,Math.round(ct*1000),Math.round(dur*1000),ad,adRem,canSkip);}catch(e){}"
             + "}"
             + "setInterval(tick,500);"
@@ -3293,10 +3288,32 @@ final class YouTubeMusic {
         final double sk = pendingSeekSec;
         final boolean wp = wantPlaying;
         final boolean ab = adBlockEnabled(app);
-        view.evaluateJavascript(BRIDGE_JS
+        view.evaluateJavascript(fxJs() + BRIDGE_JS
                 + "window.__prismSetAdBlock&&window.__prismSetAdBlock(" + ab + ");"
                 + "window.__prismSyncTarget&&window.__prismSyncTarget('" + vid + "'," + sk + "," + g + "," + wp + ");", null);
+        SoundFx.webState = "";
         applyChannelBalance();
+    }
+
+    private static String fxJsCache;
+
+    /** The equalizer's processing chain for the web player (res/raw/ytm_fx.js). */
+    private static String fxJs() {
+        if (fxJsCache != null) return fxJsCache;
+        if (app == null) return "";
+        try (java.io.InputStream in = app.getResources().openRawResource(R.raw.ytm_fx)) {
+            fxJsCache = Spotify.read(in) + "\n";
+        } catch (Exception e) {
+            fxJsCache = "";
+        }
+        return fxJsCache;
+    }
+
+    /** Hands the equalizer settings to the web player's processing chain. */
+    static void setFx(String json) {
+        Spotify.MAIN.post(() -> {
+            if (web != null) web.evaluateJavascript("window.__prismFx&&window.__prismFx.set(" + json + ");", null);
+        });
     }
 
     static void syncAdBlock() {
@@ -3327,6 +3344,20 @@ final class YouTubeMusic {
 
         @JavascriptInterface public void onPlayError(int gen, String reason) {
             Spotify.MAIN.post(() -> handleWebError(gen, reason));
+        }
+
+        /** The equalizer's chain hooked on ("on") or could not be ("drm", "fail", "none"). */
+        @JavascriptInterface public void onFx(String state) {
+            SoundFx.webState = state == null ? "" : state;
+            Spotify.MAIN.post(Player::notifyAll0);
+        }
+
+        /** YouTube's loudness for this song and the level change applied (dB). */
+        @JavascriptInterface public void onLoud(String vid, double db, double applied) {
+            SoundFx.loudVid = vid == null ? "" : vid;
+            SoundFx.loudDb = (float) db;
+            SoundFx.loudApplied = (float) applied;
+            Spotify.MAIN.post(Player::notifyAll0);
         }
     }
 
@@ -3776,16 +3807,13 @@ final class YouTubeMusic {
         }, 12000L);
     }
 
+    /** Volume stays at the app's level; left / right balance and the rest go through the equalizer's chain. */
     static void applyChannelBalance() {
         if (web == null || app == null) return;
-        float[] lr = BitPerfect.channelGains(app);
-        int volPct = Math.max(0, Math.min(100, Math.round(Math.max(lr[0], lr[1]) * 100f)));
-        float pan = Math.max(-1f, Math.min(1f, lr[1] - lr[0]));
         Spotify.MAIN.post(() -> {
-            if (web != null) {
-                web.evaluateJavascript("window.__prismSetBalance&&window.__prismSetBalance(" + volPct + "," + pan + ");", null);
-            }
+            if (web != null) web.evaluateJavascript("window.__prismSetBalance&&window.__prismSetBalance(100,0);", null);
         });
+        SoundFx.push(app);
     }
 
     private static void onComplete() {

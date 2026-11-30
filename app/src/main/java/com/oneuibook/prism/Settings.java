@@ -75,7 +75,7 @@ final class Settings {
             app.row(Icons.APPEARANCE, Ui.ACCENT, m.getString(R.string.set_appearance), null, true, v -> m.push(new AppearancePage(m)));
             app.row(Icons.CONTENT, Ui.ACCENT, m.getString(R.string.set_content), null, true, v -> m.push(new ContentPage(m)));
             app.row(Icons.WAVE, Ui.ACCENT, m.getString(R.string.set_playback), null, true, v -> m.push(new PlaybackPage(m)));
-            app.row(Icons.HEADPHONES, Ui.ACCENT, m.getString(R.string.bpa_title), NpuAudio.summary(m), true, v -> m.push(new BitPerfectAssistPage(m)));
+            app.row(Icons.HEADPHONES, Ui.ACCENT, m.getString(R.string.bpa_title), Tone.summary(m), true, v -> m.push(new EqualizerPage(m)));
             app.row(Icons.LYRICS, Ui.ACCENT, m.getString(R.string.set_lyrics), null, true, v -> m.push(new LyricsPage(m)));
             app.row(Icons.STORAGE, Ui.ACCENT, m.getString(R.string.set_storage), null, true, v -> m.push(new StoragePage(m)));
             content.addView(app, Widgets.MW);
@@ -309,6 +309,10 @@ final class Settings {
                 m.recreate();
             });
             content.addView(g, Widgets.MW);
+            // a picture effect, not sound: a glow around the cover while playing
+            Widgets.Group glow = new Widgets.Group(m, m.getString(R.string.set_player_screen));
+            toggleRow(glow, Icons.APPEARANCE, m.getString(R.string.bpa_hires_glow), Tone.PREF_HIRES_GLOW, true, Player::notifyAll0);
+            content.addView(glow, Widgets.MW);
             // app style: A (glass) or G (One UI 9.5 frosted translucent pills); motion is the same in both
             Widgets.Group sg = new Widgets.Group(m, m.getString(R.string.player_style));
             String curSt = MainActivity.prefs(m).getString("player_style", "prism");
@@ -622,7 +626,7 @@ final class Settings {
             toggleRow(fx, Icons.YTM, m.getString(R.string.ytm_adblock), YouTubeMusic.PREF_ADBLOCK, true, YouTubeMusic::syncAdBlock);
             toggleRow(fx, Icons.ALBUM, m.getString(R.string.shrink_paused), "shrink_paused", true, null);
             toggleRow(fx, Icons.CLOCK, m.getString(R.string.show_total), "show_total", false, Player::notifyAll0);
-            fx.row(Icons.WAVE, Ui.ACCENT, m.getString(R.string.eq_title), m.getString(Eq.on(m) ? R.string.eq_state_on : R.string.eq_state_off), true, v -> m.push(new EqPage(m)));
+            fx.row(Icons.WAVE, Ui.ACCENT, m.getString(R.string.bpa_title), Tone.summary(m), true, v -> m.push(new EqualizerPage(m)));
             content.addView(fx, Widgets.MW);
             Widgets.Group aodG = new Widgets.Group(m, m.getString(R.string.aod_title));
             aodG.row(Icons.AOD, Ui.ACCENT, m.getString(R.string.aod_open), null, true, v -> m.openAod());
@@ -643,141 +647,156 @@ final class Settings {
             bp.row(0, 0, BitPerfect.status(m), null, false, null);
             content.addView(bp, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.bp_note)));
-            Widgets.Group npu = new Widgets.Group(m, m.getString(R.string.npu_group));
-            npu.row(Icons.HEADPHONES, Ui.ACCENT, m.getString(R.string.bpa_title), NpuAudio.summary(m), true, v -> m.push(new BitPerfectAssistPage(m)));
-            content.addView(npu, Widgets.MW);
         }
     }
 
-    // ------------------------------------------------------------------ Bit-Perfect Assist (Overhauled Audiophile + NPU Hub)
-    static final class BitPerfectAssistPage extends Sub {
-        BitPerfectAssistPage(MainActivity m) { super(m, R.string.bpa_title); }
+    // ------------------------------------------------------------------ Equalizer (was "Bit-Perfect Assist")
+    /**
+     * One place for everything that changes the sound: the tone preset and its curve, the 10 bands, headphone
+     * options, per-song level and balance, and USB DAC output. All of it applies to this app's playback only.
+     */
+    static final class EqualizerPage extends Sub {
+        EqualizerPage(MainActivity m) { super(m, R.string.bpa_title); }
 
         @Override void build() {
             MainActivity m = main;
-            boolean supported = NpuAudio.isSupported();
-            boolean active = NpuAudio.enabled(m);
-            AudioInfo.OutputSpec spec = AudioInfo.current(m);
-            int tier = AudioInfo.hiResTier(m, spec);
+            boolean toneOn = Tone.enabled(m);
 
-            // 1) Crisp Signal-Path Telemetry Card (Source -> Processing -> Output)
-            Widgets.Group spg = new Widgets.Group(m, m.getString(R.string.bpa_signal_path));
-            spg.card.addView(buildSignalPathCard(m, spec, tier, active), Widgets.MW);
-            content.addView(spg, Widgets.MW);
+            // where it is applied right now
+            Widgets.Group now = new Widgets.Group(m, null);
+            now.row(Icons.WAVE, Ui.ACCENT, m.getString(R.string.fx_now), Tone.status(m), false, null);
+            content.addView(now, Widgets.MW);
 
-            // 2) Flagship SoC NPU Enhancement Hero + Master LiquidToggle
-            Widgets.Group mg = new Widgets.Group(m, m.getString(R.string.npu_group));
-            LinearLayout hero = new LinearLayout(m);
-            hero.setOrientation(LinearLayout.HORIZONTAL);
-            hero.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            hero.setPadding(Ui.dp(16), Ui.dp(14), Ui.dp(16), Ui.dp(14));
-            NpuAudio.ChipSpec curChip = NpuAudio.currentChipSpec();
-            hero.addView(new NpuAudio.ChipArtView(m, curChip, NpuAudio.displaySoc(m)), new LinearLayout.LayoutParams(Ui.dp(56), Ui.dp(56)));
-            LinearLayout hcol = new LinearLayout(m);
-            hcol.setOrientation(LinearLayout.VERTICAL);
-            hcol.setPadding(Ui.dp(14), 0, 0, 0);
-            hcol.addView(Ui.text(m, NpuAudio.displaySoc(m), 16f, Ui.bold, Ui.text()), Widgets.MW);
-            TextView stTv = Ui.text(m, NpuAudio.status(m), 12.5f, Ui.regular, supported ? Ui.ACCENT : Ui.text2());
-            stTv.setSingleLine(false);
-            LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            stLp.topMargin = Ui.dp(3);
-            hcol.addView(stTv, stLp);
-            hero.addView(hcol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            mg.card.addView(hero, Widgets.MW);
+            // the tone curve and A/B
+            Tone.CurveView curveView = new Tone.CurveView(m);
+            Widgets.Group cg = new Widgets.Group(m, m.getString(R.string.bpa_curve));
+            cg.card.addView(curveView, Widgets.MW);
+            if (toneOn) cg.card.addView(abButton(m, curveView), abLp());
+            content.addView(cg, Widgets.MW);
 
-            if (supported) {
-                toggleRow(mg, Icons.HEADPHONES, m.getString(R.string.npu_title), NpuAudio.PREF_ON, false, () -> {
-                    NpuAudio.apply(m);
-                    Player.notifyAll0();
-                    Spotify.MAIN.postDelayed(() -> { if (isAttachedToWindow()) rebuild(); }, 350);
-                });
-            } else {
-                View r = mg.row(Icons.HEADPHONES, Ui.text3(), m.getString(R.string.npu_title), m.getString(R.string.eq_state_off), false, null);
-                r.setAlpha(0.55f);
-            }
-            toggleRow(mg, Icons.APPEARANCE, m.getString(R.string.bpa_hires_glow), NpuAudio.PREF_HIRES_GLOW, true, Player::notifyAll0);
-            mg.row(Icons.INFO, Ui.ACCENT, m.getString(R.string.bpa_supported_socs), m.getString(R.string.bpa_supported_socs_sub, NpuAudio.SUPPORTED_CHIPS.length), true, v -> m.push(new SupportedChipsetsPage(m)));
-            content.addView(mg, Widgets.MW);
+            // tone preset, character and sliders
+            Widgets.Group tg = new Widgets.Group(m, m.getString(R.string.bpa_profile));
+            toggleRow(tg, Icons.HEADPHONES, m.getString(R.string.npu_title), Tone.PREF_ON, false, () -> {
+                Tone.apply(m);
+                Player.notifyAll0();
+                Spotify.MAIN.postDelayed(() -> { if (isAttachedToWindow()) rebuild(); }, 350);
+            });
+            tg.card.addView(pillSelectorRow(m, Tone.PROFILES, Tone.PROFILE_NAMES, Tone.profile(m), true, val -> {
+                for (int i = 0; i < Tone.PROFILES.length; i++) {
+                    if (Tone.PROFILES[i].equals(val)) {
+                        Tone.setProfile(m, i);
+                        if (!Tone.enabled(m)) Tone.setEnabled(m, true);
+                        Player.notifyAll0();
+                        rebuild();
+                        return;
+                    }
+                }
+            }), Widgets.MW);
+            tg.card.addView(pillSectionLabel(m, m.getString(R.string.bpa_harmonics)), Widgets.MW);
+            tg.card.addView(pillSelectorRow(m, Tone.HARMONICS, Tone.HARMONIC_NAMES, Tone.harmonics(m), toneOn, val -> {
+                Tone.setHarmonics(m, val);
+                rebuild();
+            }), Widgets.MW);
+            content.addView(tg, Widgets.MW);
 
-            // 3) Grouped sub-pages below NPU 음질 향상 for crisp readability & scannability
-            Widgets.Group subG = new Widgets.Group(m, m.getString(R.string.bpa_categories));
-            String dacSub = BitPerfect.enabled(m) ? m.getString(R.string.eq_state_on) : m.getString(R.string.eq_state_off);
-            subG.row(Icons.DAC, Ui.ACCENT, m.getString(R.string.bpa_dac_section), dacSub, true, v -> m.push(new BitPerfectDacPage(m)));
-            String dspSub = formatDspSummary(m);
-            subG.row(Icons.SLIDERS, Ui.ACCENT, m.getString(R.string.bpa_dsp_section), dspSub, true, v -> m.push(new BitPerfectDspPage(m)));
-            String tuneSub = supported ? (active ? (NpuAudio.strength(m) + "%") : m.getString(R.string.eq_state_off)) : m.getString(R.string.bpa_sub_unsupported);
-            subG.row(Icons.WAVE, Ui.ACCENT, m.getString(R.string.bpa_tuning_page), tuneSub, true, v -> m.push(new BitPerfectTuningPage(m)));
-            content.addView(subG, Widgets.MW);
-            content.addView(Widgets.caption(m, m.getString(R.string.npu_note)));
+            Widgets.Group sg = new Widgets.Group(m, m.getString(R.string.bpa_tuning));
+            addTuningSlider(sg, m, R.string.bpa_strength, Tone.PREF_STRENGTH, Tone.strength(m), toneOn, curveView);
+            addTuningSlider(sg, m, R.string.bpa_air, Tone.PREF_AIR, Tone.air(m), toneOn, curveView);
+            addTuningSlider(sg, m, R.string.bpa_vocal, Tone.PREF_VOCAL, Tone.vocal(m), toneOn, curveView);
+            addTuningSlider(sg, m, R.string.bpa_bass, Tone.PREF_BASS, Tone.bass(m), toneOn, curveView);
+            addTuningSlider(sg, m, R.string.bpa_dyn, Tone.PREF_DYN, Tone.dyn(m), toneOn, curveView);
+            addTuningSlider(sg, m, R.string.bpa_space, Tone.PREF_SPACE, Tone.space(m), toneOn, curveView);
+            toggleRow(sg, Icons.WAVE, m.getString(R.string.bpa_limiter), Tone.PREF_LIMITER, true, () -> Tone.apply(m, true));
+            toggleRow(sg, Icons.DEVICE, m.getString(R.string.bpa_per_device), Tone.PREF_PER_DEVICE, true, null);
+            content.addView(sg, Widgets.MW);
+
+            // the 10 bands
+            Widgets.Group bg = new Widgets.Group(m, m.getString(R.string.eq_bands_title));
+            bg.row(Icons.SLIDERS, Ui.ACCENT, m.getString(R.string.eq_title_bands), bandsSummary(m), true, v -> m.push(new EqPage(m)));
+            content.addView(bg, Widgets.MW);
+
+            // headphones
+            Widgets.Group hg = new Widgets.Group(m, m.getString(R.string.fx_headphones));
+            toggleRow(hg, Icons.HEADPHONES, m.getString(R.string.bpa_crossfeed), BitPerfect.PREF_CROSSFEED, false, () -> Tone.apply(m, true));
+            toggleRow(hg, Icons.VOLUME, m.getString(R.string.bpa_mono), BitPerfect.PREF_MONO, false, () -> Tone.apply(m, true));
+            content.addView(hg, Widgets.MW);
+            content.addView(Widgets.caption(m, m.getString(R.string.fx_headphones_note)));
+
+            // level and balance
+            Widgets.Group lg = new Widgets.Group(m, m.getString(R.string.fx_level));
+            toggleRow(lg, Icons.WAVE, m.getString(R.string.bpa_replaygain), BitPerfect.PREF_REPLAYGAIN, false, () -> Tone.apply(m, true));
+            String lvl = SoundFx.levelStatus(m);
+            if (!lvl.isEmpty()) lg.row(0, 0, lvl, null, false, null);
+            int curBal = BitPerfect.balance(m);
+            View balRow = lg.row(Icons.SLIDERS, Ui.ACCENT, m.getString(R.string.bpa_balance), formatBalance(m, curBal), false, null);
+            Widgets.GlassSlider balSl = new Widgets.GlassSlider(m, (curBal + 100) / 200f, 20);
+            balSl.change = v -> {
+                int b = Math.round(v * 200f) - 100;
+                if (Math.abs(b) < 6) b = 0;
+                MainActivity.prefs(m).edit().putInt(BitPerfect.PREF_BALANCE, b).apply();
+                Object tv = balRow.getTag();
+                if (tv instanceof TextView) ((TextView) tv).setText(formatBalance(m, b));
+                LocalMusic.applyChannelBalance();
+                YouTubeMusic.applyChannelBalance();
+            };
+            lg.card.addView(balSl, Widgets.MW);
+            content.addView(lg, Widgets.MW);
+            content.addView(Widgets.caption(m, m.getString(R.string.fx_level_note)));
+
+            // USB DAC
+            Widgets.Group dg = new Widgets.Group(m, m.getString(R.string.bpa_dac_section));
+            dg.row(Icons.DAC, Ui.ACCENT, m.getString(R.string.bp_title), BitPerfect.status(m), true, v -> m.push(new BitPerfectDacPage(m)));
+            content.addView(dg, Widgets.MW);
+            content.addView(Widgets.caption(m, m.getString(R.string.fx_note)));
         }
 
-        private static String formatDspSummary(Context c) {
-            int activeCount = 0;
-            if (BitPerfect.replayGain(c)) activeCount++;
-            if (BitPerfect.crossfeed(c)) activeCount++;
-            if (BitPerfect.mono(c)) activeCount++;
-            if (BitPerfect.balance(c) != 0) activeCount++;
-            if (!"off".equals(BitPerfect.dither(c))) activeCount++;
-            return activeCount == 0 ? c.getString(R.string.glass_default) : c.getString(R.string.bpa_active_count, activeCount);
+        private static String bandsSummary(Context c) {
+            if (!Eq.on(c)) return c.getString(R.string.eq_state_off);
+            return Eq.presetName(c);
+        }
+
+        private View abButton(MainActivity m, Tone.CurveView curveView) {
+            TextView abBtn = Ui.text(m, m.getString(R.string.bpa_ab_hold), 13.5f, Ui.semibold, Ui.ACCENT);
+            abBtn.setClickable(true);
+            abBtn.setGravity(android.view.Gravity.CENTER);
+            abBtn.setPadding(Ui.dp(14), Ui.dp(12), Ui.dp(14), Ui.dp(12));
+            abBtn.setBackground(Ui.round(Ui.alpha(Ui.ACCENT, 0.14f), 14));
+            abBtn.setOnTouchListener((v, ev) -> {
+                int act = ev.getActionMasked();
+                if (act == android.view.MotionEvent.ACTION_DOWN) {
+                    if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
+                    Tone.setBypassHold(m, true);
+                    abBtn.setText(R.string.bpa_ab_bypassing);
+                    abBtn.setBackground(Ui.round(Ui.alpha(0xFFFF9F0A, 0.28f), 14));
+                    abBtn.setTextColor(0xFFFF9F0A);
+                    curveView.invalidate();
+                } else if (act == android.view.MotionEvent.ACTION_UP || act == android.view.MotionEvent.ACTION_CANCEL) {
+                    if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(false);
+                    Tone.setBypassHold(m, false);
+                    abBtn.setText(R.string.bpa_ab_hold);
+                    abBtn.setBackground(Ui.round(Ui.alpha(Ui.ACCENT, 0.14f), 14));
+                    abBtn.setTextColor(Ui.ACCENT);
+                    curveView.invalidate();
+                }
+                return true;
+            });
+            return abBtn;
+        }
+
+        private static LinearLayout.LayoutParams abLp() {
+            LinearLayout.LayoutParams abLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            abLp.setMargins(Ui.dp(14), Ui.dp(4), Ui.dp(14), Ui.dp(14));
+            return abLp;
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            super.onDetachedFromWindow();
+            Tone.setBypassHold(main, false);
         }
 
         static String formatBalance(Context c, int b) {
             if (b == 0) return c.getString(R.string.bpa_balance_center);
             return b < 0 ? ("L " + (-b) + "%") : ("R " + b + "%");
-        }
-
-        private static View buildSignalPathCard(MainActivity m, AudioInfo.OutputSpec spec, int tier, boolean npuOn) {
-            LinearLayout col = new LinearLayout(m);
-            col.setOrientation(LinearLayout.VERTICAL);
-            col.setPadding(Ui.dp(16), Ui.dp(14), Ui.dp(16), Ui.dp(14));
-
-            String srcFmt = BitPerfect.sourceRate > 0
-                    ? (BitPerfect.sourceBits + "-bit / " + String.format(java.util.Locale.US, "%.1f kHz", BitPerfect.sourceRate / 1000f))
-                    : (Player.local() ? m.getString(R.string.source_local) : (Player.ytm() ? "YouTube Music" : "Spotify"));
-            String procLabel = BitPerfect.isActive()
-                    ? (BitPerfect.activeBitPerfect ? m.getString(R.string.bpa_proc_bp) : m.getString(R.string.bpa_proc_direct))
-                    : (npuOn ? ("NPU DSP · " + BitPerfect.filter(m).toUpperCase(java.util.Locale.US)) : m.getString(R.string.bpa_proc_default));
-            String outName = spec.deviceName.isEmpty() ? m.getString(R.string.this_device) : spec.deviceName;
-            String outFmt = spec.formatLine().isEmpty() ? (spec.bits + "bit / " + spec.khzText()) : spec.formatLine();
-
-            int tierColor = tier == AudioInfo.TIER_MASTER ? 0xFFA855F7
-                    : (tier == AudioInfo.TIER_BLUE ? 0xFF38BDF8
-                    : (tier == AudioInfo.TIER_GOLD ? 0xFFD4A017 : Ui.ACCENT));
-
-            col.addView(pathStep(m, Icons.NOTE, Ui.text2(), m.getString(R.string.bpa_step_source), srcFmt), Widgets.MW);
-            col.addView(pathConnector(m), Widgets.MW);
-            col.addView(pathStep(m, Icons.WAVE, tierColor, m.getString(R.string.bpa_step_engine), procLabel), Widgets.MW);
-            col.addView(pathConnector(m), Widgets.MW);
-            col.addView(pathStep(m, AudioInfo.deviceIcon(spec), Ui.ACCENT, m.getString(R.string.bpa_step_output), outName + " · " + outFmt), Widgets.MW);
-            return col;
-        }
-
-        private static View pathStep(Context c, int icon, int color, String tag, String value) {
-            LinearLayout r = new LinearLayout(c);
-            r.setOrientation(LinearLayout.HORIZONTAL);
-            r.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            FrameLayout dot = new FrameLayout(c);
-            dot.setBackground(Ui.round(Ui.alpha(color, 0.16f), 100));
-            dot.addView(new Icons.IconView(c, icon, 15, color), new FrameLayout.LayoutParams(Ui.dp(17), Ui.dp(17), android.view.Gravity.CENTER));
-            r.addView(dot, new LinearLayout.LayoutParams(Ui.dp(30), Ui.dp(30)));
-            LinearLayout txt = new LinearLayout(c);
-            txt.setOrientation(LinearLayout.VERTICAL);
-            txt.setPadding(Ui.dp(11), 0, 0, 0);
-            txt.addView(Ui.text(c, tag, 11f, Ui.semibold, Ui.text2()), Widgets.MW);
-            txt.addView(Ui.text(c, value, 14f, Ui.semibold, Ui.text()), Widgets.MW);
-            r.addView(txt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            return r;
-        }
-
-        private static View pathConnector(Context c) {
-            View v = new View(c);
-            v.setBackgroundColor(Ui.separator());
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(2), Ui.dp(10));
-            lp.leftMargin = Ui.dp(14);
-            lp.topMargin = Ui.dp(2);
-            lp.bottomMargin = Ui.dp(2);
-            v.setLayoutParams(lp);
-            return v;
         }
 
         static View pillSectionLabel(Context c, String label) {
@@ -841,7 +860,7 @@ final class Settings {
             return hs;
         }
 
-        static void addTuningSlider(Widgets.Group g, MainActivity m, int titleRes, String key, int curPct, boolean interactive, NpuAudio.CurveView curve) {
+        static void addTuningSlider(Widgets.Group g, MainActivity m, int titleRes, String key, int curPct, boolean interactive, Tone.CurveView curve) {
             View row = g.row(0, 0, m.getString(titleRes), curPct + "%", false, null);
             Widgets.GlassSlider sl = new Widgets.GlassSlider(m, curPct / 100f, 20);
             if (!interactive) {
@@ -851,7 +870,7 @@ final class Settings {
             } else {
                 sl.change = v -> {
                     int pct = Math.round(v * 100f);
-                    NpuAudio.setParam(m, key, pct);
+                    Tone.setParam(m, key, pct);
                     Object tv = row.getTag();
                     if (tv instanceof TextView) ((TextView) tv).setText(pct + "%");
                     if (curve != null) curve.invalidate();
@@ -861,7 +880,7 @@ final class Settings {
         }
     }
 
-    // ---- Sub-page 1: USB DAC & Hardware Output ----
+    // ---- USB DAC output (songs on the phone only) ----
     static final class BitPerfectDacPage extends Sub {
         BitPerfectDacPage(MainActivity m) { super(m, R.string.bpa_dac_section); }
 
@@ -877,230 +896,22 @@ final class Settings {
             content.addView(dacG, Widgets.MW);
 
             Widgets.Group cfgG = new Widgets.Group(m, m.getString(R.string.bpa_output_mode));
-            cfgG.card.addView(BitPerfectAssistPage.pillSectionLabel(m, m.getString(R.string.bpa_output_mode)), Widgets.MW);
-            cfgG.card.addView(BitPerfectAssistPage.pillSelectorRow(m, BitPerfect.OUTPUT_MODES, BitPerfect.OUTPUT_MODE_LABELS, BitPerfect.outputMode(m), true, val -> {
+            cfgG.card.addView(EqualizerPage.pillSectionLabel(m, m.getString(R.string.bpa_output_mode)), Widgets.MW);
+            cfgG.card.addView(EqualizerPage.pillSelectorRow(m, BitPerfect.OUTPUT_MODES, BitPerfect.OUTPUT_MODE_LABELS, BitPerfect.outputMode(m), true, val -> {
                 MainActivity.prefs(m).edit().putString(BitPerfect.PREF_OUTPUT_MODE, val).apply();
                 LocalMusic.reopen();
                 rebuild();
             }), Widgets.MW);
-            cfgG.card.addView(BitPerfectAssistPage.pillSectionLabel(m, m.getString(R.string.bpa_sample_rate)), Widgets.MW);
-            cfgG.card.addView(BitPerfectAssistPage.sampleRateRow(m, this::rebuild), Widgets.MW);
-            cfgG.card.addView(BitPerfectAssistPage.pillSectionLabel(m, m.getString(R.string.bpa_buffer)), Widgets.MW);
-            String[] bufKeys = {"20", "45", "90"};
-            cfgG.card.addView(BitPerfectAssistPage.pillSelectorRow(m, bufKeys, BitPerfect.BUFFER_LABELS, String.valueOf(BitPerfect.bufferMs(m)), true, val -> {
-                MainActivity.prefs(m).edit().putInt(BitPerfect.PREF_BUFFER_MS, Integer.parseInt(val)).apply();
-                rebuild();
-            }), Widgets.MW);
+            cfgG.card.addView(EqualizerPage.pillSectionLabel(m, m.getString(R.string.bpa_sample_rate)), Widgets.MW);
+            cfgG.card.addView(EqualizerPage.sampleRateRow(m, this::rebuild), Widgets.MW);
             content.addView(cfgG, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.bp_note)));
         }
     }
 
-    // ---- Sub-page 2: Sound Fine-Tuning (DSP & Filters) ----
-    static final class BitPerfectDspPage extends Sub {
-        BitPerfectDspPage(MainActivity m) { super(m, R.string.bpa_dsp_section); }
-
-        @Override void build() {
-            MainActivity m = main;
-            Widgets.Group filtG = new Widgets.Group(m, m.getString(R.string.bpa_filter));
-            filtG.card.addView(BitPerfectAssistPage.pillSectionLabel(m, m.getString(R.string.bpa_dither)), Widgets.MW);
-            filtG.card.addView(BitPerfectAssistPage.pillSelectorRow(m, BitPerfect.DITHERS, BitPerfect.DITHER_LABELS, BitPerfect.dither(m), true, val -> {
-                MainActivity.prefs(m).edit().putString(BitPerfect.PREF_DITHER, val).apply();
-                NpuAudio.apply(m, true);
-                rebuild();
-            }), Widgets.MW);
-            filtG.card.addView(BitPerfectAssistPage.pillSectionLabel(m, m.getString(R.string.bpa_filter)), Widgets.MW);
-            filtG.card.addView(BitPerfectAssistPage.pillSelectorRow(m, BitPerfect.FILTERS, BitPerfect.FILTER_LABELS, BitPerfect.filter(m), true, val -> {
-                MainActivity.prefs(m).edit().putString(BitPerfect.PREF_FILTER, val).apply();
-                NpuAudio.apply(m, true);
-                rebuild();
-            }), Widgets.MW);
-            content.addView(filtG, Widgets.MW);
-
-            Widgets.Group dspG = new Widgets.Group(m, m.getString(R.string.bpa_dsp_section));
-            toggleRow(dspG, Icons.WAVE, m.getString(R.string.bpa_replaygain), BitPerfect.PREF_REPLAYGAIN, false, () -> {
-                LocalMusic.applyChannelBalance();
-                YouTubeMusic.applyChannelBalance();
-            });
-            toggleRow(dspG, Icons.HEADPHONES, m.getString(R.string.bpa_crossfeed), BitPerfect.PREF_CROSSFEED, false, () -> NpuAudio.apply(m, true));
-            toggleRow(dspG, Icons.VOLUME, m.getString(R.string.bpa_mono), BitPerfect.PREF_MONO, false, () -> NpuAudio.apply(m, true));
-            int curBal = BitPerfect.balance(m);
-            View balRow = dspG.row(Icons.SLIDERS, Ui.ACCENT, m.getString(R.string.bpa_balance), BitPerfectAssistPage.formatBalance(m, curBal), false, null);
-            Widgets.GlassSlider balSl = new Widgets.GlassSlider(m, (curBal + 100) / 200f, 20);
-            balSl.change = v -> {
-                int b = Math.round(v * 200f) - 100;
-                if (Math.abs(b) < 6) b = 0;
-                MainActivity.prefs(m).edit().putInt(BitPerfect.PREF_BALANCE, b).apply();
-                Object tv = balRow.getTag();
-                if (tv instanceof TextView) ((TextView) tv).setText(BitPerfectAssistPage.formatBalance(m, b));
-                LocalMusic.applyChannelBalance();
-                YouTubeMusic.applyChannelBalance();
-            };
-            dspG.card.addView(balSl, Widgets.MW);
-            content.addView(dspG, Widgets.MW);
-        }
-    }
-
-    // ---- Sub-page 3: NPU Profile, Curve, A/B Compare & 6-Band Tuning ----
-    static final class BitPerfectTuningPage extends Sub {
-        BitPerfectTuningPage(MainActivity m) { super(m, R.string.bpa_tuning_page); }
-
-        @Override void build() {
-            MainActivity m = main;
-            boolean supported = NpuAudio.isSupported();
-            boolean active = NpuAudio.enabled(m);
-
-            NpuAudio.CurveView curveView = new NpuAudio.CurveView(m);
-            Widgets.Group cg = new Widgets.Group(m, m.getString(R.string.bpa_curve));
-            cg.card.addView(curveView, Widgets.MW);
-            if (supported && active) {
-                TextView abBtn = Ui.text(m, m.getString(R.string.bpa_ab_hold), 13.5f, Ui.semibold, Ui.ACCENT);
-                abBtn.setClickable(true);
-                abBtn.setGravity(android.view.Gravity.CENTER);
-                abBtn.setPadding(Ui.dp(14), Ui.dp(12), Ui.dp(14), Ui.dp(12));
-                abBtn.setBackground(Ui.round(Ui.alpha(Ui.ACCENT, 0.14f), 14));
-                LinearLayout.LayoutParams abLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                abLp.setMargins(Ui.dp(14), Ui.dp(4), Ui.dp(14), Ui.dp(14));
-                abBtn.setOnTouchListener((v, ev) -> {
-                    int act = ev.getActionMasked();
-                    if (act == android.view.MotionEvent.ACTION_DOWN) {
-                        if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
-                        NpuAudio.setBypassHold(m, true);
-                        abBtn.setText(R.string.bpa_ab_bypassing);
-                        abBtn.setBackground(Ui.round(Ui.alpha(0xFFFF9F0A, 0.28f), 14));
-                        abBtn.setTextColor(0xFFFF9F0A);
-                        curveView.invalidate();
-                        return true;
-                    } else if (act == android.view.MotionEvent.ACTION_UP || act == android.view.MotionEvent.ACTION_CANCEL) {
-                        if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(false);
-                        NpuAudio.setBypassHold(m, false);
-                        abBtn.setText(R.string.bpa_ab_hold);
-                        abBtn.setBackground(Ui.round(Ui.alpha(Ui.ACCENT, 0.14f), 14));
-                        abBtn.setTextColor(Ui.ACCENT);
-                        curveView.invalidate();
-                        return true;
-                    }
-                    return true;
-                });
-                cg.card.addView(abBtn, abLp);
-            }
-            content.addView(cg, Widgets.MW);
-
-            Widgets.Group pg = new Widgets.Group(m, m.getString(R.string.bpa_profile));
-            pg.card.addView(BitPerfectAssistPage.pillSelectorRow(m, NpuAudio.PROFILES, NpuAudio.PROFILE_NAMES, NpuAudio.profile(m), supported, val -> {
-                for (int i = 0; i < NpuAudio.PROFILES.length; i++) {
-                    if (NpuAudio.PROFILES[i].equals(val)) {
-                        NpuAudio.setProfile(m, i);
-                        if (!NpuAudio.enabled(m)) NpuAudio.setEnabled(m, true);
-                        rebuild();
-                        return;
-                    }
-                }
-            }), Widgets.MW);
-            pg.card.addView(BitPerfectAssistPage.pillSectionLabel(m, m.getString(R.string.bpa_harmonics)), Widgets.MW);
-            pg.card.addView(BitPerfectAssistPage.pillSelectorRow(m, NpuAudio.HARMONICS, NpuAudio.HARMONIC_NAMES, NpuAudio.harmonics(m), supported && active, val -> {
-                NpuAudio.setHarmonics(m, val);
-                rebuild();
-            }), Widgets.MW);
-            content.addView(pg, Widgets.MW);
-
-            Widgets.Group tg = new Widgets.Group(m, m.getString(R.string.bpa_tuning));
-            BitPerfectAssistPage.addTuningSlider(tg, m, R.string.bpa_strength, NpuAudio.PREF_STRENGTH, NpuAudio.strength(m), supported && active, curveView);
-            BitPerfectAssistPage.addTuningSlider(tg, m, R.string.bpa_air, NpuAudio.PREF_AIR, NpuAudio.air(m), supported && active, curveView);
-            BitPerfectAssistPage.addTuningSlider(tg, m, R.string.bpa_dyn, NpuAudio.PREF_DYN, NpuAudio.dyn(m), supported && active, curveView);
-            BitPerfectAssistPage.addTuningSlider(tg, m, R.string.bpa_vocal, NpuAudio.PREF_VOCAL, NpuAudio.vocal(m), supported && active, curveView);
-            BitPerfectAssistPage.addTuningSlider(tg, m, R.string.bpa_bass, NpuAudio.PREF_BASS, NpuAudio.bass(m), supported && active, curveView);
-            BitPerfectAssistPage.addTuningSlider(tg, m, R.string.bpa_space, NpuAudio.PREF_SPACE, NpuAudio.space(m), supported && active, curveView);
-            if (supported) {
-                toggleRow(tg, Icons.WAVE, m.getString(R.string.bpa_limiter), NpuAudio.PREF_LIMITER, true, () -> NpuAudio.apply(m, true));
-                toggleRow(tg, Icons.DEVICE, m.getString(R.string.bpa_per_device), NpuAudio.PREF_PER_DEVICE, true, null);
-            }
-            content.addView(tg, Widgets.MW);
-        }
-
-        @Override protected void onDetachedFromWindow() {
-            super.onDetachedFromWindow();
-            NpuAudio.setBypassHold(main, false);
-        }
-    }
-
-    // ------------------------------------------------------------------ Supported Chipsets (15 Flagship SoCs)
-    static final class SupportedChipsetsPage extends Sub {
-        SupportedChipsetsPage(MainActivity m) { super(m, R.string.bpa_supported_socs); }
-
-        @Override void build() {
-            MainActivity m = main;
-            NpuAudio.ChipSpec current = NpuAudio.currentChipSpec();
-            addVendorGroup(m, "Qualcomm Snapdragon", NpuAudio.VENDOR_QUALCOMM, current);
-            addVendorGroup(m, "MediaTek Dimensity", NpuAudio.VENDOR_MEDIATEK, current);
-            addVendorGroup(m, "Samsung Exynos", NpuAudio.VENDOR_SAMSUNG, current);
-            addVendorGroup(m, "Google Tensor", NpuAudio.VENDOR_GOOGLE, current);
-        }
-
-        /** 9.5.31: one row per silicon family (model number), e.g. "MT6991 계열 — 디멘시티 9400 / 9400+ / 9500s". */
-        private void addVendorGroup(MainActivity m, String title, int vendor, NpuAudio.ChipSpec current) {
-            Widgets.Group g = new Widgets.Group(m, title);
-            boolean first = true;
-            for (java.util.List<NpuAudio.ChipSpec> fam : NpuAudio.chipFamilies(vendor)) {
-                NpuAudio.ChipSpec cs = fam.get(0);
-                boolean here = false;
-                for (NpuAudio.ChipSpec x : fam) if (current != null && current.id.equals(x.id)) { cs = x; here = true; }
-                if (!here) for (NpuAudio.ChipSpec x : fam) if (x.drawableRes != 0) { cs = x; break; }
-                if (!first) {
-                    View div = new View(m);
-                    div.setBackgroundColor(Ui.separator());
-                    LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(0.6f)));
-                    dlp.leftMargin = Ui.dp(76);
-                    g.card.addView(div, dlp);
-                }
-                first = false;
-                LinearLayout row = new LinearLayout(m);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-                row.setPadding(Ui.dp(14), Ui.dp(10), Ui.dp(16), Ui.dp(10));
-                boolean showArt = cs.drawableRes != 0 || !"S5E9975".equals(cs.id);
-                if (showArt) {
-                    row.addView(new NpuAudio.ChipArtView(m, cs, cs.id), new LinearLayout.LayoutParams(Ui.dp(50), Ui.dp(50)));
-                }
-                LinearLayout col = new LinearLayout(m);
-                col.setOrientation(LinearLayout.VERTICAL);
-                col.setPadding(showArt ? Ui.dp(12) : Ui.dp(2), 0, Ui.dp(8), 0);
-                String famName = cs.family().isEmpty() ? m.getString(R.string.bpa_family_unknown) : m.getString(R.string.bpa_family, cs.family());
-                col.addView(Ui.text(m, famName, 15f, Ui.semibold, Ui.text()), Widgets.MW);
-                // "디멘시티 9400 / 9400+ / 9500s": the vendor name once, then the variants
-                StringBuilder names = new StringBuilder();
-                String firstName = fam.get(0).displayName(m);
-                int cut = firstName.lastIndexOf(' ');
-                String prefix = cut > 0 ? firstName.substring(0, cut + 1) : "";
-                for (NpuAudio.ChipSpec x : fam) {
-                    String n = x.displayName(m);
-                    if (names.length() > 0) { names.append(" / "); if (!prefix.isEmpty() && n.startsWith(prefix)) n = n.substring(prefix.length()); }
-                    names.append(n);
-                }
-                TextView variants = Ui.text(m, names.toString(), 13.5f, Ui.medium, Ui.text());
-                LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                vlp.topMargin = Ui.dp(1);
-                col.addView(variants, vlp);
-                TextView sub = Ui.text(m, cs.npu, 12f, Ui.regular, Ui.text2());
-                LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                slp.topMargin = Ui.dp(2);
-                col.addView(sub, slp);
-                row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                if (current != null && current.id.equals(cs.id)) {
-                    TextView tag = Ui.text(m, m.getString(R.string.bpa_current_device), 11.5f, Ui.semibold, Ui.ACCENT);
-                    tag.setPadding(Ui.dp(9), Ui.dp(4), Ui.dp(9), Ui.dp(4));
-                    tag.setBackground(Ui.round(Ui.alpha(Ui.ACCENT, 0.14f), 100));
-                    row.addView(tag, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                }
-                g.card.addView(row, Widgets.MW);
-            }
-            content.addView(g, Widgets.MW);
-        }
-    }
-
-    // ------------------------------------------------------------------ equalizer
+    // ------------------------------------------------------------------ the 10 bands
     static final class EqPage extends Sub {
-        EqPage(MainActivity m) { super(m, R.string.eq_title); }
+        EqPage(MainActivity m) { super(m, R.string.eq_title_bands); }
 
         @Override void build() {
             MainActivity m = main;

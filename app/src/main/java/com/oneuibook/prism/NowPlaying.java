@@ -1002,7 +1002,7 @@ final class NowPlaying extends FrameLayout {
         if (art.width() <= 1) return;
         float bgMix = Ui.clamp((openP - 0.3f) / 0.5f, 0f, 1f);
         if (bgMix > 0.01f && mode < 0.99f) {
-            if (hiResTier > AudioInfo.TIER_NONE && NpuAudio.glowEnabled(getContext())) {
+            if (hiResTier > AudioInfo.TIER_NONE && Tone.glowEnabled(getContext())) {
                 drawHiResAura(c, radius, bgMix * (1f - mode));
             }
             shadow.setShadowLayer(Ui.dpf(26), 0, Ui.dpf(12), Ui.alpha(0xFF000000, 0.35f * bgMix * (1f - mode)));
@@ -1138,7 +1138,7 @@ final class NowPlaying extends FrameLayout {
         prismM.postTranslate(cx, cy);
         prismSweep.setLocalMatrix(prismM);
         prismPaint.setShader(prismSweep);
-        boolean glowOn = NpuAudio.glowEnabled(getContext());
+        boolean glowOn = Tone.glowEnabled(getContext());
         float boost = !glowOn ? 1f : (hiResTier == AudioInfo.TIER_MASTER ? 1.55f : (hiResTier == AudioInfo.TIER_BLUE ? 1.25f : (hiResTier == AudioInfo.TIER_GOLD ? 1.12f : 1f)));
         prismPaint.setAlpha(Math.min(255, (int) ((lightArt ? 40 : 56) * boost)));
         c.drawRect(rect, prismPaint);
@@ -1453,7 +1453,7 @@ final class NowPlaying extends FrameLayout {
         AudioInfo.OutputSpec spec = AudioInfo.current(getContext());
         int tier = AudioInfo.hiResTier(getContext(), spec);
         hiResTier = tier;
-        float wantMasterBg = (tier == AudioInfo.TIER_MASTER && NpuAudio.glowEnabled(getContext())) ? 1f : 0f;
+        float wantMasterBg = (tier == AudioInfo.TIER_MASTER && Tone.glowEnabled(getContext())) ? 1f : 0f;
         if (Math.abs(wantMasterBg - masterBgP) > 0.01f && (masterBgAnim == null || !masterBgAnim.isRunning())) {
             if (getVisibility() == VISIBLE && openP > 0.5f) {
                 masterBgAnim = Ui.animate(masterBgP, wantMasterBg, 750, Ui.ONEUI_SINE_80, a -> {
@@ -1477,13 +1477,9 @@ final class NowPlaying extends FrameLayout {
             }
             return;
         }
-        // Just the tier, in words: the codec / bit depth / sample-rate detail lives in the sheet the badge opens.
-        // (It used to print the whole output spec, e.g. "HI-RES+ · SSC-UHQ 24bit/96kHz", which read like a log line.)
-        String label = "";
-        if (tier == AudioInfo.TIER_MASTER) label = "Master";
-        else if (tier == AudioInfo.TIER_BLUE) label = "Hi-Res+";
-        else if (tier == AudioInfo.TIER_GOLD) label = "Hi-Res";
-        else if (spec.external && spec.codec != null && !spec.codec.isEmpty()) label = spec.codec;
+        // What the equalizer is doing, in words: the chosen preset ("스튜디오", "내 설정"…) or "원음".
+        // The output detail (codec, bit depth, sample rate) lives in the sheet the badge opens.
+        String label = soundLabel(getContext());
         boolean show = !label.isEmpty();
         boolean changed = !label.equals(lastBadgeLabel) || tier != lastBadgeTier;
         lastBadgeLabel = label;
@@ -1497,7 +1493,14 @@ final class NowPlaying extends FrameLayout {
         }
     }
 
-    /** Inline glass sheet on tapping the codec/Hi-Res badge: quick info, Bit-Perfect Assist toggle & profiles. */
+    /** The badge text: the tone preset, else the 10-band preset, else "원음". */
+    static String soundLabel(Context c) {
+        if (Tone.enabled(c) && BitPerfect.activeRate <= 0) return Tone.presetName(c);
+        if (Eq.on(c) && BitPerfect.activeRate <= 0) return Eq.presetName(c);
+        return c.getString(R.string.sound_original);
+    }
+
+    /** Inline glass sheet on tapping the badge: output info, the tone preset switch and presets, the equalizer. */
     private void audioInfoSheet(View v) {
         Context c = getContext();
         AudioInfo.OutputSpec spec = AudioInfo.current(c);
@@ -1512,34 +1515,32 @@ final class NowPlaying extends FrameLayout {
                 : (tier == AudioInfo.TIER_GOLD ? R.string.hires_active : R.string.hires_none));
         e.add(new GlassMenu.Entry(c.getString(tierRes), Icons.WAVE, tier > AudioInfo.TIER_NONE, () -> {}));
 
-        if (NpuAudio.isSupported()) {
-            boolean on = NpuAudio.enabled(c);
+        {
+            boolean on = Tone.enabled(c);
             GlassMenu.Entry toggle = new GlassMenu.Entry(
-                    c.getString(on ? R.string.bpa_disable : R.string.bpa_enable) + " (" + NpuAudio.strength(c) + "%)",
+                    c.getString(on ? R.string.bpa_disable : R.string.bpa_enable) + " (" + Tone.strength(c) + "%)",
                     Icons.HEADPHONES, on, () -> {
-                        NpuAudio.setEnabled(c, !on);
+                        Tone.setEnabled(c, !on);
                         refreshAudioBadge();
                     });
             toggle.checkable = true;
             e.add(toggle);
-            String curProf = NpuAudio.profile(c);
-            for (int i = 0; i < NpuAudio.PROFILES.length; i++) {
+            String curProf = Tone.profile(c);
+            for (int i = 0; i < Tone.PROFILES.length; i++) {
                 final int idx = i;
-                GlassMenu.Entry pe = new GlassMenu.Entry(c.getString(NpuAudio.PROFILE_NAMES[i]), 0,
-                        on && NpuAudio.PROFILES[i].equals(curProf), () -> {
-                            NpuAudio.setProfile(c, idx);
-                            if (!NpuAudio.enabled(c)) NpuAudio.setEnabled(c, true);
+                GlassMenu.Entry pe = new GlassMenu.Entry(c.getString(Tone.PROFILE_NAMES[i]), 0,
+                        on && Tone.PROFILES[i].equals(curProf), () -> {
+                            Tone.setProfile(c, idx);
+                            if (!Tone.enabled(c)) Tone.setEnabled(c, true);
                             refreshAudioBadge();
                         });
                 pe.checkable = true;
                 e.add(pe);
             }
-        } else {
-            e.add(new GlassMenu.Entry(NpuAudio.status(c), Icons.INFO, false, () -> {}));
         }
-        boolean glowOn = NpuAudio.glowEnabled(c);
+        boolean glowOn = Tone.glowEnabled(c);
         GlassMenu.Entry glowE = new GlassMenu.Entry(c.getString(R.string.bpa_hires_glow), Icons.APPEARANCE, glowOn, () -> {
-            MainActivity.prefs(c).edit().putBoolean(NpuAudio.PREF_HIRES_GLOW, !glowOn).apply();
+            MainActivity.prefs(c).edit().putBoolean(Tone.PREF_HIRES_GLOW, !glowOn).apply();
             refreshAudioBadge();
             invalidate();
         });
@@ -1547,7 +1548,7 @@ final class NowPlaying extends FrameLayout {
         e.add(glowE);
         e.add(new GlassMenu.Entry(c.getString(R.string.bpa_open_detail), Icons.SETTINGS, false, () -> {
             close();
-            main.push(new Settings.BitPerfectAssistPage(main));
+            main.push(new Settings.EqualizerPage(main));
         }));
         GlassMenu.sheet(main, anchorOf(v), sheetTitle, e, v);
     }
@@ -2019,7 +2020,7 @@ final class NowPlaying extends FrameLayout {
             }));
         }
         e.add(new GlassMenu.Entry(c.getString(R.string.aod_title), Icons.AOD, false, main::openAod));
-        e.add(new GlassMenu.Entry(c.getString(R.string.eq_title), Icons.WAVE, false, () -> { close(); main.push(new Settings.EqPage(main)); }));
+        e.add(new GlassMenu.Entry(c.getString(R.string.eq_title), Icons.WAVE, false, () -> { close(); main.push(new Settings.EqualizerPage(main)); }));
         GlassMenu.sheet(main, anchorOf(v), c.getString(R.string.more_actions), e, v);
     }
 

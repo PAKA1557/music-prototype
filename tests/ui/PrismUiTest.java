@@ -766,27 +766,6 @@ public class PrismUiTest {
         a.np.close(); idle(600);
 
         // [9] 9.5.5 regression checks:
-        // (a) NPU audio enhancer SoC gate: Snapdragon 8 Gen 2+ / Dimensity 8400·9300+ / Exynos 2400+ / Tensor G4+
-        assertTrue("SM8550 supported", NpuAudio.isSupportedSoc("SM8550"));
-        assertTrue("SM8650 supported", NpuAudio.isSupportedSoc("SM8650"));
-        assertTrue("SM8750 supported", NpuAudio.isSupportedSoc("SM8750"));
-        assertTrue("SM8850 supported", NpuAudio.isSupportedSoc("SM8850"));
-        assertTrue("MT6899 supported", NpuAudio.isSupportedSoc("MT6899"));
-        assertTrue("MT6989 supported", NpuAudio.isSupportedSoc("MT6989"));
-        assertTrue("MT6991 supported", NpuAudio.isSupportedSoc("MT6991"));
-        assertTrue("Dimensity 9400 supported", NpuAudio.isSupportedSoc("MediaTek Dimensity 9400"));
-        assertTrue("S5E9945 supported", NpuAudio.isSupportedSoc("S5E9945"));
-        assertTrue("Exynos 2400 supported", NpuAudio.isSupportedSoc("Exynos 2400"));
-        assertTrue("S5E9955 supported", NpuAudio.isSupportedSoc("S5E9955"));
-        assertTrue("Exynos 2500 supported", NpuAudio.isSupportedSoc("Samsung Exynos 2500"));
-        assertTrue("GS401 supported", NpuAudio.isSupportedSoc("GS401"));
-        assertTrue("GS501 supported", NpuAudio.isSupportedSoc("GS501"));
-        assertTrue("SM8450 rejected", !NpuAudio.isSupportedSoc("SM8450"));
-        assertTrue("MT6985 rejected", !NpuAudio.isSupportedSoc("MT6985"));
-        assertTrue("S5E9925 rejected", !NpuAudio.isSupportedSoc("S5E9925"));
-        assertTrue("Exynos 2200 rejected", !NpuAudio.isSupportedSoc("Exynos 2200"));
-        assertTrue("GS301 rejected", !NpuAudio.isSupportedSoc("GS301"));
-
         // (b) Spotify scopes include playlist-modify-public and playlist-modify-private
         assertTrue("playlist-modify-public scope", Spotify.SCOPES.contains("playlist-modify-public"));
         assertTrue("playlist-modify-private scope", Spotify.SCOPES.contains("playlist-modify-private"));
@@ -833,42 +812,22 @@ public class PrismUiTest {
         assertEquals("Third-party earbuds icon", Icons.EARBUDS, AudioInfo.deviceIconForName("AirPods Pro", true, false, false));
         assertEquals("USB DAC icon", Icons.DAC, AudioInfo.deviceIconForName("FiiO KA13", false, true, false));
 
-        // Friendly SoC marketing names & exact 27 supported chipsets check (9.5.31: + Dimensity 8500 / 8600) (including MT6993M for Dimensity 9600M)
-        assertEquals("27 supported chipsets", 27, NpuAudio.SUPPORTED_CHIPS.length);
-        for (NpuAudio.ChipSpec cs : NpuAudio.SUPPORTED_CHIPS) {
-            assertTrue("chip supported: " + cs.id, NpuAudio.isSupportedSoc(cs.id));
-        }
-        assertEquals("스냅드래곤 8 2세대", NpuAudio.friendlySocName(app, "SM8550"));
-        assertEquals("스냅드래곤 8 3세대", NpuAudio.friendlySocName(app, "SM8650"));
-        assertEquals("스냅드래곤 8 엘리트 5세대", NpuAudio.friendlySocName(app, "SM8850"));
-        assertEquals("스냅드래곤 8 엘리트", NpuAudio.friendlySocName(app, "SM8750"));
-        assertEquals("디멘시티 9300", NpuAudio.friendlySocName(app, "MT6989"));
-        assertEquals("디멘시티 9400", NpuAudio.friendlySocName(app, "MT6991"));
-        assertEquals("디멘시티 9400+", NpuAudio.friendlySocName(app, "MT6991Z"));
-        assertEquals("디멘시티 9500", NpuAudio.friendlySocName(app, "MT6993"));
-        assertEquals("디멘시티 9500s", NpuAudio.friendlySocName(app, "MT6991W"));
-        assertEquals("디멘시티 9600 프로", NpuAudio.friendlySocName(app, "MT6995"));
-        assertEquals("디멘시티 9600M", NpuAudio.friendlySocName(app, "MT6993M"));
-        assertEquals("엑시노스 2400", NpuAudio.friendlySocName(app, "S5E9945"));
-        assertEquals("엑시노스 2500", NpuAudio.friendlySocName(app, "S5E9955"));
-        assertEquals("구글 텐서 G5", NpuAudio.friendlySocName(app, "GS501"));
-
         // [11] 9.5.8 regression checks: artist follow scope, lyrics [offset:] & version filter & ko translation check, real-time NPU A/B & params
         assertTrue("user-follow-modify scope", Spotify.SCOPES.contains("user-follow-modify"));
         Lyrics.Result offLrc = Lyrics.parse("[offset:+500]\n[00:02.00]Hello world", "");
         assertTrue("LRC offset applied", offLrc != null && offLrc.synced && offLrc.lines.size() == 1 && offLrc.lines.get(0).time == 1500L);
         assertTrue("live mismatch filtered", Lyrics.isVersionMismatch("Supernova", "Supernova (Live at Tokyo Dome)"));
         assertTrue("exact match allowed", !Lyrics.isVersionMismatch("Supernova", "Supernova"));
-        NpuAudio.setParam(app, NpuAudio.PREF_SPACE, 68);
-        NpuAudio.setParam(app, NpuAudio.PREF_BASS, 62);
-        NpuAudio.setHarmonics(app, "tube");
-        assertEquals(68, NpuAudio.space(app));
-        assertEquals(62, NpuAudio.bass(app));
-        assertEquals("tube", NpuAudio.harmonics(app));
-        NpuAudio.setBypassHold(app, true);
-        assertTrue("bypass hold active", NpuAudio.bypassHold);
-        NpuAudio.setBypassHold(app, false);
-        assertTrue("bypass hold released", !NpuAudio.bypassHold);
+        Tone.setParam(app, Tone.PREF_SPACE, 68);
+        Tone.setParam(app, Tone.PREF_BASS, 62);
+        Tone.setHarmonics(app, "tube");
+        assertEquals(68, Tone.space(app));
+        assertEquals(62, Tone.bass(app));
+        assertEquals("tube", Tone.harmonics(app));
+        Tone.setBypassHold(app, true);
+        assertTrue("bypass hold active", Tone.bypassHold);
+        Tone.setBypassHold(app, false);
+        assertTrue("bypass hold released", !Tone.bypassHold);
 
         // [12] 9.5.8 hotfix regression checks:
         // (a) Dual-language LRC native Korean subtitle split (no machine translation) + 6 selectable lyric providers
@@ -892,16 +851,6 @@ public class PrismUiTest {
         buds3Spec.deviceName = "지호의 버즈3 프로"; buds3Spec.bits = 24; buds3Spec.khz = 96f; buds3Spec.codec = "";
         AudioInfo.resolveBluetoothCodec(buds3Spec, true, "지호의 버즈3 프로", true, false);
         assertEquals("Korean Buds3 Pro resolved as SSC-UHQ", "SSC-UHQ", buds3Spec.codec);
-
-        // (b2) ChipArtView keeps full alpha=255 across repeated draws (background->foreground regression)
-        NpuAudio.ChipArtView chipV = new NpuAudio.ChipArtView(a, NpuAudio.SUPPORTED_CHIPS[1], "SM8850");
-        chipV.measure(View.MeasureSpec.makeMeasureSpec(128, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(128, View.MeasureSpec.EXACTLY));
-        chipV.layout(0, 0, 128, 128);
-        Bitmap c1 = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888);
-        Bitmap c2 = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888);
-        chipV.draw(new Canvas(c1));
-        chipV.draw(new Canvas(c2));
-        assertEquals("ChipArtView 2nd draw pixel matches 1st draw (no alpha fade)", c1.getPixel(64, 64), c2.getPixel(64, 64));
 
         // (b3) Render enlarged Galaxy Buds 2 / Buds Live / Buds 3 / Buds 4 / Buds On icons side-by-side for visual check
         Bitmap budsPrev = Bitmap.createBitmap(1480, 340, Bitmap.Config.ARGB_8888);
@@ -988,9 +937,7 @@ public class PrismUiTest {
         a.pop(); idle(300);
 
         // Capture Bit-Perfect Assist (with chipset art) + Supported Chipsets 15-chip list + Gold / Blue / Master player effects
-        NpuAudio.testSupportedOverride = Boolean.TRUE;
-        NpuAudio.testSocOverride = "SM8850";
-        NpuAudio.setEnabled(app, true);
+        Tone.setEnabled(app, true);
         AudioInfo.OutputSpec mockSpec = new AudioInfo.OutputSpec();
         mockSpec.deviceName = "Galaxy Buds3 Pro";
         mockSpec.codec = "SSC-UHQ";
@@ -1000,11 +947,8 @@ public class PrismUiTest {
         mockSpec.isBt = true;
         AudioInfo.testSpec = mockSpec;
 
-        a.push(new Settings.BitPerfectAssistPage(a)); idle(600);
-        shot(a, "74_bitperfect_assist");
-        a.push(new Settings.SupportedChipsetsPage(a)); idle(600);
-        shot(a, "79_supported_chipsets");
-        a.pop(); idle(300);
+        a.push(new Settings.EqualizerPage(a)); idle(600);
+        shot(a, "74_equalizer");
         a.pop(); idle(400);
 
         // 3 conditions Master exclusive effect (Assist + 24bit + 96kHz) + animated luxury backdrop
@@ -1014,7 +958,7 @@ public class PrismUiTest {
         shot(a, "76_player_hires_master");
 
         // 2 conditions Luminous Blue glow effect (Assist off, 24bit + 96kHz SSC-UHQ)
-        NpuAudio.setEnabled(app, false);
+        Tone.setEnabled(app, false);
         for (Runnable r : new java.util.ArrayList<>(Player.listeners)) r.run();
         idle(400);
         shot(a, "77_player_hires_blue");
@@ -1299,17 +1243,6 @@ public class PrismUiTest {
         MainActivity.prefs(app).edit().putBoolean("aod_auto_bright", false).commit();
         a.aod.closeImmediate();
 
-        // (10) All 24 released chipsets (13 existing + 10 newly added; Exynos 2700 unreleased) have official front drawable resources
-        int withArt = 0;
-        for (NpuAudio.ChipSpec cs : NpuAudio.SUPPORTED_CHIPS) {
-            if ("S5E9975".equals(cs.id) || "MT6899Z".equals(cs.id) || "D8600".equals(cs.id)) continue;   // 9.5.31: no official art yet (generated badge)
-            assertTrue("Official chip drawable present for " + cs.id, cs.drawableRes != 0);
-            android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeResource(app.getResources(), cs.drawableRes);
-            assertNotNull("Decoded bitmap for " + cs.id, bmp);
-            bmp.recycle();
-            withArt++;
-        }
-        assertEquals("24 released chipsets have official front artwork", 24, withArt);
 
         // (2)(4)(5) Visual verification shots: G-style Home (logged in), G-style Player with Hi-Res badge (verify zero overlap!), G-style Tablet with sidebar
         Ui.gStyle = true;
@@ -1452,11 +1385,9 @@ public class PrismUiTest {
             ya.pop(); idle(250);
 
             // (8) Overhauled Bit-Perfect Assist screen + (5) Kyant0 LiquidToggle GIF
-            NpuAudio.testSupportedOverride = Boolean.TRUE;
-            NpuAudio.testSocOverride = "SM8850";
-            MainActivity.prefs(app).edit().putBoolean(NpuAudio.PREF_ON, true).commit();
-            ya.push(new Settings.BitPerfectAssistPage(ya)); idle(600);
-            shot(ya, "94_bitperfect_assist_9517");
+            MainActivity.prefs(app).edit().putBoolean(Tone.PREF_ON, true).commit();
+            ya.push(new Settings.EqualizerPage(ya)); idle(600);
+            shot(ya, "94_equalizer");
             ya.pop(); idle(250);
 
             // Capture standalone Kyant0 LiquidToggle animation GIF (off -> pressed refractive glass -> on)
@@ -1491,8 +1422,6 @@ public class PrismUiTest {
         }
 
         AudioInfo.testSpec = null;
-        NpuAudio.testSupportedOverride = null;
-        NpuAudio.testSocOverride = null;
 
         // restore defaults
         Ui.gStyle = false;
@@ -2016,27 +1945,7 @@ public class PrismUiTest {
         assertEquals(2, reloads[0]);
         Lyrics.onCleared = null;
 
-        // 3) chipsets: Dimensity 8500 / 8600 added, grouped by model number
-        assertEquals("Dimensity 8500", NpuAudio.matchChipSpec("MT6899Z").nameEn);
-        assertEquals("Dimensity 8400", NpuAudio.matchChipSpec("MT6899").nameEn);
-        assertEquals("Dimensity 8600", NpuAudio.matchChipSpec("MediaTek Dimensity 8600").nameEn);
-        assertEquals("Dimensity 9400+", NpuAudio.matchChipSpec("MT6991Z").nameEn);
-        assertEquals("Snapdragon 8 Elite Gen 5 V", NpuAudio.matchChipSpec("SM8850-1").nameEn);
-        java.util.List<String> mt6991 = null;
-        for (java.util.List<NpuAudio.ChipSpec> fam : NpuAudio.chipFamilies(NpuAudio.VENDOR_MEDIATEK)) {
-            if ("MT6991".equals(fam.get(0).family())) { mt6991 = new java.util.ArrayList<>(); for (NpuAudio.ChipSpec cs : fam) mt6991.add(cs.nameEn); }
-            if ("MT6899".equals(fam.get(0).family())) assertEquals(2, fam.size());
-        }
-        assertEquals(java.util.Arrays.asList("Dimensity 9400", "Dimensity 9400+", "Dimensity 9500s"), mt6991);
-
         MainActivity a = launch("w411dp-h891dp-xxhdpi").get();
-        NpuAudio.testSocOverride = "MT6991Z";
-        a.push(new Settings.SupportedChipsetsPage(a)); idle(600);
-        shot(a, "9531a_supported_chipsets");
-        android.widget.ScrollView sv = findScroll(a.getWindow().getDecorView());
-        if (sv != null) { sv.scrollTo(0, Ui.dp(700)); idle(200); shot(a, "9531b_supported_chipsets_mediatek"); }
-        a.pop(); idle(250);
-        NpuAudio.testSocOverride = null;
 
         // lyrics settings: providers incl. Musixmatch / Namuwiki, the provider asked first, translation engine
         MainActivity.prefs(a).edit().putBoolean(Lyrics.providerPrefKey(Lyrics.SRC_NAMU), true)

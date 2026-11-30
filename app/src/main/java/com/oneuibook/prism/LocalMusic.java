@@ -377,12 +377,12 @@ final class LocalMusic {
         if (bpBypass) {
             // Attaching AudioEffect (EQ/NPU) forces AudioFlinger out of BIT_PERFECT / direct USB into 48kHz mixer!
             try { Eq.release(); } catch (Throwable ignored) {}
-            try { NpuAudio.release(); } catch (Throwable ignored) {}
+            try { Tone.release(); } catch (Throwable ignored) {}
             try { mp.setPreferredDevice(BitPerfect.activeDevice); } catch (Throwable ignored) {}
         } else {
             // 10-band equalizer & Bit-Perfect Assist ride on this player's audio session
             try { Eq.attach(app, mp.getAudioSessionId()); } catch (Throwable ignored) {}
-            try { NpuAudio.attachLocalSession(app, mp.getAudioSessionId()); } catch (Throwable ignored) {}
+            try { Tone.attachLocalSession(app, mp.getAudioSessionId()); } catch (Throwable ignored) {}
             applyChannelBalance();
         }
         mp.setWakeMode(app, android.os.PowerManager.PARTIAL_WAKE_LOCK);

@@ -86,8 +86,8 @@ final class AudioInfo {
                 @Override public void onServiceConnected(int profile, BluetoothProfile proxy) {
                     if (profile == BluetoothProfile.A2DP && proxy instanceof BluetoothA2dp) {
                         a2dpProxy = (BluetoothA2dp) proxy;
-                        NpuAudio.syncPerDevice(c.getApplicationContext());
-                        NpuAudio.apply(c.getApplicationContext(), true);
+                        Tone.syncPerDevice(c.getApplicationContext());
+                        Tone.apply(c.getApplicationContext(), true);
                         Player.notifyAll0();
                     }
                 }
@@ -109,9 +109,9 @@ final class AudioInfo {
 
     static int hiResTier(Context c, OutputSpec spec) {
         if (spec == null) spec = current(c);
-        boolean assist = NpuAudio.enabled(c);
+        // only the real output format counts (the equalizer is not "Hi-Res")
         boolean bp = spec.isBitPerfect || BitPerfect.activeRate > 0;
-        return evaluateHiResTier(assist, spec.bits, spec.khz, bp);
+        return evaluateHiResTier(false, spec.bits, spec.khz, bp);
     }
 
     static int deviceIcon(OutputSpec spec) {
