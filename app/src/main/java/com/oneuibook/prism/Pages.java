@@ -1800,27 +1800,36 @@ final class Pages {
                     if (coverArt != null) coverArt.setUrl(d.image);
                 }
                 tracks.addAll(d.tracks);
-                if (!tracks.isEmpty()) {
+                if (!tracks.isEmpty() || (isArtist && !d.channel)) {
                     if (isArtist) {
-                        listSlot.addView(Widgets.section(m, d.channel
-                                ? m.getString(R.string.channel_uploads) + "  " + tracks.size()
-                                : m.getString(R.string.popular_songs)));
-                        int shown = Math.min(d.channel ? 10 : 5, tracks.size());
-                        for (int i = 0; i < tracks.size(); i++) {
-                            final int idx = i;
-                            Widgets.Item tr = tracks.get(i);
-                            View r = Widgets.trackRow(m, tr, 0, v -> playAll(idx, false), v -> m.trackMenu(tr, v));
-                            if (i >= shown) r.setVisibility(GONE);
-                            listSlot.addView(r, Widgets.MW);
-                        }
-                        if (tracks.size() > shown) {
-                            TextView moreBtn = Ui.text(m, m.getString(R.string.show_all), 15, Ui.semibold, Ui.ACCENT);
-                            moreBtn.setPadding(Ui.dp(20), Ui.dp(10), Ui.dp(20), Ui.dp(10));
-                            moreBtn.setOnClickListener(v -> {
-                                for (int k = 0; k < listSlot.getChildCount(); k++) listSlot.getChildAt(k).setVisibility(VISIBLE);
-                                moreBtn.setVisibility(GONE);
+                        TextView head = Widgets.section(m, songsTitle(d));
+                        head.setVisibility(tracks.isEmpty() ? GONE : VISIBLE);
+                        listSlot.addView(head);
+                        songRows = new LinearLayout(m);
+                        songRows.setOrientation(LinearLayout.VERTICAL);
+                        listSlot.addView(songRows, Widgets.MW);
+                        // "더 보기" adds 10 more each time (never the whole list at once)
+                        moreBtn = Ui.text(m, m.getString(R.string.show_more), 15, Ui.semibold, Ui.ACCENT);
+                        moreBtn.setPadding(Ui.dp(20), Ui.dp(12), Ui.dp(20), Ui.dp(12));
+                        moreBtn.setBackground(Widgets.ripple());
+                        moreBtn.setOnClickListener(v -> showMoreSongs(10));
+                        listSlot.addView(moreBtn, Widgets.MW);
+                        shownSongs = 0;
+                        showMoreSongs(5);
+                        if (!d.channel) {
+                            // the page lists ~5 songs; the artist's full song list comes from its "Songs" playlist
+                            final String arId = d.artistBrowseId != null && !d.artistBrowseId.isEmpty() ? d.artistBrowseId : d.browseId;
+                            YouTubeMusic.fetchArtistSongs(arId, d.title, extra -> {
+                                if (!isAttachedToWindow() || songRows == null) return;
+                                for (Widgets.Item x : extra) {
+                                    boolean dup = false;
+                                    for (Widgets.Item y : tracks) if (x.id != null && x.id.equals(y.id)) { dup = true; break; }
+                                    if (!dup) tracks.add(x);
+                                }
+                                head.setText(songsTitle(d));
+                                head.setVisibility(tracks.isEmpty() ? GONE : VISIBLE);
+                                if (shownSongs == 0) showMoreSongs(5); else updateMoreBtn();
                             });
-                            listSlot.addView(moreBtn, Widgets.MW);
                         }
                     } else {
                         for (int i = 0; i < tracks.size(); i++) {
@@ -1939,6 +1948,32 @@ final class Pages {
 
             listSlot = slot();
             shelvesSlot = slot();
+        }
+
+        private LinearLayout songRows;
+        private TextView moreBtn;
+        private int shownSongs;
+
+        private String songsTitle(YouTubeMusic.DetailData d) {
+            String t = main.getString(d.channel ? R.string.channel_uploads : R.string.popular_songs);
+            return tracks.size() > 5 ? t + "  " + tracks.size() : t;
+        }
+
+        /** Adds the next {@code n} song rows of the artist / channel list. */
+        private void showMoreSongs(int n) {
+            if (songRows == null) return;
+            int to = Math.min(tracks.size(), shownSongs + n);
+            for (int i = shownSongs; i < to; i++) {
+                final int idx = i;
+                Widgets.Item tr = tracks.get(i);
+                songRows.addView(Widgets.trackRow(main, tr, 0, v -> playAll(idx, false), v -> main.trackMenu(tr, v)), Widgets.MW);
+            }
+            shownSongs = to;
+            updateMoreBtn();
+        }
+
+        private void updateMoreBtn() {
+            if (moreBtn != null) moreBtn.setVisibility(shownSongs < tracks.size() ? VISIBLE : GONE);
         }
 
         private void playAll(int idx, boolean shuffle) {

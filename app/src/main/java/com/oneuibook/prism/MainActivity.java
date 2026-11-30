@@ -521,7 +521,9 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         FrameStats.scrolled();
         if (p != currentPage()) return;
         updateScrollChrome(p);
-        if (dock.inSearch()) { dock.hideIme(); return; }
+        // only a scroll by the user puts the keyboard away: suggestions / results redrawn while typing move the
+        // page too, and used to close the keyboard after every few letters
+        if (dock.inSearch()) { if (p.userScrolling()) dock.hideIme(); return; }
         if ((dy > 0) != (collapseAcc > 0)) collapseAcc = 0;
         collapseAcc += dy;
         if (y < Ui.dp(60)) dock.setCollapsed(false);

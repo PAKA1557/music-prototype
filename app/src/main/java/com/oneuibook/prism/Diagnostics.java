@@ -47,9 +47,9 @@ final class Diagnostics {
                 JSONObject mg = probe(probes, "moods_and_genres", "FEmusic_moods_and_genres", true);
                 probe(probes, "explore", "FEmusic_explore", true);
                 // the Recap as the phone app sees it (the web player only gets an "update the app" notice)
-                for (String v : YouTubeMusic.ANDROID_MUSIC_VERSIONS) {
-                    JSONObject req = new JSONObject().put("context", YouTubeMusic.androidContext(v)).put("browseId", "FEmusic_listening_review");
-                    store(probes, "recap_android_" + v, YouTubeMusic.rawPost("browse?prettyPrint=false", req, true), true);
+                for (java.util.Map.Entry<String, JSONObject> c : YouTubeMusic.recapClients().entrySet()) {
+                    JSONObject req = new JSONObject().put("context", c.getValue()).put("browseId", "FEmusic_listening_review");
+                    store(probes, "recap_" + c.getKey(), YouTubeMusic.rawPost("browse?prettyPrint=false", req, true), true);
                 }
                 // the radio YouTube Music builds around the song playing now (what "Up next" is filled from)
                 Player.Track t = Player.track;

@@ -275,13 +275,9 @@ final class YouTubeMusic {
                 if (!e.params.isEmpty()) req.put("params", e.params);
                 JSONObject res = postJson(API_BASE + "browse?prettyPrint=false", req, null, true);
                 if (e.browseId.startsWith("FE") && isUpdateNotice(res)) {
-                    // a Recap page (e.g. one season) that only the phone app may open
-                    for (String v : ANDROID_MUSIC_VERSIONS) {
-                        JSONObject areq = new JSONObject().put("context", androidContext(v)).put("browseId", e.browseId);
-                        if (!e.params.isEmpty()) areq.put("params", e.params);
-                        JSONObject r = postJson(API_BASE + "browse?prettyPrint=false", areq, null, true);
-                        if (r != null && !isUpdateNotice(r)) { res = r; break; }
-                    }
+                    // a Recap page (e.g. one season) that only the phone apps may open
+                    JSONObject r = browseAsOtherClients(e.browseId, e.params);
+                    if (r != null) res = r;
                 }
                 if (res != null) {
                     if (e.browseId.startsWith("FE")) {
@@ -763,14 +759,55 @@ final class YouTubeMusic {
             res = postJson(API_BASE + "browse?prettyPrint=false", req, null, true);
         } catch (Exception ignored) {}
         if (!isUpdateNotice(res)) return res;
+        JSONObject r = browseAsOtherClients("FEmusic_listening_review", "");
+        return r != null ? r : res;
+    }
+
+    /**
+     * Client identities tried for pages the web player only answers with "update the app" (the Recap). Signed in,
+     * the phone-app identity with its full device description came back 400 "invalid argument", so plainer
+     * variants and the iPhone app are tried too. Label → context.
+     */
+    static LinkedHashMap<String, JSONObject> recapClients() throws Exception {
+        LinkedHashMap<String, JSONObject> m = new LinkedHashMap<>();
+        String hl = Locale.getDefault().getLanguage();
+        String gl = YtmVpn.effectiveGl(app);
+        if (hl == null || hl.isEmpty()) hl = "ko";
+        if (gl == null || gl.isEmpty()) gl = "KR";
         for (String v : ANDROID_MUSIC_VERSIONS) {
-            try {
-                JSONObject req = new JSONObject().put("context", androidContext(v)).put("browseId", "FEmusic_listening_review");
-                JSONObject r = postJson(API_BASE + "browse?prettyPrint=false", req, null, true);
-                if (r != null && !isUpdateNotice(r)) return r;
-            } catch (Exception ignored) {}
+            m.put("android_plain_" + v, new JSONObject().put("client", new JSONObject()
+                    .put("clientName", "ANDROID_MUSIC").put("clientVersion", v).put("androidSdkVersion", 34).put("hl", hl).put("gl", gl)));
         }
-        return res;
+        m.put("ios_" + IOS_MUSIC_VERSION, new JSONObject().put("client", new JSONObject()
+                .put("clientName", "IOS_MUSIC").put("clientVersion", IOS_MUSIC_VERSION).put("deviceMake", "Apple")
+                .put("deviceModel", "iPhone16,2").put("osName", "iOS").put("osVersion", "18.1.0.22B83").put("hl", hl).put("gl", gl)));
+        for (String v : ANDROID_MUSIC_VERSIONS) m.put("android_" + v, androidContext(v));
+        m.put("web_en", webRemixContext().put("client", webRemixContext().getJSONObject("client").put("hl", "en")));
+        return m;
+    }
+
+    static final String IOS_MUSIC_VERSION = "8.47.3";
+
+    /** Results of the last {@link #browseAsOtherClients} run (label → HTTP status / "notice"), for diagnostics. */
+    static final Map<String, String> lastRecapAttempts = java.util.Collections.synchronizedMap(new LinkedHashMap<>());
+
+    /** {@code browseId} as each of {@link #recapClients()} until one gets real content; null if none does. */
+    static JSONObject browseAsOtherClients(String browseId, String params) {
+        lastRecapAttempts.clear();
+        try {
+            for (Map.Entry<String, JSONObject> c : recapClients().entrySet()) {
+                try {
+                    JSONObject req = new JSONObject().put("context", c.getValue()).put("browseId", browseId);
+                    if (params != null && !params.isEmpty()) req.put("params", params);
+                    JSONObject r = postJsonOnce(API_BASE + "browse?prettyPrint=false", req, null, true);
+                    lastRecapAttempts.put(c.getKey(), r == null ? String.valueOf(LAST_HTTP.get()[0]) : (isUpdateNotice(r) ? "notice" : "ok"));
+                    if (r != null && !isUpdateNotice(r)) return r;
+                } catch (Exception ex) {
+                    lastRecapAttempts.put(c.getKey(), ex.getClass().getSimpleName());
+                }
+            }
+        } catch (Exception ignored) {}
+        return null;
     }
 
     static JSONObject diagContext() throws Exception { return webRemixContext(); }
@@ -829,6 +866,7 @@ final class YouTubeMusic {
         cl = cl == null ? null : cl.optJSONObject("client");
         boolean android = cl != null && "ANDROID_MUSIC".equals(cl.optString("clientName"));
         boolean web = cl != null && "WEB".equals(cl.optString("clientName"));
+        boolean ios = cl != null && "IOS_MUSIC".equals(cl.optString("clientName"));
         HttpURLConnection c = YtmVpn.openConnection(url);
         c.setInstanceFollowRedirects(false);
         c.setRequestMethod("POST");
@@ -843,6 +881,10 @@ final class YouTubeMusic {
             c.setRequestProperty("X-YouTube-Client-Name", "21");
             c.setRequestProperty("X-YouTube-Client-Version", cl.optString("clientVersion"));
             c.setRequestProperty("User-Agent", cl.optString("userAgent"));
+        } else if (ios) {
+            c.setRequestProperty("X-YouTube-Client-Name", "26");
+            c.setRequestProperty("X-YouTube-Client-Version", cl.optString("clientVersion"));
+            c.setRequestProperty("User-Agent", "com.google.ios.youtubemusic/" + cl.optString("clientVersion") + " (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)");
         } else if (web) {
             c.setRequestProperty("X-YouTube-Client-Name", "1");
             c.setRequestProperty("X-YouTube-Client-Version", cl.optString("clientVersion"));
@@ -981,6 +1023,63 @@ final class YouTubeMusic {
             List<Widgets.Item> out = fetchBrowseListSync(browseId, 50);
             Spotify.MAIN.post(() -> cb.accept(out));
         });
+    }
+
+    /**
+     * Every song of a playlist (browse "VL…"), following its continuation pages — a single browse stops at 100.
+     * Only the playlist's own rows are read, not the "suggestions" shelf that follows them. Worker thread.
+     */
+    static List<Widgets.Item> fetchPlaylistAllSync(String browseId, int limit) {
+        List<Widgets.Item> out = new ArrayList<>();
+        if (browseId == null || browseId.isEmpty() || testFixtures != null) return out;
+        try {
+            JSONObject req = new JSONObject().put("context", webRemixContext()).put("browseId", browseId);
+            JSONObject res = postJsonPreferAuth(API_BASE + "browse?prettyPrint=false", req);
+            List<JSONObject> shelves = new ArrayList<>();
+            if (res != null) {
+                collectByKey(res, "musicPlaylistShelfRenderer", shelves);
+                collectByKey(res, "musicShelfRenderer", shelves);
+            }
+            String token = "";
+            for (JSONObject sh : shelves) {
+                addPlaylistRows(sh.optJSONArray("contents"), out, limit);
+                if (token.isEmpty()) token = rowsContinuation(sh.optJSONArray("contents"));
+            }
+            for (int page = 0; page < 12 && !token.isEmpty() && out.size() < limit; page++) {
+                JSONObject creq = new JSONObject().put("context", webRemixContext()).put("continuation", token);
+                JSONObject cres = postJsonPreferAuth(API_BASE + "browse?prettyPrint=false", creq);
+                if (cres == null) break;
+                List<JSONObject> acts = new ArrayList<>();
+                collectByKey(cres, "appendContinuationItemsAction", acts);
+                String next = "";
+                int before = out.size();
+                for (JSONObject a : acts) {
+                    addPlaylistRows(a.optJSONArray("continuationItems"), out, limit);
+                    if (next.isEmpty()) next = rowsContinuation(a.optJSONArray("continuationItems"));
+                }
+                if (out.size() == before || next.equals(token)) break;
+                token = next;
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    private static void addPlaylistRows(JSONArray rows, List<Widgets.Item> out, int limit) {
+        if (rows == null) return;
+        List<Widgets.Item> items = new ArrayList<>();
+        extractAnyItemsRecursive(rows, items, limit + 20);
+        for (Widgets.Item it : items) if (out.size() < limit && it.track != null && !containsId(out, it.id)) out.add(it);
+    }
+
+    /** The token of a row list's trailing continuationItemRenderer ("" when the list is complete). */
+    private static String rowsContinuation(JSONArray rows) {
+        if (rows == null || rows.length() == 0) return "";
+        JSONObject last = rows.optJSONObject(rows.length() - 1);
+        JSONObject cir = last == null ? null : last.optJSONObject("continuationItemRenderer");
+        if (cir == null) return "";
+        List<JSONObject> cmds = new ArrayList<>();
+        collectByKey(cir, "continuationCommand", cmds);
+        return cmds.isEmpty() ? "" : cmds.get(0).optString("token", "");
     }
 
     static List<Widgets.Item> fetchBrowseListSync(String browseId, int limit) {
@@ -1171,6 +1270,49 @@ final class YouTubeMusic {
         list.addAll(sorted);
     }
 
+    /**
+     * Songs by the artists the search itself puts forward (the top result's artist, the first artists listed) go
+     * ahead of same-titled songs by unknown uploaders ("sour candy": Lady Gaga & BLACKPINK before workout remixes).
+     * Stable otherwise.
+     */
+    static void preferFeaturedArtists(SearchBundle b) {
+        if (b == null || b.tracks.size() < 2) return;
+        java.util.Set<String> names = new java.util.HashSet<>();
+        if (b.topResult != null) {
+            if ("ytm_artist".equals(b.topResult.type)) names.add(normName(b.topResult.title));
+            else if (b.topResult.track != null) for (String part : splitArtists(b.topResult.track.artist)) names.add(normName(part));
+        }
+        // a song as top result says what was meant; the artists listed then are just name matches ("Sour Candy", 6 subscribers)
+        if (b.topResult == null || "ytm_artist".equals(b.topResult.type))
+            for (int i = 0; i < Math.min(3, b.artists.size()); i++) names.add(normName(b.artists.get(i).title));
+        names.remove("");
+        if (names.isEmpty()) return;
+        List<Widgets.Item> featured = new ArrayList<>(), rest = new ArrayList<>();
+        for (Widgets.Item it : b.tracks) {
+            boolean hit = false;
+            String artist = it.track != null && it.track.artist != null ? it.track.artist : it.subtitle;
+            for (String part : splitArtists(artist)) if (names.contains(normName(part))) { hit = true; break; }
+            (hit ? featured : rest).add(it);
+        }
+        b.tracks.clear();
+        b.tracks.addAll(featured);
+        b.tracks.addAll(rest);
+    }
+
+    /** "A, B & C", "A 및 B", "A feat. B" → the names; a "Name(현지 이름)" credit also yields both spellings. */
+    static List<String> splitArtists(String s) {
+        List<String> out = new ArrayList<>();
+        if (s == null) return out;
+        for (String p : s.split("(?i),|&|·|•|/|\\bfeat\\.?|\\bft\\.?|\\bwith\\b|\\band\\b| 및 |그리고|、")) {
+            String t = p.trim();
+            if (t.isEmpty()) continue;
+            out.add(t);
+            int i = t.indexOf('(');
+            if (i > 0 && t.endsWith(")")) { out.add(t.substring(0, i).trim()); out.add(t.substring(i + 1, t.length() - 1).trim()); }
+        }
+        return out;
+    }
+
     /** YouTube Music official InnerTube search filter for Songs (ATV audio tracks). */
     static final String SEARCH_PARAMS_SONGS = "EgWKAQIIAWoMEAMQBBAJEAoQBRAV";
 
@@ -1234,16 +1376,19 @@ final class YouTubeMusic {
         try { allRes = fAll.get(12, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception ignored) {}
         try { songsRes = fSongs.get(12, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception ignored) {}
 
+        // songs in the Songs-filtered search's order first (it ranks the actual song well), then songs only the
+        // general search found
+        if (songsRes != null) {
+            parseSearchResponse(songsRes, b, true);
+            b.songsCont = findContinuationToken(songsRes);
+        }
         if (allRes != null) {
             String geo = YtmVpn.extractGeoBlockReason(allRes);
             if (!geo.isEmpty()) { b.geoBlocked = true; b.geoReason = geo; }
             parseSearchResponse(allRes, b, false);
         }
-        if (songsRes != null) {
-            parseSearchResponse(songsRes, b, true);
-            b.songsCont = findContinuationToken(songsRes);
-        }
         rankSongs(cleanQ, b.tracks);
+        preferFeaturedArtists(b);
         try {
             List<Widgets.Item> mine = personalMatches(cleanQ, fMine.get(8, java.util.concurrent.TimeUnit.SECONDS), 3);
             for (int i = mine.size() - 1; i >= 0; i--) {
@@ -1449,13 +1594,8 @@ final class YouTubeMusic {
                     }
                 }
                 if (!allSongs.isEmpty()) {
-                    JSONObject preq = new JSONObject().put("context", webRemixContext()).put("browseId", allSongs);
-                    JSONObject pres = postJsonPreferAuth(API_BASE + "browse?prettyPrint=false", preq);
-                    if (pres != null) {
-                        List<Widgets.Item> items = new ArrayList<>();
-                        extractAnyItemsRecursive(pres, items, 200);
-                        for (Widgets.Item it : items) if (it.track != null && !containsId(out, it.id)) out.add(it);
-                    }
+                    // the whole list, page after page (100 per page), not just its first page
+                    for (Widgets.Item it : fetchPlaylistAllSync(allSongs, 600)) if (!containsId(out, it.id)) out.add(it);
                 }
             } catch (Exception ignored) {}
             // keep only their songs: the page can carry other people's tracks (e.g. "Fans might also like")
@@ -1583,13 +1723,9 @@ final class YouTubeMusic {
                     b.topResult = top;
                     classifyIntoBundle(top, b, false);
                 }
-                // Top result often embeds 2-3 official top songs inside card.contents
+                // Top result often embeds 2-3 rows inside card.contents: songs, but also music videos / fan uploads
                 JSONArray sub = card.optJSONArray("contents");
-                if (sub != null) {
-                    List<Widgets.Item> subItems = new ArrayList<>();
-                    extractAnyItemsRecursive(sub, subItems, 6);
-                    for (Widgets.Item si : subItems) classifyIntoBundle(si, b, false);
-                }
+                if (sub != null) classifyLabelledRows(sub, b, 6);
             }
         }
 
@@ -1620,12 +1756,53 @@ final class YouTubeMusic {
             }
             return;
         }
+        // Current layout: every result in its own itemSectionRenderer, no titled shelves — each row says what it is
+        // ("노래 • …", "동영상 • …", "아티스트 • …"); taking them all as songs filled the song list with fancams
+        if (!songsOnly) {
+            classifyLabelledRows(res, b, 40);
+            return;
+        }
         // Fallback if InnerTube omitted musicShelfRenderer wrappers
         List<Widgets.Item> flat = new ArrayList<>();
         extractAnyItemsRecursive(res, flat, songsOnly ? 18 : 35);
         for (Widgets.Item it : flat) {
             if (!songsOnly || it.track != null) classifyIntoBundle(it, b, false);
         }
+    }
+
+    /** Search rows classified by their own type label (see {@link #searchRowKind}). */
+    private static void classifyLabelledRows(Object node, SearchBundle b, int max) {
+        List<JSONObject> rows = new ArrayList<>();
+        collectByKey(node, "musicResponsiveListItemRenderer", rows);
+        int n = 0;
+        for (JSONObject r : rows) {
+            if (n++ >= max) break;
+            String kind = searchRowKind(r);
+            if ("skip".equals(kind)) continue;
+            Widgets.Item it = parseListItemAny(r);
+            if (it == null) continue;
+            classifyIntoBundle(it, b, it.track != null && "video".equals(kind));
+        }
+    }
+
+    /**
+     * What a search row is, from its second column: "song" ("노래 • …", or a catalogue row without view counts),
+     * "video" ("동영상 • …" or anything showing views), "skip" (podcasts, episodes, profiles), or "other".
+     */
+    static String searchRowKind(JSONObject rli) {
+        JSONArray cols = rli == null ? null : rli.optJSONArray("flexColumns");
+        if (cols == null || cols.length() < 2) return "other";
+        JSONObject c1 = cols.optJSONObject(1);
+        JSONObject fc = c1 == null ? null : c1.optJSONObject("musicResponsiveListItemFlexColumnRenderer");
+        String sub = fc == null ? "" : extractText(fc.optJSONObject("text"));
+        String low = sub.toLowerCase(Locale.ROOT).trim();
+        String first = low.split("•|·")[0].trim();
+        if (first.equals("노래") || first.equals("song") || first.equals("曲")) return "song";
+        if (first.equals("동영상") || first.equals("video") || first.equals("動画")) return "video";
+        if (first.equals("에피소드") || first.equals("팟캐스트") || first.equals("프로필") || first.equals("episode")
+                || first.equals("podcast") || first.equals("profile") || first.equals("エピソード") || first.equals("ポッドキャスト")) return "skip";
+        if (low.contains("조회수") || low.contains("views") || low.contains("回視聴")) return "video";
+        return "song";
     }
 
     private static boolean isSongShelfTitle(String low) {

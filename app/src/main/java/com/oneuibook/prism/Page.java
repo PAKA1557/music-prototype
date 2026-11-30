@@ -22,6 +22,15 @@ abstract class Page extends FrameLayout {
     Runnable onPullRefresh;
     private TextView pullBadge;
 
+    private boolean touching;
+    private long touchUpAt;
+
+    /**
+     * Whether the page is scrolling because of the user's finger (a drag, or the fling right after it), not because
+     * its content changed height — e.g. search suggestions / results redrawn while typing.
+     */
+    boolean userScrolling() { return touching || android.os.SystemClock.uptimeMillis() - touchUpAt < 1500; }
+
     final class Scroll extends ScrollView {
         private float pullStartY = -1f;
         private float pullDist = 0f;
@@ -41,6 +50,12 @@ abstract class Page extends FrameLayout {
         }
 
         @Override public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+            int am = ev.getActionMasked();
+            if (am == android.view.MotionEvent.ACTION_DOWN || am == android.view.MotionEvent.ACTION_MOVE) touching = true;
+            else if (am == android.view.MotionEvent.ACTION_UP || am == android.view.MotionEvent.ACTION_CANCEL) {
+                touching = false;
+                touchUpAt = android.os.SystemClock.uptimeMillis();
+            }
             if (onPullRefresh != null) {
                 int act = ev.getActionMasked();
                 if (act == android.view.MotionEvent.ACTION_DOWN) {

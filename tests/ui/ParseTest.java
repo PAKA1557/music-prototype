@@ -271,4 +271,46 @@ public class ParseTest {
         assertFalse(known.track.durationGuessed);
         assertSame(known.track, Lyrics.withKnownDuration(known.track));
     }
+    // ---------------------------------------------------------------- search rows without titled shelves
+    private static JSONObject searchRow(String vid, String title, String second) throws Exception {
+        JSONArray cols = new JSONArray()
+                .put(new JSONObject().put("musicResponsiveListItemFlexColumnRenderer", new JSONObject().put("text", textRuns(title))))
+                .put(new JSONObject().put("musicResponsiveListItemFlexColumnRenderer", new JSONObject().put("text", textRuns(second))));
+        return new JSONObject().put("musicResponsiveListItemRenderer", new JSONObject()
+                .put("flexColumns", cols)
+                .put("playlistItemData", new JSONObject().put("videoId", vid)));
+    }
+
+    @Test public void searchRowsAreSortedByTheirOwnTypeLabel() throws Exception {
+        JSONArray sections = new JSONArray()
+                .put(new JSONObject().put("itemSectionRenderer", new JSONObject().put("contents", new JSONArray()
+                        .put(searchRow("vvvvvvvvvv1", "230520 WOODZ World tour Sour candy 4k", "Stay Tuned • 조회수 10만회 • 3:14")))))
+                .put(new JSONObject().put("itemSectionRenderer", new JSONObject().put("contents", new JSONArray()
+                        .put(searchRow("ssssssssss1", "Sour Candy", "노래 • Amitie")))))
+                .put(new JSONObject().put("itemSectionRenderer", new JSONObject().put("contents", new JSONArray()
+                        .put(searchRow("vvvvvvvvvv2", "SOUR CANDY Choreography", "동영상 • RISIN' • 조회수 26만회")))))
+                .put(new JSONObject().put("itemSectionRenderer", new JSONObject().put("contents", new JSONArray()
+                        .put(searchRow("eeeeeeeeee1", "뉴스쇼", "에피소드 • 2022. 9. 12.")))));
+        JSONObject res = new JSONObject().put("contents", new JSONObject().put("sectionListRenderer", new JSONObject().put("contents", sections)));
+        YouTubeMusic.SearchBundle b = new YouTubeMusic.SearchBundle();
+        YouTubeMusic.parseSearchResponse(res, b, false);
+        assertEquals(1, b.tracks.size());
+        assertEquals("ytm:ssssssssss1", b.tracks.get(0).id);
+        assertEquals(2, b.videos.size());
+    }
+
+    @Test public void songsByTheTopResultsArtistsGoFirst() {
+        YouTubeMusic.SearchBundle b = new YouTubeMusic.SearchBundle();
+        b.topResult = YouTubeMusic.buildItem("ttttttttttt", "Sour Candy", "Lady GaGa(레이디 가가) 및 BLACKPINK", "", "", 158000);
+        b.tracks.add(YouTubeMusic.buildItem("aaaaaaaaaa1", "Sour Candy", "llynx", "", "", 130000));
+        b.tracks.add(YouTubeMusic.buildItem("aaaaaaaaaa2", "Sour Candy (Live)", "BLACKPINK", "", "", 170000));
+        b.tracks.add(YouTubeMusic.buildItem("aaaaaaaaaa3", "Sour Candy", "Lady Gaga", "", "", 158000));
+        b.artists.add(artistItem("UCxxxxxxxxxxxxxxxxxxxxxx", "Sour Candy"));   // a 6-subscriber namesake
+        b.tracks.add(YouTubeMusic.buildItem("aaaaaaaaaa4", "Candy", "Sour Candy", "", "", 150000));
+        YouTubeMusic.preferFeaturedArtists(b);
+        assertEquals("ytm:aaaaaaaaaa2", b.tracks.get(0).id);
+        assertEquals("ytm:aaaaaaaaaa3", b.tracks.get(1).id);
+        assertEquals("ytm:aaaaaaaaaa1", b.tracks.get(2).id);
+        assertEquals("ytm:aaaaaaaaaa4", b.tracks.get(3).id);
+    }
 }
