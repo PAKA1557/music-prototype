@@ -3207,8 +3207,13 @@ final class Pages {
             body = new LinearLayout(m);
             body.setOrientation(LinearLayout.VERTICAL);
             content.addView(body, Widgets.MW);
+            // photos stand in for the painted backgrounds when the music's genre is not known
+            if (sourceMode == 1) RecapArt.askForPhotosOnce(m);
             load();
         }
+
+        /** Photo access was just answered: redraw with the photos (or without). */
+        void onPhotosAnswered() { if (sourceMode == 1) load(); }
 
         private static TextView segPill(Context c, String label, boolean sel, View.OnClickListener click) {
             TextView tv = Ui.text(c, label, 13f, sel ? Ui.bold : Ui.medium, sel ? 0xFFFFFFFF : Ui.text());
@@ -3245,6 +3250,9 @@ final class Pages {
                     }
                     final RecapStats.Period shown = show;
                     final RecapStats.Report rep = RecapStats.compute(d, shown);
+                    // backgrounds: painted (top genre) or gallery photos of the period; first one decoded here
+                    final RecapArt.Look look = rep.empty() ? null : RecapArt.look(m, rep, d.rows.isEmpty() ? 0 : d.rows.get(0).when);
+                    if (look != null) look.bitmap(m, 0, null, RecapArt.screenW(m));
                     Spotify.MAIN.post(() -> {
                         if (my != req) return;
                         sel = shown;
@@ -3266,7 +3274,7 @@ final class Pages {
                         if (rep.empty()) {
                             body.addView(Widgets.messageCard(m, Icons.RECAP, m.getString(R.string.rc_empty), null, null));
                         } else {
-                            RecapUi.render(m, body, rep, d, () -> RecapStory.open(m, rep), this::load);
+                            RecapUi.render(m, body, rep, d, look, this::load);
                         }
                         // fill in release years / genres in the background, then redraw once
                         RecapMeta.fill(m, () -> { if (isAttachedToWindow() && my == req) load(); });

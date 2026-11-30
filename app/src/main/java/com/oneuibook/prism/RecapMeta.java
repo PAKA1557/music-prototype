@@ -50,7 +50,7 @@ final class RecapMeta {
 
     static boolean lookupsOn(Context c) {
         android.content.SharedPreferences p = prefs(c);
-        return p != null && p.getBoolean(PREF_GENRES, false);
+        return p != null && p.getBoolean(PREF_GENRES, true);
     }
 
     static void askToEnable(MainActivity m, Runnable done) {
@@ -133,7 +133,7 @@ final class RecapMeta {
      * main thread when something new was learned.
      */
     static void fill(Context c, Runnable changed) {
-        if (!lookupsOn(c) || running) return;
+        if (!lookupsOn(c) || running || "robolectric".equals(android.os.Build.FINGERPRINT)) return;
         running = true;
         WORKER.execute(() -> {
             boolean learned = false;

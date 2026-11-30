@@ -540,7 +540,7 @@ final class Settings {
             Widgets.Group bk = new Widgets.Group(m, m.getString(R.string.recap_title));
             bk.row(Icons.DOWNLOAD, Ui.ACCENT, m.getString(R.string.backup_export), null, true, v -> RecapBackup.export(m));
             bk.row(Icons.DOWNLOAD, Ui.ACCENT, m.getString(R.string.backup_import), null, true, v -> RecapBackup.pickImport(m));
-            toggleRow(bk, Icons.INFO, m.getString(R.string.rc_genres_turn_on), RecapMeta.PREF_GENRES, false, () -> RecapMeta.fill(m, null));
+            toggleRow(bk, Icons.INFO, m.getString(R.string.rc_genres_turn_on), RecapMeta.PREF_GENRES, true, () -> RecapMeta.fill(m, null));
             content.addView(bk, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.backup_note)));
             content.addView(Widgets.caption(m, m.getString(R.string.rc_genres_consent_short)));

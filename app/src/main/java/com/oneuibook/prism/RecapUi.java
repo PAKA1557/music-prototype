@@ -244,13 +244,14 @@ final class RecapUi {
     }
 
     /** Big gradient card that opens the story. */
-    static View storyCard(MainActivity m, RecapStats.Report rep, View.OnClickListener open, View.OnClickListener share) {
+    static View storyCard(MainActivity m, RecapStats.Report rep, android.graphics.Bitmap bg, View.OnClickListener open, View.OnClickListener share) {
         final int a = Ui.ACCENT, b = 0xFF5B4BFF;
         LinearLayout box = new LinearLayout(m) {
             private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             private final RectF r = new RectF();
             { setWillNotDraw(false); }
             @Override protected void onDraw(Canvas cv) {
+                if (bg != null) { RecapArt.drawCard(cv, bg, getWidth(), getHeight(), Ui.dpf(Ui.gStyle ? 26 : 20), 0.25f); return; }
                 r.set(0, 0, getWidth(), getHeight());
                 p.setShader(new LinearGradient(0, 0, getWidth(), getHeight(), new int[]{a, Ui.mix(a, b, 0.55f), b}, null, Shader.TileMode.CLAMP));
                 float rad = Ui.dpf(Ui.gStyle ? 26 : 20);
@@ -325,9 +326,10 @@ final class RecapUi {
     // ------------------------------------------------------------------ the hub
 
     /** Draws every section of {@code rep} into {@code out}. */
-    static void render(MainActivity m, LinearLayout out, RecapStats.Report rep, RecapStats.Data d, Runnable openStory, Runnable reload) {
+    static void render(MainActivity m, LinearLayout out, RecapStats.Report rep, RecapStats.Data d, RecapArt.Look look, Runnable reload) {
         String ctx = m.getString(R.string.rc_recap_of, period(m, rep.period));
-        out.addView(storyCard(m, rep, v -> openStory.run(), v -> RecapStory.shareSummary(m, rep)));
+        android.graphics.Bitmap bg = look == null ? null : look.bitmap(m, 0, null, RecapArt.screenW(m));
+        out.addView(storyCard(m, rep, bg, v -> RecapStory.open(m, rep, look), v -> RecapStory.shareSummary(m, rep, bg)));
 
         // ---- basic figures
         out.addView(Widgets.section(m, m.getString(R.string.rc_basics)));

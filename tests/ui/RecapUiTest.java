@@ -136,7 +136,19 @@ public class RecapUiTest {
         long now = System.currentTimeMillis();
         Listen.importAll(app, backup(now));
         RecapStats.invalidate();
-        RuntimeEnvironment.setQualifiers("ko-w393dp-h852dp-xxhdpi");
+        // the owner's phone: 1440 x 3120
+        RuntimeEnvironment.setQualifiers("ko-w360dp-h780dp-xxxhdpi");
+        RecapStats.Meta realMeta = RecapStats.meta;
+        RecapStats.meta = new RecapStats.Meta() {
+            @Override public int releaseYear(RecapStats.Row r) { return r.name.length() % 3 == 0 ? 2024 : r.name.length() % 3 == 1 ? 2025 : 2019; }
+            @Override public String genre(String artist) {
+                if (artist.startsWith("aespa") || artist.startsWith("NewJeans") || artist.startsWith("ILLIT") || artist.startsWith("IU")) return "K-Pop";
+                if (artist.startsWith("MyGO")) return "J-Rock";
+                if (artist.startsWith("Bruno") || artist.startsWith("Lady")) return "Pop";
+                return null;
+            }
+        };
+        try {
         ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class, new Intent(Intent.ACTION_MAIN)).setup().visible();
         MainActivity a = c.get();
         idle(600);
@@ -155,8 +167,8 @@ public class RecapUiTest {
 
         RecapStats.Report rep = RecapStats.compute(RecapStats.load(a), RecapStats.current(RecapStats.SEASON, now));
         if (rep.empty()) rep = RecapStats.compute(RecapStats.load(a), RecapStats.current(RecapStats.SEASON, now).previous());
-        RecapStory.open(a, rep);
-        idle(1200);
+        RecapStory.open(a, rep, null);
+        settle(1500);
         RecapStory story = null;
         for (int i = 0; i < a.root.getChildCount(); i++) if (a.root.getChildAt(i) instanceof RecapStory) story = (RecapStory) a.root.getChildAt(i);
         assertNotNull(story);
@@ -168,12 +180,15 @@ public class RecapUiTest {
         assertTrue(n >= 8);
         for (int i = 0; i < n; i++) {
             go.invoke(story, i);
-            idle(1500);
+            settle(1200);
             shot(a, String.format("s%02d_story", i + 1));
         }
         a.onBackPressed();
         idle(500);
         for (int i = 0; i < a.root.getChildCount(); i++) assertFalse(a.root.getChildAt(i) instanceof RecapStory);
+        } finally {
+            RecapStats.meta = realMeta;
+        }
     }
 
     @Test public void musicBrainzMatchesOnlyTheSameNameAndTakesTheTopGenre() throws Exception {

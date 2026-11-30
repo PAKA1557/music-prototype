@@ -34,6 +34,7 @@ final class RecapStory extends FrameLayout {
 
     private final MainActivity m;
     private final RecapStats.Report rep;
+    private final RecapArt.Look look;
     private final List<Page> pages = new ArrayList<>();
     private final FrameLayout stage;
     private final Progress progress;
@@ -42,11 +43,10 @@ final class RecapStory extends FrameLayout {
     private boolean paused;
     private int topInset = Ui.dp(28), bottomInset = Ui.dp(16);
 
-    /** One page: its two background colours and a builder for its content. */
+    /** One page: a builder for its content, and optionally a painted family of its own (e.g. the top artist's). */
     private static final class Page {
-        int c1, c2;
         java.util.function.Function<Context, View> build;
-        String art;   // optional: colours are taken from this cover once loaded
+        String family;
     }
 
     private final Runnable ticker = new Runnable() {
@@ -61,9 +61,19 @@ final class RecapStory extends FrameLayout {
         }
     };
 
-    static void open(MainActivity m, RecapStats.Report rep) {
+    static void open(MainActivity m, RecapStats.Report rep, RecapArt.Look known) {
         if (rep == null || rep.empty()) return;
-        RecapStory s = new RecapStory(m, rep);
+        Spotify.IO.execute(() -> {
+            RecapStats.Data d = RecapStats.load(m);
+            RecapArt.Look look = known != null ? known : RecapArt.look(m, rep, d.rows.isEmpty() ? 0 : d.rows.get(0).when);
+            // first picture ready before the story appears
+            look.bitmap(m, 0, null, RecapArt.screenW(m));
+            Spotify.MAIN.post(() -> { if (!m.isFinishing()) show(m, rep, look); });
+        });
+    }
+
+    private static void show(MainActivity m, RecapStats.Report rep, RecapArt.Look look) {
+        RecapStory s = new RecapStory(m, rep, look);
         m.root.addView(s, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         s.setAlpha(0f);
         s.setScaleX(0.96f);
@@ -80,10 +90,11 @@ final class RecapStory extends FrameLayout {
         return false;
     }
 
-    private RecapStory(MainActivity m, RecapStats.Report rep) {
+    private RecapStory(MainActivity m, RecapStats.Report rep, RecapArt.Look look) {
         super(m);
         this.m = m;
         this.rep = rep;
+        this.look = look;
         setClickable(true);
         setBackgroundColor(0xFF0B0B10);
         buildPages();
@@ -159,11 +170,14 @@ final class RecapStory extends FrameLayout {
         pageStart = System.currentTimeMillis();
         for (int k = 0; k < pages.size(); k++) progress.set(k, k < i ? 1f : 0f);
         Page pg = pages.get(i);
-        Backdrop bd = new Backdrop(m, pg.c1, pg.c2);
-        if (pg.art != null && !pg.art.isEmpty()) Img.load(pg.art, 160, b -> {
-            if (b == null) return;
-            int[] pal = Img.palette(b);
-            bd.setColors(pal[0], pal[3]);
+        Backdrop bd = new Backdrop(m, i, look.usesPhotos() && pg.family == null);
+        final int page = i;
+        final int w = RecapArt.screenW(m);
+        Spotify.IO.execute(() -> {
+            Bitmap b = look.bitmap(m, page, pg.family, w);
+            post(() -> bd.set(b));
+            // the next page's picture, ready before it is needed
+            if (page + 1 < pages.size()) look.bitmap(m, page + 1, pages.get(page + 1).family, w);
         });
         View content = pg.build.apply(m);
         FrameLayout layer = new FrameLayout(m);
@@ -193,9 +207,9 @@ final class RecapStory extends FrameLayout {
 
     // ------------------------------------------------------------------ pages
 
-    private void add(int c1, int c2, String art, java.util.function.Function<Context, View> b) {
+    private void add(String family, java.util.function.Function<Context, View> b) {
         Page p = new Page();
-        p.c1 = c1; p.c2 = c2; p.art = art; p.build = b;
+        p.family = family; p.build = b;
         pages.add(p);
     }
 
@@ -244,7 +258,7 @@ final class RecapStory extends FrameLayout {
         final String per = RecapUi.period(m, r.period);
         final int accent = Ui.ACCENT;
 
-        add(accent, 0xFF2B1B6B, null, c -> {
+        add(null, c -> {
             LinearLayout l = column(c, Gravity.CENTER);
             l.addView(t(c, c.getString(R.string.rc_story_intro_kicker), 15f, Ui.semibold, 0xCCFFFFFF));
             TextView big = t(c, per, 46f, Ui.heavy, 0xFFFFFFFF);
@@ -256,7 +270,7 @@ final class RecapStory extends FrameLayout {
             return l;
         });
 
-        add(0xFF0E3B5C, 0xFF1B8C8C, null, c -> {
+        add(null, c -> {
             LinearLayout l = column(c, Gravity.CENTER);
             l.addView(t(c, c.getString(R.string.rc_story_time_kicker), 17f, Ui.medium, 0xE6FFFFFF));
             l.addView(counter(c, Math.round(r.totalMs / 60_000.0), 64f), gap(12));
@@ -271,7 +285,7 @@ final class RecapStory extends FrameLayout {
 
         if (!r.topArtists.isEmpty()) {
             RecapStats.Rank a = r.topArtists.get(0);
-            add(0xFF5B2A86, 0xFFE0457B, a.art, c -> {
+            add(RecapArt.family(RecapMeta.genre(a.name)), c -> {
                 LinearLayout l = column(c, Gravity.CENTER);
                 l.addView(t(c, c.getString(R.string.rc_story_top_artist), 17f, Ui.medium, 0xE6FFFFFF));
                 l.addView(art(c, a.art, 210, true), artLp(210, 22));
@@ -281,12 +295,12 @@ final class RecapStory extends FrameLayout {
                 l.addView(t(c, c.getString(R.string.rc_story_artist_time, RecapUi.minutes(a.ms), RecapUi.pct(r.artistShare(a))), 16f, Ui.medium, 0xE6FFFFFF), gap(8));
                 return l;
             });
-            if (r.topArtists.size() >= 3) add(0xFF2A1F5C, 0xFF7B3FA0, null, c -> rankPage(c, c.getString(R.string.recap_top_artists), r.topArtists, true));
+            if (r.topArtists.size() >= 3) add(null, c -> rankPage(c, c.getString(R.string.recap_top_artists), r.topArtists, true));
         }
 
         if (!r.topTracks.isEmpty()) {
             RecapStats.Rank s = r.topTracks.get(0);
-            add(0xFF7A2E1F, 0xFFE89A3C, s.art, c -> {
+            add(null, c -> {
                 LinearLayout l = column(c, Gravity.CENTER);
                 l.addView(t(c, c.getString(R.string.rc_story_top_track), 17f, Ui.medium, 0xE6FFFFFF));
                 l.addView(art(c, s.art, 230, false), artLp(230, 22));
@@ -297,7 +311,7 @@ final class RecapStory extends FrameLayout {
                 l.addView(chip(c, c.getString(R.string.rc_story_track_plays, s.plays)), gap(16));
                 return l;
             });
-            if (r.topTracks.size() >= 3) add(0xFF3A1E14, 0xFFB5552F, null, c -> rankPage(c, c.getString(R.string.recap_top_tracks), r.topTracks, false));
+            if (r.topTracks.size() >= 3) add(null, c -> rankPage(c, c.getString(R.string.recap_top_tracks), r.topTracks, false));
         }
 
         if (r.exactEvents > 0) {
@@ -305,7 +319,7 @@ final class RecapStory extends FrameLayout {
             for (int i = 0; i < 24; i++) if (r.hourMs[i] > r.hourMs[peak]) peak = i;
             for (int i = 0; i < 7; i++) if (r.weekdayMs[i] > r.weekdayMs[wpk]) wpk = i;
             final int ph = peak, pw = wpk;
-            add(0xFF0B1E3D, 0xFF3B4FB5, null, c -> {
+            add(null, c -> {
                 LinearLayout l = column(c, Gravity.CENTER);
                 l.addView(t(c, c.getString(R.string.rc_story_clock_kicker), 17f, Ui.medium, 0xE6FFFFFF));
                 View clock = new RecapCharts.Clock(c, r.hourMs, 0xFFFFD166);
@@ -319,7 +333,7 @@ final class RecapStory extends FrameLayout {
 
         if (!r.newArtists.isEmpty() || !r.newTracks.isEmpty()) {
             RecapStats.Rank nt = r.newTracks.isEmpty() ? null : r.newTracks.get(0);
-            add(0xFF0F4D3A, 0xFF57C785, nt == null ? null : nt.art, c -> {
+            add(null, c -> {
                 LinearLayout l = column(c, Gravity.CENTER);
                 l.addView(t(c, c.getString(R.string.rc_story_discovery_kicker), 17f, Ui.medium, 0xE6FFFFFF));
                 l.addView(counter(c, r.newArtists.size(), 72f), gap(10));
@@ -334,7 +348,7 @@ final class RecapStory extends FrameLayout {
         }
 
         if (r.exactEvents > 0) {
-            add(0xFF3D0F2E, 0xFFB0306A, null, c -> {
+            add(null, c -> {
                 LinearLayout l = column(c, Gravity.CENTER);
                 l.addView(t(c, c.getString(R.string.rc_story_habits), 17f, Ui.medium, 0xE6FFFFFF));
                 if (r.longestStreak > 0) {
@@ -358,7 +372,7 @@ final class RecapStory extends FrameLayout {
         }
 
         final String[] persona = persona(m, r);
-        add(0xFF1A1A2E, accent, null, c -> {
+        add(null, c -> {
             LinearLayout l = column(c, Gravity.CENTER);
             l.addView(t(c, c.getString(R.string.rc_story_persona_kicker), 17f, Ui.medium, 0xE6FFFFFF));
             TextView p = t(c, persona[0], 40f, Ui.heavy, 0xFFFFFFFF);
@@ -369,15 +383,15 @@ final class RecapStory extends FrameLayout {
             return l;
         });
 
-        add(0xFF111118, 0xFF2A2A3A, null, c -> {
+        add(null, c -> {
             FrameLayout f = new FrameLayout(c);
-            View card = summaryCard(c, r);
+            View card = summaryCard(c, r, look.bitmap(c, 0, null, RecapArt.screenW(c)));
             FrameLayout.LayoutParams sl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
             sl.leftMargin = sl.rightMargin = Ui.dp(22);
             sl.bottomMargin = Ui.dp(40);
             f.addView(card, sl);
             TextView share = RecapUi.pill(c, c.getString(R.string.rc_share_card), 0xFFFFFFFF, 0xFF111111);
-            share.setOnClickListener(v -> shareSummary(m, r));
+            share.setOnClickListener(v -> shareSummary(m, r, look.bitmap(c, 0, null, RecapArt.screenW(c))));
             FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(46), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
             bl.bottomMargin = Ui.dp(8);
             f.addView(share, bl);
@@ -488,12 +502,13 @@ final class RecapStory extends FrameLayout {
     // ------------------------------------------------------------------ summary card
 
     /** The shareable card: period, minutes, top five artists and songs. */
-    static View summaryCard(Context c, RecapStats.Report r) {
+    static View summaryCard(Context c, RecapStats.Report r, Bitmap bg) {
         LinearLayout card = new LinearLayout(c) {
             private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             { setWillNotDraw(false); }
             @Override protected void onDraw(Canvas cv) {
                 float rad = Ui.dpf(28);
+                if (bg != null) { RecapArt.drawCard(cv, bg, getWidth(), getHeight(), rad, 0.35f); return; }
                 p.setShader(new LinearGradient(0, 0, getWidth(), getHeight(),
                         new int[]{Ui.ACCENT, Ui.mix(Ui.ACCENT, 0xFF3B2BBF, 0.6f), 0xFF14142A}, null, Shader.TileMode.CLAMP));
                 cv.drawRoundRect(0, 0, getWidth(), getHeight(), rad, rad, p);
@@ -550,9 +565,9 @@ final class RecapStory extends FrameLayout {
     }
 
     /** Renders the summary card to a picture in Pictures/NowAndThen and offers to share it. */
-    static void shareSummary(MainActivity m, RecapStats.Report r) {
+    static void shareSummary(MainActivity m, RecapStats.Report r, Bitmap bg) {
         if (r == null || r.empty()) return;
-        View card = summaryCard(m, r);
+        View card = summaryCard(m, r, bg);
         int w = Ui.dp(360);
         card.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         card.layout(0, 0, card.getMeasuredWidth(), card.getMeasuredHeight());
@@ -587,36 +602,59 @@ final class RecapStory extends FrameLayout {
 
     // ------------------------------------------------------------------ chrome
 
-    /** Two-colour field with slow drifting light. */
+    /**
+     * The page's picture, filling the screen: each page shows a different part of it (zoom and focus) and drifts
+     * slowly; photos are dimmed and softened; a light shade at the top and bottom keeps the controls readable.
+     */
     static final class Backdrop extends View {
-        private int c1, c2;
-        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private Bitmap bmp;
+        private final int page;
+        private final boolean photo;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final android.graphics.Matrix mx = new android.graphics.Matrix();
         private final long born = System.currentTimeMillis();
+        private static final float[][] FOCUS = {{0.5f, 0.5f}, {0.3f, 0.35f}, {0.7f, 0.6f}, {0.5f, 0.25f}, {0.35f, 0.7f}, {0.65f, 0.4f}};
 
-        Backdrop(Context c, int c1, int c2) { super(c); this.c1 = c1; this.c2 = c2; }
+        Backdrop(Context c, int page, boolean photo) {
+            super(c);
+            this.page = page;
+            this.photo = photo;
+            setBackgroundColor(0xFF0B0B10);
+            if (photo) setRenderEffect(android.graphics.RenderEffect.createBlurEffect(Ui.dpf(6), Ui.dpf(6), Shader.TileMode.CLAMP));
+        }
 
-        void setColors(int a, int b) {
-            int from1 = c1, from2 = c2;
-            Ui.animate(0f, 1f, 500, Ui.STANDARD, an -> {
-                float f = (float) an.getAnimatedValue();
-                c1 = Ui.mix(from1, Ui.mix(a, 0xFF000000, 0.15f), f);
-                c2 = Ui.mix(from2, Ui.mix(b, 0xFF000000, 0.3f), f);
-                invalidate();
-            });
+        void set(Bitmap b) {
+            boolean fade = bmp == null;
+            bmp = b;
+            if (fade) { setAlpha(0f); animate().alpha(1f).setDuration(220).start(); }
+            invalidate();
         }
 
         @Override protected void onDraw(Canvas cv) {
             float w = getWidth(), h = getHeight();
-            p.setShader(new LinearGradient(0, 0, w * 0.3f, h, c1, c2, Shader.TileMode.CLAMP));
-            cv.drawRect(0, 0, w, h, p);
-            float t = (System.currentTimeMillis() - born) / 1000f;
-            float x = w * (0.5f + 0.35f * (float) Math.sin(t * 0.35f)), y = h * (0.3f + 0.15f * (float) Math.cos(t * 0.27f));
-            p.setShader(new RadialGradient(x, y, w * 0.9f, 0x33FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
-            cv.drawRect(0, 0, w, h, p);
-            p.setShader(new LinearGradient(0, h * 0.6f, 0, h, 0x00000000, 0x55000000, Shader.TileMode.CLAMP));
-            cv.drawRect(0, 0, w, h, p);
+            if (bmp != null && w > 0 && h > 0) {
+                float t = Math.min(1f, (System.currentTimeMillis() - born) / (float) PAGE_MS);
+                // each page: its own mirror (none / sideways / upside down / both), zoom and focus, then a slow push-in
+                float zoom = (page == 0 ? 1f : 1.08f + 0.14f * (page % 3)) + 0.05f * t;
+                float base = Math.max(w / bmp.getWidth(), h / bmp.getHeight()) * zoom;
+                float bw = bmp.getWidth() * base, bh = bmp.getHeight() * base;
+                float[] f = FOCUS[page % FOCUS.length];
+                mx.setScale(base, base);
+                mx.postTranslate((w - bw) * f[0], (h - bh) * f[1]);
+                if (!photo) {
+                    int mir = page % 4;
+                    if (mir == 1 || mir == 3) mx.postScale(-1, 1, w / 2f, h / 2f);
+                    if (mir == 2 || mir == 3) mx.postScale(1, -1, w / 2f, h / 2f);
+                }
+                cv.drawBitmap(bmp, mx, p);
+                if (photo) cv.drawColor(0x8C000000);
+            }
+            p.setShader(new LinearGradient(0, 0, 0, h * 0.16f, 0x73000000, 0x00000000, Shader.TileMode.CLAMP));
+            cv.drawRect(0, 0, w, h * 0.16f, p);
+            p.setShader(new LinearGradient(0, h * 0.72f, 0, h, 0x00000000, 0x66000000, Shader.TileMode.CLAMP));
+            cv.drawRect(0, h * 0.72f, w, h, p);
             p.setShader(null);
-            postInvalidateDelayed(33);
+            postInvalidateDelayed(40);
         }
     }
 
