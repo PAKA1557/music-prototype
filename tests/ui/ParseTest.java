@@ -328,4 +328,21 @@ public class ParseTest {
         assertTrue(YouTubeMusic.recapsStale(l, 2026 * 12 + 11));    // a summer-2025 Recap in November 2026
         assertFalse(YouTubeMusic.recapsStale(l, 2025 * 12 + 10));
     }
+
+    @Test public void lyricCreditsAreDropped() {
+        Lyrics.Result r = Lyrics.parse("[00:00.00] 作词 : 아이유\n[00:01.00] 作曲 : 이종훈\n[00:02.00]编曲：이채규\n"
+                + "[00:03.00]制作人 : 아이유\n[00:04.00]Composer: Lee\n[00:12.00]이 밤 그날의 반딧불을\n"
+                + "[00:20.00]당신의 창 가까이 보낼게요\n[03:40.00]未经著作权人许可 不得翻唱翻录或使用", "");
+        r = Lyrics.stripCredits(r);
+        assertNotNull(r);
+        assertEquals(2, r.lines.size());
+        assertEquals("이 밤 그날의 반딧불을", r.lines.get(0).text);
+        // lyrics that merely contain such characters stay
+        assertFalse(Lyrics.isCreditLine("夜空に作曲された星"));
+        assertFalse(Lyrics.isCreditLine("Lyrics of my heart"));
+        assertTrue(Lyrics.isCreditLine("（混音师）：张三"));
+        assertTrue(Lyrics.isCreditLine("此歌曲为没有填词的纯音乐，请您欣赏"));
+        // only credits: nothing to show
+        assertNull(Lyrics.stripCredits(Lyrics.parse("[00:00.00]作词 : A\n[00:01.00]作曲 : B", "")));
+    }
 }

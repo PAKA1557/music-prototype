@@ -296,6 +296,8 @@ final class Lyrics {
             }
             dirty = r != null;
         }
+        // credit lines ("作词 : …", "Composer: …") and copyright notices are not lyrics (also in older cached copies)
+        if (r != null) r = stripCredits(r);
         if (r != null && !wantKoSub && r.transEngine == null) {
             for (Line l : r.lines) l.trans = null;   // r is this lookup's own copy (fresh or read from disk)
         }
@@ -1423,6 +1425,42 @@ final class Lyrics {
         int n = 0;
         for (int i = 0; i < s.length(); i++) if (Character.isLetter(s.charAt(i))) n++;
         return n >= 2;
+    }
+
+    /**
+     * Credits Chinese / Japanese / English lyric sites put above (and sometimes below) the words: lyricist,
+     * composer, arranger, producer, mixing, publisher… always "role : name".
+     */
+    private static final Pattern CREDIT = Pattern.compile(
+            "^\\s*[(（\\[【]?\\s*(?:作词|作詞|作曲|编曲|編曲|词曲|詞曲|词|詞|曲|填词|原唱|演唱|歌手|制作人|製作人|制作|製作|"
+            + "监制|監製|出品|出品人|出品方|发行|發行|混音|混音师|混音工程师|缩混|母带|母帶|母带处理|母带工程师|录音|錄音|录音师|"
+            + "录音棚|录音室|和声|和聲|和音|配唱|配唱制作人|编配|人声编辑|人声|吉他|贝斯|貝斯|鼓|键盘|鍵盤|弦乐|弦樂|钢琴|鋼琴|"
+            + "合成器|音乐制作|音樂製作|音乐总监|统筹|統籌|项目统筹|企划|企劃|策划|策劃|宣传|宣傳|封面|设计|設計|视觉|出版|"
+            + "OP|SP|ISRC|Lyrics(?:\\s+by)?|Lyricist|Written\\s+by|Composer|Composed\\s+by|Arranger|Arranged\\s+by|"
+            + "Producer|Produced\\s+by|Mixing(?:\\s+Engineer)?|Mixed\\s+by|Mastering(?:\\s+Engineer)?|Mastered\\s+by|"
+            + "Recording(?:\\s+Engineer)?|Recorded\\s+by)\\s*[)）\\]】]?\\s*[:：∶]",
+            Pattern.CASE_INSENSITIVE);
+
+    /** A credit, copyright notice or "instrumental, please enjoy" line rather than a lyric. */
+    static boolean isCreditLine(String s) {
+        if (s == null) return false;
+        String t = s.trim();
+        if (t.isEmpty()) return false;
+        if (CREDIT.matcher(t).find()) return true;
+        if (t.contains("未经") && (t.contains("许可") || t.contains("授权"))) return true;   // "not to be used without permission"
+        if (t.contains("著作权") || t.contains("版权所有") || t.contains("享有本翻译作品")) return true;
+        return t.contains("纯音乐") && (t.contains("欣赏") || t.contains("请"));             // "instrumental, please enjoy"
+    }
+
+    /** {@code r} without its credit lines; null when nothing else was in it. */
+    static Result stripCredits(Result r) {
+        if (r == null) return null;
+        boolean any = false;
+        for (Line l : r.lines) if (isCreditLine(l.text)) { any = true; break; }
+        if (!any) return r;
+        java.util.Iterator<Line> it = r.lines.iterator();
+        while (it.hasNext()) if (isCreditLine(it.next().text)) it.remove();
+        return r.lines.isEmpty() ? null : r;
     }
 
     private static boolean isMetaCell(List<String> lines) {
