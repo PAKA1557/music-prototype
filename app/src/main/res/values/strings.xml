@@ -523,4 +523,6 @@
     <string name="channels">Channels</string>
     <string name="channel_uploads">Uploads</string>
     <string name="n_videos">%1$d videos</string>
+    <string name="recap_recent_device">Recent listening</string>
+    <string name="recap_official_app_only">The newest official Recap opens only in the YouTube Music app; YouTube refuses it to other apps. Showing what you played in this app instead.</string>
 </resources>

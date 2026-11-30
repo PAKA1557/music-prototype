@@ -116,21 +116,54 @@ final class YouTubeMusic {
     /** One official Recap (e.g. "2026 여름 리캡"): a playlist or a Recap page variant (browseId + params). */
     static final class RecapEntry {
         String label = "", sub = "", browseId = "", params = "", image = "";
-        int score;          // year * 10 + season (winter 1 .. fall 4, yearly 5); 0 when unknown
+        int score;          // when the period ends: year * 12 + month (yearly = December); 0 when undated
         boolean fromCarousel;
     }
 
     /** year*10 + season from a Recap title; 0 if it has no year. */
     static int recapScore(String text) {
+        int end = recapEndIndex(text);
+        return end <= 0 ? 0 : end;
+    }
+
+    /**
+     * When a Recap's period ends, as year*12 + month (0 = undated). Reads "2025", "25년", "'25", month ranges
+     * ("6~8월", "Jun – Aug") and season words; a yearly Recap ends in December, after that year's fall.
+     */
+    static int recapEndIndex(String text) {
         int y = recapYear(text);
         if (y == 0) return 0;
         String t = text.toLowerCase(Locale.ROOT);
-        int season = 5;   // no season word: yearly Recap, which comes after that year's seasons
-        if (t.contains("winter") || t.contains("겨울") || t.contains("冬")) season = 1;
-        else if (t.contains("spring") || t.contains("봄") || t.contains("春")) season = 2;
-        else if (t.contains("summer") || t.contains("여름") || t.contains("夏")) season = 3;
-        else if (t.contains("fall") || t.contains("autumn") || t.contains("가을") || t.contains("秋")) season = 4;
-        return y * 10 + season;
+        int end = 12;   // no season / months: the yearly Recap
+        java.util.regex.Matcher mr = java.util.regex.Pattern.compile("(\\d{1,2})\\s*월?\\s*[~\\-–—]\\s*(\\d{1,2})\\s*월").matcher(t);
+        if (mr.find()) {
+            int from = Integer.parseInt(mr.group(1)), to = Integer.parseInt(mr.group(2));
+            if (to >= 1 && to <= 12) {
+                end = to;
+                if (from > to) y += 1;   // "12~2월": ends in February of the next year
+            }
+        } else if (t.contains("winter") || t.contains("겨울") || t.contains("冬")) end = 2;
+        else if (t.contains("spring") || t.contains("봄") || t.contains("春")) end = 5;
+        else if (t.contains("summer") || t.contains("여름") || t.contains("夏")) end = 8;
+        else if (t.contains("fall") || t.contains("autumn") || t.contains("가을") || t.contains("秋")) end = 11;
+        else {
+            String[] mon = {"jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"};
+            int last = -1, lastPos = -1;
+            for (int i = 0; i < 12; i++) {
+                java.util.regex.Matcher mm = java.util.regex.Pattern.compile("\\b" + mon[i]).matcher(t);
+                while (mm.find()) if (mm.start() > lastPos) { lastPos = mm.start(); last = i + 1; }
+            }
+            if (last > 0) end = last;
+        }
+        return y * 12 + end;
+    }
+
+    /** Whether the newest dated Recap ended more than 4 months before {@code nowIndex} (year*12 + month). */
+    static boolean recapsStale(List<RecapEntry> recaps, int nowIndex) {
+        if (recaps == null || recaps.isEmpty()) return true;
+        int newest = 0;
+        for (RecapEntry e : recaps) newest = Math.max(newest, e.score);
+        return newest > 0 && nowIndex - newest > 4;
     }
 
     /** Text from runs / simpleText / element-model {"content": ...} / plain string. */
@@ -343,8 +376,15 @@ final class YouTubeMusic {
     static int recapYear(String title) {
         int best = 0;
         if (title == null) return 0;
-        java.util.regex.Matcher mt = java.util.regex.Pattern.compile("(20\\d\\d)").matcher(title);
+        java.util.regex.Matcher mt = java.util.regex.Pattern.compile("(?<!\\d)(20\\d\\d)(?!\\d)").matcher(title);
         while (mt.find()) best = Math.max(best, Integer.parseInt(mt.group(1)));
+        if (best > 0) return best;
+        // two-digit years: "25년 6~8월 Recap", "Recap '25"
+        java.util.regex.Matcher m2 = java.util.regex.Pattern.compile("(?<![\\d])(?:'|’)?(\\d{2})\\s*년|['’](\\d{2})(?!\\d)").matcher(title);
+        while (m2.find()) {
+            String g = m2.group(1) != null ? m2.group(1) : m2.group(2);
+            best = Math.max(best, 2000 + Integer.parseInt(g));
+        }
         return best;
     }
 

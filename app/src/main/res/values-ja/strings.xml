@@ -516,4 +516,6 @@
     <string name="channels">チャンネル</string>
     <string name="channel_uploads">アップロード動画</string>
     <string name="n_videos">動画 %1$d 本</string>
+    <string name="recap_recent_device">最近の再生</string>
+    <string name="recap_official_app_only">最新の公式 Recap は YouTube Music アプリでのみ開けます。代わりにこのアプリでの再生履歴を表示します。</string>
 </resources>

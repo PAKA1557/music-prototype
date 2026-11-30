@@ -3236,15 +3236,30 @@ final class Pages {
                         return;
                     }
                     ytmRecaps = off.recaps;
-                    if (ytmRecapSel < 0 || ytmRecapSel >= ytmRecaps.size()) ytmRecapSel = off.defaultIndex;
+                    java.util.Calendar cal = java.util.Calendar.getInstance();
+                    int nowIdx = cal.get(java.util.Calendar.YEAR) * 12 + cal.get(java.util.Calendar.MONTH) + 1;
+                    // the official Recap list only holds old seasons (YouTube serves the current one to its own app
+                    // only): this app's own recent listening comes first, as chip 0
+                    final boolean stale = !ytmRecaps.isEmpty() && YouTubeMusic.recapsStale(ytmRecaps, nowIdx);
+                    final int shift = stale ? 1 : 0;
+                    if (ytmRecapSel < 0 || ytmRecapSel >= ytmRecaps.size() + shift) ytmRecapSel = stale ? 0 : off.defaultIndex;
                     LinearLayout slot = new LinearLayout(m);
                     slot.setOrientation(LinearLayout.VERTICAL);
-                    if (ytmRecaps.size() > 1) {
-                        String[] labels = new String[ytmRecaps.size()];
-                        for (int i = 0; i < labels.length; i++) labels[i] = ytmRecaps.get(i).label;
+                    final YouTubeMusic.OfficialRecap first = off;
+                    Runnable showRecent = () -> {
+                        slot.removeAllViews();
+                        TextView note = Widgets.caption(m, m.getString(R.string.recap_official_app_only));
+                        slot.addView(note);
+                        renderOnDeviceRecap(m, true, "year", slot);
+                    };
+                    if (ytmRecaps.size() + shift > 1) {
+                        String[] labels = new String[ytmRecaps.size() + shift];
+                        if (stale) labels[0] = m.getString(R.string.recap_recent_device);
+                        for (int i = 0; i < ytmRecaps.size(); i++) labels[i + shift] = ytmRecaps.get(i).label;
                         Widgets.Chips rc = new Widgets.Chips(m, labels, idx -> {
                             ytmRecapSel = idx;
-                            loadYtmRecapEntry(slot, ytmRecaps.get(idx));
+                            if (stale && idx == 0) showRecent.run();
+                            else loadYtmRecapEntry(slot, ytmRecaps.get(idx - shift));
                         });
                         rc.set(ytmRecapSel, false);
                         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -3252,8 +3267,9 @@ final class Pages {
                         body.addView(rc, rl);
                     }
                     body.addView(slot, Widgets.MW);
-                    if (!ytmRecaps.isEmpty() && ytmRecapSel != off.defaultIndex) loadYtmRecapEntry(slot, ytmRecaps.get(ytmRecapSel));
-                    else renderYtmRecap(m, slot, off);
+                    if (stale && ytmRecapSel == 0) showRecent.run();
+                    else if (ytmRecapSel - shift != off.defaultIndex) loadYtmRecapEntry(slot, ytmRecaps.get(ytmRecapSel - shift));
+                    else renderYtmRecap(m, slot, first);
                 });
                 return;
             }
@@ -3370,10 +3386,13 @@ final class Pages {
             return card;
         }
 
-        private void renderOnDeviceRecap(MainActivity m, boolean isYtm, String p) {
+        private void renderOnDeviceRecap(MainActivity m, boolean isYtm, String p) { renderOnDeviceRecap(m, isYtm, p, body); }
+
+        /** On-device listening stats drawn into {@code out} (the page body, or the slot under the Recap chips). */
+        private void renderOnDeviceRecap(MainActivity m, boolean isYtm, String p, LinearLayout out) {
             Recap.Summary s = isYtm ? Recap.ytmSummary(m, p) : Recap.localSummary(m, p);
             if (s.totalPlays == 0) {
-                body.addView(Widgets.messageCard(m, Icons.RECAP, m.getString(R.string.recap_empty),
+                out.addView(Widgets.messageCard(m, Icons.RECAP, m.getString(R.string.recap_empty),
                         isYtm && !YouTubeMusic.signedIn(m) ? m.getString(R.string.ytm_sign_in) : null,
                         isYtm && !YouTubeMusic.signedIn(m) ? v -> YouTubeMusic.showSignInDialog(m, this::load) : null));
                 return;
@@ -3382,12 +3401,12 @@ final class Pages {
                     ? m.getString(R.string.recap_hours, s.totalMs / 3600_000f)
                     : m.getString(R.string.recap_mins, Math.max(1, (int) (s.totalMs / 60_000L)));
             String topAr = s.topArtists.isEmpty() ? "" : s.topArtists.get(0).name;
-            body.addView(heroCard(m, m.getString(isYtm ? R.string.recap_ytm : R.string.recap_local),
+            out.addView(heroCard(m, m.getString(isYtm ? R.string.recap_ytm : R.string.recap_local),
                     statTime, m.getString(R.string.recap_plays, s.totalPlays), topAr, isYtm));
 
             if (!s.topArtists.isEmpty()) {
-                body.addView(Widgets.section(m, m.getString(R.string.recap_top_artists)));
-                LinearLayout row = Widgets.rail(body, 10);
+                out.addView(Widgets.section(m, m.getString(R.string.recap_top_artists)));
+                LinearLayout row = Widgets.rail(out, 10);
                 int sz = Widgets.squareDp();
                 for (int i = 0; i < Math.min(10, s.topArtists.size()); i++) {
                     Recap.Entry ar = s.topArtists.get(i);
@@ -3407,7 +3426,7 @@ final class Pages {
                 }
             }
             if (!s.topTracks.isEmpty()) {
-                body.addView(Widgets.section(m, m.getString(R.string.recap_top_tracks)));
+                out.addView(Widgets.section(m, m.getString(R.string.recap_top_tracks)));
                 List<Widgets.Item> playItems = new ArrayList<>();
                 for (Recap.Entry e : s.topTracks) {
                     Player.Track tr = new Player.Track();
@@ -3432,11 +3451,11 @@ final class Pages {
                 }
                 LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 clp.leftMargin = clp.rightMargin = Ui.dp(16);
-                body.addView(card, clp);
+                out.addView(card, clp);
             }
             if (!s.topAlbums.isEmpty()) {
-                body.addView(Widgets.section(m, m.getString(R.string.recap_top_albums)));
-                LinearLayout row = Widgets.rail(body, 10);
+                out.addView(Widgets.section(m, m.getString(R.string.recap_top_albums)));
+                LinearLayout row = Widgets.rail(out, 10);
                 int sz = Widgets.squareDp();
                 for (int i = 0; i < Math.min(10, s.topAlbums.size()); i++) {
                     Recap.Entry al = s.topAlbums.get(i);

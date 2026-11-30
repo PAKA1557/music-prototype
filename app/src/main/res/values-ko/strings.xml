@@ -523,4 +523,6 @@
     <string name="channels">채널</string>
     <string name="channel_uploads">업로드한 영상</string>
     <string name="n_videos">영상 %1$d개</string>
+    <string name="recap_recent_device">최근 듣기 기록</string>
+    <string name="recap_official_app_only">최신 공식 리캡은 YouTube Music 앱에서만 열립니다(다른 앱 요청은 YouTube가 거절). 대신 이 앱에서 들은 기록을 보여드려요.</string>
 </resources>

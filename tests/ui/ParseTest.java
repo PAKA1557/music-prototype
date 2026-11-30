@@ -313,4 +313,19 @@ public class ParseTest {
         assertEquals("ytm:aaaaaaaaaa1", b.tracks.get(2).id);
         assertEquals("ytm:aaaaaaaaaa4", b.tracks.get(3).id);
     }
+    @Test public void recapDatesReadTwoDigitYearsAndMonthRanges() {
+        assertEquals(2025, YouTubeMusic.recapYear("25년 6~8월 Recap"));
+        assertEquals(2026, YouTubeMusic.recapYear("Recap '26"));
+        assertEquals(0, YouTubeMusic.recapYear("50곡"));
+        assertEquals(2025 * 12 + 8, YouTubeMusic.recapEndIndex("25년 6~8월 Recap"));
+        assertEquals(2026 * 12 + 2, YouTubeMusic.recapEndIndex("25년 12~2월 Recap"));
+        assertTrue(YouTubeMusic.recapScore("26년 9~11월 Recap") > YouTubeMusic.recapScore("26년 6~8월 Recap"));
+        assertTrue(YouTubeMusic.recapScore("2025 Recap") > YouTubeMusic.recapScore("25년 9~11월 Recap"));
+        List<YouTubeMusic.RecapEntry> l = new ArrayList<>();
+        YouTubeMusic.RecapEntry e = new YouTubeMusic.RecapEntry();
+        e.label = "25년 6~8월 Recap"; e.score = YouTubeMusic.recapScore(e.label);
+        l.add(e);
+        assertTrue(YouTubeMusic.recapsStale(l, 2026 * 12 + 11));    // a summer-2025 Recap in November 2026
+        assertFalse(YouTubeMusic.recapsStale(l, 2025 * 12 + 10));
+    }
 }
