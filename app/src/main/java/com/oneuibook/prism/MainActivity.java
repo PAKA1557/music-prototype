@@ -1090,9 +1090,12 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     }
 
     /** Resolves a YouTube Music artist channel by name and opens YtmDetailPage when a track lacks artistUri. */
-    void openYtmArtistByName(String artistName) {
+    void openYtmArtistByName(String artistName) { openYtmArtistByName(artistName, null); }
+
+    /** {@code trackUri}: the song in question, whose own listing names its uploader exactly (preferred over the name). */
+    void openYtmArtistByName(String artistName, String trackUri) {
         if (artistName == null || artistName.trim().isEmpty()) return;
-        YouTubeMusic.resolveArtistBrowseId(artistName, bid -> {
+        YouTubeMusic.resolveArtistBrowseId(artistName, YouTubeMusic.videoIdOf(trackUri), bid -> {
             if (isFinishing() || isDestroyed()) return;
             if (bid != null && !bid.isEmpty()) {
                 openUri("ytm:browse:" + bid, artistName);
@@ -1219,7 +1222,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                 if (tr.artistUri != null && tr.artistUri.startsWith("ytm:browse:")) {
                     e.add(new GlassMenu.Entry(getString(R.string.go_artist), Icons.ARTIST, false, () -> openUri(tr.artistUri, tr.artist)));
                 } else if (tr.artist != null && !tr.artist.isEmpty() && !"YouTube Music".equals(tr.artist)) {
-                    e.add(new GlassMenu.Entry(getString(R.string.go_artist), Icons.ARTIST, false, () -> openYtmArtistByName(tr.artist)));
+                    e.add(new GlassMenu.Entry(getString(R.string.go_artist), Icons.ARTIST, false, () -> openYtmArtistByName(tr.artist, tr.uri)));
                 }
                 String vid = YouTubeMusic.videoIdOf(tr.uri);
                 if (!vid.isEmpty()) {

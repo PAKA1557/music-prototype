@@ -520,4 +520,7 @@
     <string name="ytm_radio_of">%1$s 기반 믹스</string>
     <string name="av_audio">노래</string>
     <string name="av_video">동영상</string>
+    <string name="channels">채널</string>
+    <string name="channel_uploads">업로드한 영상</string>
+    <string name="n_videos">영상 %1$d개</string>
 </resources>

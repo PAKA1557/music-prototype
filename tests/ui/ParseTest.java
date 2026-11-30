@@ -178,4 +178,97 @@ public class ParseTest {
         YouTubeMusic.rankSongs("die for you remix", r);
         assertEquals("bbbbbbbbbb1", YouTubeMusic.videoIdOf(r.get(0).track.uri));
     }
+    // ---------------------------------------------------------------- YouTube channels
+    private static JSONObject textRuns(String... t) throws Exception {
+        JSONArray a = new JSONArray();
+        for (String x : t) a.put(new JSONObject().put("text", x));
+        return new JSONObject().put("runs", a);
+    }
+
+    private static JSONObject channelLink(String name, String channelId) throws Exception {
+        return new JSONObject().put("runs", new JSONArray().put(new JSONObject().put("text", name)
+                .put("navigationEndpoint", new JSONObject().put("browseEndpoint", new JSONObject().put("browseId", channelId)
+                        .put("browseEndpointContextSupportedConfigs", new JSONObject().put("browseEndpointContextMusicConfig",
+                                new JSONObject().put("pageType", "MUSIC_PAGE_TYPE_USER_CHANNEL")))))));
+    }
+
+    @Test public void channelSearchRowsBecomeChannelEntries() throws Exception {
+        JSONObject ch = new JSONObject().put("channelRenderer", new JSONObject()
+                .put("channelId", "UCsB7nSo9-X44Tsr2ZEDKORw")
+                .put("title", new JSONObject().put("simpleText", "역사왜곡맨"))
+                .put("subscriberCountText", new JSONObject().put("simpleText", "@역사왜곡맨"))
+                .put("videoCountText", new JSONObject().put("simpleText", "구독자 5.6천명"))
+                .put("thumbnail", new JSONObject().put("thumbnails", new JSONArray()
+                        .put(new JSONObject().put("url", "//yt3.ggpht.com/abc=s88-c-k-c0x00ffffff-no-rj-mo"))
+                        .put(new JSONObject().put("url", "//yt3.ggpht.com/abc=s176-c-k-c0x00ffffff-no-rj-mo")))));
+        JSONObject res = new JSONObject().put("contents", new JSONObject().put("x", new JSONArray().put(ch).put(ch)));
+        List<Widgets.Item> out = new ArrayList<>();
+        YouTubeMusic.parseChannelSearch(res, out, 10);
+        assertEquals(1, out.size());   // the same channel twice is listed once
+        Widgets.Item it = out.get(0);
+        assertEquals("ytm_artist", it.type);
+        assertEquals("UCsB7nSo9-X44Tsr2ZEDKORw", it.id);
+        assertEquals("ytm:browse:UCsB7nSo9-X44Tsr2ZEDKORw", it.uri);
+        assertEquals("@역사왜곡맨 · 구독자 5.6천명", it.subtitle);
+        assertEquals("https://yt3.ggpht.com/abc=s544-c-k-c0x00ffffff-no-rj-mo", it.image);
+    }
+
+    @Test public void channelUploadsKeepOnlyThatChannelsVideos() throws Exception {
+        String me = "UCsB7nSo9-X44Tsr2ZEDKORw";
+        JSONObject mine1 = panelRow("AAAAAAAAAA1", "AI 케인 - 폰서트 (AI Cover)", "역사왜곡맨").put("longBylineText", channelLink("역사왜곡맨", me)).put("selected", true);
+        JSONObject other = panelRow("AAAAAAAAAA2", "다른 노래", "다른 가수").put("longBylineText", channelLink("다른 가수", "UCzzzzzzzzzzzzzzzzzzzzzz"));
+        JSONObject mine2 = panelRow("AAAAAAAAAA3", "AI 케인 - 미워요 (AI Cover)", "역사왜곡맨").put("longBylineText", channelLink("역사왜곡맨", me));
+        JSONObject res = new JSONObject().put("playlistPanelRenderer", new JSONObject().put("contents", new JSONArray()
+                .put(new JSONObject().put("playlistPanelVideoRenderer", mine1))
+                .put(new JSONObject().put("playlistPanelVideoRenderer", other))
+                .put(new JSONObject().put("playlistPanelVideoRenderer", mine2))
+                .put(new JSONObject().put("playlistPanelVideoRenderer", mine2))));
+        List<Widgets.Item> out = new ArrayList<>();
+        YouTubeMusic.addChannelRows(res, me, out, 100);
+        assertEquals(2, out.size());   // the first ("selected") upload is kept; the other channel's row and the repeat are not
+        assertEquals("ytm:AAAAAAAAAA1", out.get(0).id);
+        assertEquals("ytm:AAAAAAAAAA3", out.get(1).id);
+        assertEquals("ytm:browse:" + me, out.get(1).track.artistUri);
+    }
+
+    @Test public void channelPagesAreToldApartFromArtistPages() throws Exception {
+        JSONObject videosShelf = new JSONObject().put("musicCarouselShelfRenderer", new JSONObject().put("contents", new JSONArray()));
+        JSONObject channel = new JSONObject().put("header", new JSONObject().put("musicVisualHeaderRenderer", new JSONObject().put("title", textRuns("역사왜곡맨"))))
+                .put("contents", new JSONArray().put(videosShelf));
+        assertTrue(YouTubeMusic.isChannelPage(channel, "UCsB7nSo9-X44Tsr2ZEDKORw"));
+        JSONObject artist = new JSONObject().put("header", new JSONObject().put("musicImmersiveHeaderRenderer", new JSONObject().put("title", textRuns("아이유"))))
+                .put("contents", new JSONArray().put(videosShelf));
+        assertFalse(YouTubeMusic.isChannelPage(artist, "UCTUR0sVEkD8T5MlSHqgaI_Q"));
+        JSONObject withSongs = new JSONObject().put("header", new JSONObject().put("musicVisualHeaderRenderer", new JSONObject()))
+                .put("contents", new JSONArray().put(new JSONObject().put("musicShelfRenderer", new JSONObject())));
+        assertFalse(YouTubeMusic.isChannelPage(withSongs, "UCqeKxDJotVkhsRT0ye3n-Mw"));
+        assertFalse(YouTubeMusic.isChannelPage(channel, "MPREb_abc"));
+    }
+
+    private static Widgets.Item artistItem(String id, String name) {
+        Widgets.Item it = new Widgets.Item();
+        it.type = "ytm_artist"; it.id = id; it.title = name;
+        return it;
+    }
+
+    @Test public void artistByNameTakesOnlyAnExactName() {
+        List<Widgets.Item> found = new ArrayList<>();
+        found.add(artistItem("UCaaaaaaaaaaaaaaaaaaaaaa", "더 펄스"));      // what a name search returns for an unknown band
+        found.add(artistItem("MPLAUCbbbbbbbbbbbbbbbbbbbbbb", "Ballad Band"));
+        assertEquals("", YouTubeMusic.exactArtistId(found, "더펄이밴드"));
+        assertEquals("UCbbbbbbbbbbbbbbbbbbbbbb", YouTubeMusic.exactArtistId(found, "ballad  band"));
+        assertTrue(YouTubeMusic.creditsArtist("앨범 • 주니퍼 • 2001년", "주니퍼"));
+        assertFalse(YouTubeMusic.creditsArtist("앨범 • 주니퍼 • 2001년", "역사왜곡맨"));
+    }
+
+    @Test public void lyricsDoNotMatchAgainstAStandInLength() {
+        Widgets.Item it = YouTubeMusic.buildItem("ccccccccccc", "곡", "가수", "", "", 0);
+        assertTrue(it.track.durationGuessed);
+        Player.track = null;
+        Player.Track t = Lyrics.withKnownDuration(it.track);
+        assertEquals(0L, t.duration);      // never the made-up 3:30
+        Widgets.Item known = YouTubeMusic.buildItem("ddddddddddd", "곡", "가수", "", "", 250_000L);
+        assertFalse(known.track.durationGuessed);
+        assertSame(known.track, Lyrics.withKnownDuration(known.track));
+    }
 }

@@ -1649,7 +1649,7 @@ final class Pages {
             if (en.artistUri != null && !en.artistUri.isEmpty()) {
                 e.add(new GlassMenu.Entry(main.getString(R.string.go_artist), Icons.ARTIST, false, () -> main.openUri(en.artistUri, en.artist)));
             } else if (UnifiedPlaylist.SRC_YTM.equals(en.source) && en.artist != null && !en.artist.isEmpty()) {
-                e.add(new GlassMenu.Entry(main.getString(R.string.go_artist), Icons.ARTIST, false, () -> main.openYtmArtistByName(en.artist)));
+                e.add(new GlassMenu.Entry(main.getString(R.string.go_artist), Icons.ARTIST, false, () -> main.openYtmArtistByName(en.artist, en.uri)));
             }
             e.add(new GlassMenu.Entry(main.getString(R.string.pl_remove_track), Icons.CLOSE, false, () -> {
                 UnifiedPlaylist.removeTrack(main, pl.id, idx);
@@ -1802,8 +1802,10 @@ final class Pages {
                 tracks.addAll(d.tracks);
                 if (!tracks.isEmpty()) {
                     if (isArtist) {
-                        listSlot.addView(Widgets.section(m, m.getString(R.string.popular_songs)));
-                        int shown = Math.min(5, tracks.size());
+                        listSlot.addView(Widgets.section(m, d.channel
+                                ? m.getString(R.string.channel_uploads) + "  " + tracks.size()
+                                : m.getString(R.string.popular_songs)));
+                        int shown = Math.min(d.channel ? 10 : 5, tracks.size());
                         for (int i = 0; i < tracks.size(); i++) {
                             final int idx = i;
                             Widgets.Item tr = tracks.get(i);
@@ -3849,6 +3851,13 @@ final class Pages {
                             results.addView(entityRow(m, top), Widgets.MW);
                         }
                     }
+                    // a channel named exactly like the query (an uploader, a fan / cover channel) is what was searched for:
+                    // it goes right under the top result; other channels follow the playlists
+                    List<Widgets.Item> otherChannels = new ArrayList<>(bundle.channels);
+                    if (!otherChannels.isEmpty() && YouTubeMusic.normName(q).equals(YouTubeMusic.normName(otherChannels.get(0).title))) {
+                        results.addView(Widgets.section(m, m.getString(R.string.channels)));
+                        results.addView(entityRow(m, otherChannels.remove(0)), Widgets.MW);
+                    }
                     if (!bundle.tracks.isEmpty()) {
                         // "노래 >": the full song list opens on its own page and keeps loading as you scroll
                         results.addView(Widgets.sectionMore(m, m.getString(R.string.songs), v -> {
@@ -3878,6 +3887,7 @@ final class Pages {
                         }
                     }
                     rail(R.string.playlists, bundle.playlists);
+                    rail(R.string.channels, otherChannels);
                 });
                 return;
             }

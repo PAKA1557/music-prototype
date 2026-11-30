@@ -513,4 +513,7 @@
     <string name="ytm_radio_of">%1$s のラジオ</string>
     <string name="av_audio">曲</string>
     <string name="av_video">動画</string>
+    <string name="channels">チャンネル</string>
+    <string name="channel_uploads">アップロード動画</string>
+    <string name="n_videos">動画 %1$d 本</string>
 </resources>

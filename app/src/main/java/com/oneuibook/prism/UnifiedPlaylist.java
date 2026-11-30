@@ -88,6 +88,7 @@ final class UnifiedPlaylist {
             t.artistUri = artistUri.isEmpty() ? null : artistUri;
             t.albumUri = albumUri.isEmpty() ? null : albumUri;
             t.duration = durationMs > 0 ? durationMs : 210_000L;
+            t.durationGuessed = durationMs <= 0;
             return t;
         }
 

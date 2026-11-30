@@ -520,4 +520,7 @@
     <string name="ytm_radio_of">%1$s Radio</string>
     <string name="av_audio">Song</string>
     <string name="av_video">Video</string>
+    <string name="channels">Channels</string>
+    <string name="channel_uploads">Uploads</string>
+    <string name="n_videos">%1$d videos</string>
 </resources>

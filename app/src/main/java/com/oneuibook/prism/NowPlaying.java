@@ -1995,7 +1995,7 @@ final class NowPlaying extends FrameLayout {
         if (t.artistUri != null && !t.artistUri.isEmpty()) {
             e.add(new GlassMenu.Entry(c.getString(R.string.go_artist), Icons.ARTIST, false, () -> { close(); main.openUri(t.artistUri, t.artist); }));
         } else if (YouTubeMusic.isYtm(t) && t.artist != null && !t.artist.isEmpty() && !"YouTube Music".equals(t.artist)) {
-            e.add(new GlassMenu.Entry(c.getString(R.string.go_artist), Icons.ARTIST, false, () -> { close(); main.openYtmArtistByName(t.artist); }));
+            e.add(new GlassMenu.Entry(c.getString(R.string.go_artist), Icons.ARTIST, false, () -> { close(); main.openYtmArtistByName(t.artist, t.uri); }));
         }
         if (!Player.local()) {
             e.add(new GlassMenu.Entry(c.getString(Player.liked ? R.string.unlike : R.string.like), Player.liked ? Icons.HEART_FILL : Icons.HEART, false, Player::toggleLike));
@@ -2033,7 +2033,7 @@ final class NowPlaying extends FrameLayout {
         }
         if (YouTubeMusic.isYtm(t) && t.artist != null && !t.artist.isEmpty() && !"YouTube Music".equals(t.artist)) {
             close();
-            main.openYtmArtistByName(t.artist);
+            main.openYtmArtistByName(t.artist, t.uri);
         }
     }
 

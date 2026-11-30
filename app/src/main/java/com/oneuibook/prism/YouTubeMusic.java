@@ -360,6 +360,8 @@ final class YouTubeMusic {
         String meta = "";
         String image = "";
         String artistBrowseId = "";
+        /** A YouTube channel (no YouTube Music artist page): its tracks are the channel's own uploads. */
+        boolean channel;
         final List<Widgets.Item> tracks = new ArrayList<>();
         final Map<String, List<Widgets.Item>> shelves = new LinkedHashMap<>();
     }
@@ -371,13 +373,15 @@ final class YouTubeMusic {
         final List<Widgets.Item> artists = new ArrayList<>();
         final List<Widgets.Item> albums = new ArrayList<>();
         final List<Widgets.Item> playlists = new ArrayList<>();
+        /** YouTube channels named like the query (uploaders, fan / cover channels), from YouTube's channel search. */
+        final List<Widgets.Item> channels = new ArrayList<>();
         boolean geoBlocked;
         String geoReason = "";
         /** Continuation token of the Songs-filtered search, for "Show more". Empty when there are no more pages. */
         String songsCont = "";
         boolean isEmpty() {
             return topResult == null && tracks.isEmpty() && videos.isEmpty()
-                    && artists.isEmpty() && albums.isEmpty() && playlists.isEmpty();
+                    && artists.isEmpty() && albums.isEmpty() && playlists.isEmpty() && channels.isEmpty();
         }
     }
 
@@ -824,6 +828,7 @@ final class YouTubeMusic {
         JSONObject cl = body == null ? null : body.optJSONObject("context");
         cl = cl == null ? null : cl.optJSONObject("client");
         boolean android = cl != null && "ANDROID_MUSIC".equals(cl.optString("clientName"));
+        boolean web = cl != null && "WEB".equals(cl.optString("clientName"));
         HttpURLConnection c = YtmVpn.openConnection(url);
         c.setInstanceFollowRedirects(false);
         c.setRequestMethod("POST");
@@ -838,6 +843,10 @@ final class YouTubeMusic {
             c.setRequestProperty("X-YouTube-Client-Name", "21");
             c.setRequestProperty("X-YouTube-Client-Version", cl.optString("clientVersion"));
             c.setRequestProperty("User-Agent", cl.optString("userAgent"));
+        } else if (web) {
+            c.setRequestProperty("X-YouTube-Client-Name", "1");
+            c.setRequestProperty("X-YouTube-Client-Version", cl.optString("clientVersion"));
+            if (userAgent != null) c.setRequestProperty("User-Agent", userAgent);
         } else {
             c.setRequestProperty("X-YouTube-Client-Name", "67");
             c.setRequestProperty("X-YouTube-Client-Version", clientVersion());
@@ -1220,6 +1229,7 @@ final class YouTubeMusic {
                 return r;
             } catch (Exception e) { return null; }
         });
+        java.util.concurrent.Future<List<Widgets.Item>> fChannels = IO.submit(() -> gl == null ? searchChannelsSync(cleanQ, 12) : new ArrayList<Widgets.Item>());
         JSONObject allRes = null, songsRes = null;
         try { allRes = fAll.get(12, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception ignored) {}
         try { songsRes = fSongs.get(12, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception ignored) {}
@@ -1243,6 +1253,13 @@ final class YouTubeMusic {
                 b.tracks.add(0, it);
             }
         } catch (Exception ignored) {}
+        try {
+            for (Widgets.Item ch : fChannels.get(8, java.util.concurrent.TimeUnit.SECONDS)) {
+                // an artist already listed (same channel) isn't repeated as a channel
+                if (containsId(b.artists, ch.id) || (b.topResult != null && ch.id.equals(normalizeArtistBrowseId(b.topResult.id)))) continue;
+                b.channels.add(ch);
+            }
+        } catch (Exception ignored) {}
         // If songs are still empty but videos were found, promote videos into tracks so playback is never dead
         if (b.tracks.isEmpty() && !b.videos.isEmpty()) {
             b.tracks.addAll(b.videos);
@@ -1252,6 +1269,123 @@ final class YouTubeMusic {
             b.geoBlocked = true;
         }
         return b;
+    }
+
+    // ---------------------------------------------------------------- YouTube channels
+    /** YouTube's own web client: YouTube Music's search has no channel filter and barely indexes small channels. */
+    static final String WEB_CLIENT_VERSION = "2.20261124.01.00";
+    /** YouTube search filter "Type: Channel". */
+    static final String SEARCH_PARAMS_CHANNELS = "EgIQAg%3D%3D";
+
+    private static JSONObject webContext() throws Exception {
+        String hl = Locale.getDefault().getLanguage();
+        String gl = app == null ? "KR" : YtmVpn.effectiveGl(app);
+        return new JSONObject().put("client", new JSONObject()
+                .put("clientName", "WEB")
+                .put("clientVersion", WEB_CLIENT_VERSION)
+                .put("hl", hl == null || hl.isEmpty() ? "ko" : hl)
+                .put("gl", gl == null || gl.isEmpty() ? "KR" : gl));
+    }
+
+    /** Channels matching {@code query}, best match first (blocking; worker thread). Opened as channel pages. */
+    static List<Widgets.Item> searchChannelsSync(String query, int max) {
+        List<Widgets.Item> out = new ArrayList<>();
+        if (query == null || query.trim().isEmpty() || testFixtures != null) return out;
+        try {
+            JSONObject req = new JSONObject().put("context", webContext()).put("query", query.trim()).put("params", SEARCH_PARAMS_CHANNELS);
+            JSONObject res = postJson(API_BASE + "search?prettyPrint=false", req, null, false);
+            if (res != null) parseChannelSearch(res, out, max);
+        } catch (Exception ignored) {}
+        // a channel named exactly like the query goes first, whatever YouTube's ranking
+        String q = normName(query);
+        List<Widgets.Item> exact = new ArrayList<>();
+        for (Widgets.Item it : out) if (!q.isEmpty() && q.equals(normName(it.title))) exact.add(it);
+        out.removeAll(exact);
+        out.addAll(0, exact);
+        return out;
+    }
+
+    /** channelRenderer rows of a YouTube (web client) search response. */
+    static void parseChannelSearch(JSONObject res, List<Widgets.Item> out, int max) {
+        List<JSONObject> rows = new ArrayList<>();
+        collectByKey(res, "channelRenderer", rows);
+        for (JSONObject r : rows) {
+            if (out.size() >= max) break;
+            String id = r.optString("channelId", "");
+            String title = extractText(r.optJSONObject("title"));
+            if (!id.startsWith("UC") || title.isEmpty() || containsId(out, id)) continue;
+            // subscriberCountText holds the @handle, videoCountText the subscriber count (YouTube's own labels)
+            String handle = extractText(r.optJSONObject("subscriberCountText"));
+            String subs = extractText(r.optJSONObject("videoCountText"));
+            StringBuilder sub = new StringBuilder();
+            for (String x : new String[]{handle, subs}) {
+                if (x == null || x.isEmpty()) continue;
+                if (sub.length() > 0) sub.append(" · ");
+                sub.append(x);
+            }
+            String img = "";
+            JSONObject th = r.optJSONObject("thumbnail");
+            JSONArray ts = th == null ? null : th.optJSONArray("thumbnails");
+            if (ts != null && ts.length() > 0) img = ts.optJSONObject(ts.length() - 1).optString("url", "");
+            if (img.startsWith("//")) img = "https:" + img;
+            img = img.replaceAll("=s\\d+-", "=s544-");
+            Widgets.Item it = new Widgets.Item();
+            it.type = "ytm_artist";
+            it.id = id;
+            it.uri = "ytm:browse:" + id;
+            it.title = title;
+            it.subtitle = sub.toString();
+            it.image = img;
+            out.add(it);
+        }
+    }
+
+    /**
+     * A channel's own uploads, newest first (its "UU…" uploads list played as a queue, which YouTube Music serves
+     * for any channel; the page's "Videos" shelf only shows 10). Rows by other channels are dropped. Worker thread.
+     */
+    static List<Widgets.Item> fetchChannelUploadsSync(String channelId, int limit) {
+        List<Widgets.Item> out = new ArrayList<>();
+        String cid = normalizeArtistBrowseId(channelId);
+        if (!cid.startsWith("UC") || cid.length() < 10 || testFixtures != null) return out;
+        String uploads = "UU" + cid.substring(2);
+        String cont = "";
+        try {
+            for (int page = 0; page < 12 && out.size() < limit; page++) {
+                JSONObject req = new JSONObject().put("context", webRemixContext()).put("playlistId", uploads)
+                        .put("enablePersistentPlaylistPanel", true).put("isAudioOnly", true);
+                if (!cont.isEmpty()) req.put("continuation", cont);
+                JSONObject res = postJsonPreferAuth(API_BASE + "next?prettyPrint=false", req);
+                if (res == null) break;
+                int before = out.size();
+                addChannelRows(res, cid, out, limit);
+                String next = radioContinuation(res);
+                if (next.isEmpty() || next.equals(cont) || out.size() == before) break;
+                cont = next;
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    /** Queue rows of {@code res} uploaded by {@code channelId} (rows naming another channel are left out). */
+    static void addChannelRows(JSONObject res, String channelId, List<Widgets.Item> out, int limit) {
+        List<Player.Track> got = new ArrayList<>();
+        parseRadio(res, got, null, false);
+        for (Player.Track t : got) {
+            if (out.size() >= limit) break;
+            if (t.artistUri != null && t.artistUri.startsWith("ytm:browse:UC") && !t.artistUri.endsWith(channelId)) continue;
+            if (t.artistUri == null || t.artistUri.isEmpty()) t.artistUri = "ytm:browse:" + channelId;
+            if (containsId(out, t.id)) continue;
+            Widgets.Item it = new Widgets.Item();
+            it.type = "ytm_track";
+            it.id = t.id;
+            it.uri = t.uri;
+            it.title = t.name;
+            it.subtitle = t.artist;
+            it.image = t.art;
+            it.track = t;
+            out.add(it);
+        }
     }
 
     // ---------------------------------------------------------------- Artist search
@@ -1560,7 +1694,14 @@ final class YouTubeMusic {
     }
 
     /** Resolves an artist's public YouTube Music channel browseId (UC...) by name when a track lacks artistUri. */
-    static void resolveArtistBrowseId(String artistName, Consumer<String> cb) {
+    static void resolveArtistBrowseId(String artistName, Consumer<String> cb) { resolveArtistBrowseId(artistName, null, cb); }
+
+    /**
+     * The channel of a song that came without an artist link. The song's own queue row is asked first (it links
+     * the uploader); otherwise only an artist or channel named EXACTLY like {@code artistName} is accepted —
+     * a name search for a barely known artist otherwise returns someone else entirely. "" when nothing matches.
+     */
+    static void resolveArtistBrowseId(String artistName, String videoId, Consumer<String> cb) {
         if (artistName == null || artistName.trim().isEmpty()) {
             Spotify.MAIN.post(() -> cb.accept(""));
             return;
@@ -1569,49 +1710,64 @@ final class YouTubeMusic {
         if (testFixtures != null) {
             List<Widgets.Item> list = testFixtures.apply("search:" + clean);
             String found = "";
-            if (list != null) {
-                for (Widgets.Item it : list) {
-                    if ("ytm_artist".equals(it.type) && it.id != null && !it.id.isEmpty()) { found = it.id; break; }
-                }
-            }
+            if (list != null) found = exactArtistId(list, clean);
             final String out = found;
             Spotify.MAIN.post(() -> cb.accept(out));
             return;
         }
+        final String vid = sanitizeVideoId(videoId == null ? "" : videoId);
         IO.execute(() -> {
             String found = "";
             try {
-                JSONObject req = new JSONObject()
-                        .put("context", webRemixContext())
-                        .put("query", clean)
-                        .put("params", "EgWKAQIgAWoKEAMQBBAJEAoQBQ==");
-                JSONObject res = postJsonPreferAuth(API_BASE + "search?prettyPrint=false", req);
-                if (res == null) {
-                    JSONObject req2 = new JSONObject().put("context", webRemixContext()).put("query", clean);
-                    res = postJsonPreferAuth(API_BASE + "search?prettyPrint=false", req2);
-                }
-                if (res != null) {
-                    List<Widgets.Item> all = new ArrayList<>();
-                    extractAnyItemsRecursive(res, all, 20);
-                    for (Widgets.Item it : all) {
-                        if ("ytm_artist".equals(it.type) && it.id != null && !it.id.isEmpty()) {
-                            found = normalizeArtistBrowseId(it.id);
-                            break;
-                        }
-                    }
-                    if (found.isEmpty()) {
-                        for (Widgets.Item it : all) {
-                            if (it.track != null && it.track.artistUri != null && it.track.artistUri.startsWith("ytm:browse:")) {
-                                found = normalizeArtistBrowseId(it.track.artistUri.substring(11));
-                                break;
-                            }
-                        }
+                if (!vid.isEmpty()) found = uploaderOf(vid);
+                if (found.isEmpty()) {
+                    for (String params : new String[]{"EgWKAQIgAWoKEAMQBBAJEAoQBQ==", null}) {
+                        JSONObject req = new JSONObject().put("context", webRemixContext()).put("query", clean);
+                        if (params != null) req.put("params", params);
+                        JSONObject res = postJsonPreferAuth(API_BASE + "search?prettyPrint=false", req);
+                        if (res == null) continue;
+                        List<Widgets.Item> all = new ArrayList<>();
+                        extractAnyItemsRecursive(res, all, 30);
+                        found = exactArtistId(all, clean);
+                        if (!found.isEmpty()) break;
                     }
                 }
+                if (found.isEmpty()) found = exactArtistId(searchChannelsSync(clean, 10), clean);
             } catch (Exception ignored) {}
             final String out = found;
             Spotify.MAIN.post(() -> cb.accept(out));
         });
+    }
+
+    /** The first artist / channel in {@code items} whose name equals {@code name} (ignoring case, spaces, punctuation). */
+    static String exactArtistId(List<Widgets.Item> items, String name) {
+        String want = normName(name);
+        if (want.isEmpty() || items == null) return "";
+        for (Widgets.Item it : items) {
+            if (!"ytm_artist".equals(it.type) || it.id == null || it.id.isEmpty()) continue;
+            if (want.equals(normName(it.title))) return normalizeArtistBrowseId(it.id);
+        }
+        return "";
+    }
+
+    /** The artist / channel linked from this video's own queue row ("" when the row links none). Worker thread. */
+    private static String uploaderOf(String vid) {
+        try {
+            JSONObject req = new JSONObject().put("context", webRemixContext()).put("videoId", vid).put("isAudioOnly", true);
+            JSONObject res = postJsonPreferAuth(API_BASE + "next?prettyPrint=false", req);
+            if (res == null) return "";
+            List<JSONObject> rows = new ArrayList<>();
+            collectRadioRows(res, rows, null);
+            for (JSONObject r : rows) {
+                if (!vid.equals(r.optString("videoId"))) continue;
+                Player.Track t = new Player.Track();
+                enrichTrackLinks(r.optJSONObject("longBylineText"), t);
+                enrichTrackLinks(r.optJSONObject("menu"), t);
+                if (t.artistUri != null && t.artistUri.startsWith("ytm:browse:")) return t.artistUri.substring(11);
+                break;
+            }
+        } catch (Exception ignored) {}
+        return "";
     }
 
     /** Strips library-only MPLA prefix (MPLAUC...) so artist pages load the FULL public channel (albums, singles, related). */
@@ -1665,8 +1821,18 @@ final class YouTubeMusic {
                 if (res != null) {
                     parseDetailResponse(res, d);
                 }
-                // If artist page came back without albums/singles shelves (e.g. topic channel), supplement via YTM search!
-                if ("ytm_artist".equals(d.type) && d.shelves.isEmpty() && d.title != null && !d.title.isEmpty()) {
+                if ("ytm_artist".equals(d.type) && res != null && isChannelPage(res, browseId)) {
+                    // a YouTube channel, not a YouTube Music artist: its own uploads, all of them (the page shows 10)
+                    d.channel = true;
+                    List<Widgets.Item> uploads = fetchChannelUploadsSync(browseId, 200);
+                    if (!uploads.isEmpty()) {
+                        d.tracks.clear();
+                        d.tracks.addAll(uploads);
+                    }
+                }
+                // If artist page came back without albums/singles shelves (e.g. topic channel), supplement via YTM
+                // search — only with albums credited to this artist (a name search also finds everyone else's)
+                if ("ytm_artist".equals(d.type) && !d.channel && d.shelves.isEmpty() && d.title != null && !d.title.isEmpty()) {
                     try {
                         JSONObject sreq = new JSONObject().put("context", webRemixContext()).put("query", d.title);
                         JSONObject sres = postJsonPreferAuth(API_BASE + "search?prettyPrint=false", sreq);
@@ -1676,17 +1842,37 @@ final class YouTubeMusic {
                             List<Widgets.Item> albs = new ArrayList<>();
                             List<Widgets.Item> pls = new ArrayList<>();
                             for (Widgets.Item it : all) {
-                                if ("ytm_album".equals(it.type) && !containsId(albs, it.id)) albs.add(it);
-                                else if ("ytm_playlist".equals(it.type) && !containsId(pls, it.id)) pls.add(it);
+                                if ("ytm_album".equals(it.type) && !containsId(albs, it.id) && creditsArtist(it.subtitle, d.title)) albs.add(it);
                             }
                             if (!albs.isEmpty()) d.shelves.put("앨범", albs);
-                            if (!pls.isEmpty()) d.shelves.put("재생목록", pls);
                         }
                     } catch (Exception ignored) {}
                 }
             } catch (Exception ignored) {}
             Spotify.MAIN.post(() -> cb.accept(d));
         });
+    }
+
+    /**
+     * Whether an artist-type page is really a plain YouTube channel: YouTube Music marks those pages
+     * MUSIC_PAGE_TYPE_USER_CHANNEL and gives them no "Songs" list, only a 10-video shelf.
+     */
+    static boolean isChannelPage(JSONObject res, String browseId) {
+        if (res == null || browseId == null || !normalizeArtistBrowseId(browseId).startsWith("UC")) return false;
+        List<JSONObject> songShelves = new ArrayList<>();
+        collectByKey(res, "musicShelfRenderer", songShelves);
+        if (!songShelves.isEmpty()) return false;
+        List<JSONObject> imm = new ArrayList<>();
+        collectByKey(res, "musicImmersiveHeaderRenderer", imm);
+        return imm.isEmpty();   // artists have the full-bleed immersive header; channels the plain visual one
+    }
+
+    /** Whether an album subtitle ("앨범 • Artist • 2001") names {@code artist}. */
+    static boolean creditsArtist(String subtitle, String artist) {
+        String want = normName(artist);
+        if (want.isEmpty() || subtitle == null) return false;
+        for (String part : subtitle.split("•|·|,|&")) if (want.equals(normName(part))) return true;
+        return false;
     }
 
     static void parseDetailResponse(JSONObject res, DetailData d) {
@@ -1797,6 +1983,8 @@ final class YouTubeMusic {
 
     private static void decorateAlbumTrack(Widgets.Item it, DetailData d, String headerArtist) {
         if (it == null || it.track == null) return;
+        // a playlist's header names whoever made the playlist, not the artist of its songs
+        if (!"ytm_album".equals(d.type) && !"ytm_artist".equals(d.type)) return;
         Player.Track t = it.track;
         if ((t.artist == null || t.artist.isEmpty() || "YouTube Music".equals(t.artist))
                 && headerArtist != null && !headerArtist.isEmpty() && !"YouTube Music".equals(headerArtist)) {
@@ -2225,6 +2413,7 @@ final class YouTubeMusic {
         tr.art = (thumb == null || thumb.isEmpty()) ? ("https://i.ytimg.com/vi/" + videoId + "/hqdefault.jpg") : thumb;
         tr.artSmall = tr.art;
         tr.duration = durationMs > 0 ? durationMs : 210_000L;
+        tr.durationGuessed = durationMs <= 0;
 
         Widgets.Item it = new Widgets.Item();
         it.type = "ytm_track";
@@ -2940,6 +3129,7 @@ final class YouTubeMusic {
         Player.adSkippable = adShowing && adSkippable;
         if (!adShowing && durMs > 1000L && Player.track != null) {
             Player.track.duration = durMs;
+            Player.track.durationGuessed = false;
         }
         if (adShowing) {
             if (adChanged) {
@@ -3106,13 +3296,18 @@ final class YouTubeMusic {
      * {@code alsoKnownAs} collects the counterparts' ids so they are recognised as duplicates later.
      */
     static void parseRadio(JSONObject res, List<Player.Track> out, java.util.Set<String> alsoKnownAs) {
+        parseRadio(res, out, alsoKnownAs, true);
+    }
+
+    /** {@code skipSelected}: leave out the row marked as playing (a radio's seed); a plain list keeps it. */
+    static void parseRadio(JSONObject res, List<Player.Track> out, java.util.Set<String> alsoKnownAs, boolean skipSelected) {
         List<JSONObject> rows = new ArrayList<>();
         collectRadioRows(res, rows, alsoKnownAs);
         for (JSONObject r : rows) {
             String vid = r.optString("videoId", "");
             if (vid.length() != 11) continue;
             // the row marked "selected" is the song the radio was started from, i.e. the one already playing
-            if (r.optBoolean("selected", false)) continue;
+            if (skipSelected && r.optBoolean("selected", false)) continue;
             String title = extractText(r.optJSONObject("title"));
             if (title.isEmpty()) continue;
             String byline = extractText(r.optJSONObject("shortBylineText"));

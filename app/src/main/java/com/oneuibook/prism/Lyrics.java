@@ -118,7 +118,7 @@ final class Lyrics {
         synchronized (CACHE) { CACHE.clear(); MISSING.clear(); generation++; }
         Context ctx = c != null ? c : Img.appContext;
         if (ctx != null) {
-            for (String dirName : new String[]{"lyrics_v4", "lyrics_v5", "lyrics_v6", "lyrics_v7"}) {
+            for (String dirName : new String[]{"lyrics_v4", "lyrics_v5", "lyrics_v6", "lyrics_v7", "lyrics_v8"}) {
                 File d = new File(ctx.getCacheDir(), dirName);
                 File[] fs = d.listFiles();
                 if (fs != null) for (File f : fs) f.delete();
@@ -268,6 +268,9 @@ final class Lyrics {
         String namuTitle = t.name == null ? "" : t.name.trim();
         String namuClean = cleanTitle(namuTitle);
         if (r == null) {
+            // lyrics are matched by length: a stand-in length (the listing gave none) picks another version's
+            // lyrics — e.g. a 3:30 cut for a 4:10 song — so wait for the player's real length first
+            t = withKnownDuration(t);
             if (SRC_NAMU.equals(prio)) {
                 // Namuwiki asked first: its lyrics / translations win when they belong to this song
                 NamuMatch nm = fetchNamuwiki(namuArtist, namuTitle, namuClean);
@@ -303,6 +306,29 @@ final class Lyrics {
         // only results made under the current settings reach the disk cache
         if (dirty && r != null && gen == generation) writeDisk(t.id, r);
         return r;
+    }
+
+    /**
+     * {@code t} with its real length: waits (up to 12 s, worker thread) for the player to report it. If it never
+     * does, the length is left out (0) so providers don't filter by a made-up one.
+     */
+    static Player.Track withKnownDuration(Player.Track t) {
+        if (t == null || !t.durationGuessed) return t;
+        long until = System.currentTimeMillis() + 12_000L;
+        long real = 0;
+        while (System.currentTimeMillis() < until) {
+            Player.Track now = Player.track;
+            if (now != null && java.util.Objects.equals(now.id, t.id) && !now.durationGuessed && now.duration > 1000L) { real = now.duration; break; }
+            if (!t.durationGuessed && t.duration > 1000L) { real = t.duration; break; }
+            if (now == null || !java.util.Objects.equals(now.id, t.id)) break;   // skipped to another song
+            try { Thread.sleep(250); } catch (InterruptedException e) { break; }
+        }
+        Player.Track c = new Player.Track();
+        c.id = t.id; c.uri = t.uri; c.name = t.name; c.artist = t.artist; c.album = t.album;
+        c.albumUri = t.albumUri; c.artistUri = t.artistUri; c.art = t.art; c.artSmall = t.artSmall;
+        c.duration = real;
+        c.durationGuessed = real <= 0;
+        return c;
     }
 
     /** Preferred provider gave plain lyrics: keep them, unless {@code other} is a synced version of the same text. */
@@ -1449,7 +1475,7 @@ final class Lyrics {
     // ---- disk cache (v5: Namuwiki top-priority lyrics + native translation tracks) ----
     private static File file(String id) {
         if (Img.appContext == null) return null;
-        File d = new File(Img.appContext.getCacheDir(), "lyrics_v7");
+        File d = new File(Img.appContext.getCacheDir(), "lyrics_v8");
         d.mkdirs();
         return new File(d, Integer.toHexString(id.hashCode()) + "_" + id.length() + ".json");
     }

@@ -20,6 +20,8 @@ final class Player {
     static final class Track {
         String id, uri, name, artist, album, albumUri, artistUri, art, artSmall;
         long duration;
+        /** {@code duration} is a stand-in (the listing gave none); the player fills in the real one once it loads. */
+        boolean durationGuessed;
         /** On-device songs only: track number within the album (0 = none), disc, and when it was added. */
         int trackNo, disc;
         /** Merged multi-disc album: the album name without "Disc N" (null for ordinary albums). */
