@@ -106,6 +106,7 @@ final class NowPlaying extends FrameLayout {
     private long lastElapsedSec = -1L, lastRemainSec = -1L;
     private String lastBadgeLabel = null;
     private int lastBadgeTier = -1;
+    private boolean lastBadgeActive;
     private boolean tickerRunning;
 
     private final Runnable ticker = new Runnable() {
@@ -1471,21 +1472,23 @@ final class NowPlaying extends FrameLayout {
             lastBadgeLabel = adLbl;
             lastBadgeTier = AudioInfo.TIER_GOLD;
             if (changed) {
-                audioBadge.update(adLbl, AudioInfo.TIER_GOLD);
+                audioBadge.update(adLbl, AudioInfo.TIER_GOLD, false);
                 if (!GlassMenu.isSourceHidden(audioBadge)) audioBadge.setVisibility(VISIBLE);
                 content.requestLayout();
             }
             return;
         }
-        // What the equalizer is doing, in words: the chosen preset ("스튜디오", "내 설정"…) or "원음".
-        // The output detail (codec, bit depth, sample rate) lives in the sheet the badge opens.
-        String label = soundLabel(getContext());
-        boolean show = !label.isEmpty();
-        boolean changed = !label.equals(lastBadgeLabel) || tier != lastBadgeTier;
+        // "EQ": opens the equalizer sheet; dimmed while nothing changes the sound. The output detail (codec,
+        // bit depth, sample rate) and the chosen preset live in the sheet it opens.
+        String label = "EQ";
+        boolean active = soundActive(getContext());
+        boolean show = true;
+        boolean changed = !label.equals(lastBadgeLabel) || tier != lastBadgeTier || active != lastBadgeActive;
         lastBadgeLabel = label;
         lastBadgeTier = tier;
+        lastBadgeActive = active;
         if (changed) {
-            audioBadge.update(label, tier);
+            audioBadge.update(label, tier, !active);
             if (!GlassMenu.isSourceHidden(audioBadge)) {
                 audioBadge.setVisibility(show ? VISIBLE : GONE);
             }
@@ -1493,7 +1496,13 @@ final class NowPlaying extends FrameLayout {
         }
     }
 
-    /** The badge text: the tone preset, else the 10-band preset, else "원음". */
+    /** Something in the equalizer is changing the sound right now. */
+    static boolean soundActive(Context c) {
+        if (BitPerfect.activeRate > 0) return false;
+        return Tone.enabled(c) || Eq.on(c) || BitPerfect.mono(c) || BitPerfect.crossfeed(c) || BitPerfect.replayGain(c);
+    }
+
+    /** The chosen preset in words: the tone preset, else the 10-band preset, else "원음" (shown in the sheet). */
     static String soundLabel(Context c) {
         if (Tone.enabled(c) && BitPerfect.activeRate <= 0) return Tone.presetName(c);
         if (Eq.on(c) && BitPerfect.activeRate <= 0) return Eq.presetName(c);
@@ -2203,11 +2212,14 @@ final class NowPlaying extends FrameLayout {
 
         boolean hasText() { return text != null && !text.isEmpty(); }
 
-        void update(String t, int newTier) {
+        private boolean dim;
+
+        void update(String t, int newTier, boolean dimmed) {
             if (t == null) t = "";
-            if (t.equals(text) && newTier == tier) return;
+            if (t.equals(text) && newTier == tier && dimmed == dim) return;
             text = t;
             tier = newTier;
+            dim = dimmed;
             requestLayout();
             invalidate();
         }
@@ -2221,6 +2233,12 @@ final class NowPlaying extends FrameLayout {
 
         @Override protected void onDraw(Canvas c) {
             if (text.isEmpty() || getWidth() <= 0) return;
+            int layer = dim ? c.saveLayerAlpha(0, 0, getWidth(), getHeight(), 120) : -1;
+            drawBadge(c);
+            if (layer >= 0) c.restoreToCount(layer);
+        }
+
+        private void drawBadge(Canvas c) {
             float w = getWidth(), h = getHeight(), rad = h / 2f;
             float pad = Ui.dpf(1);
             r.set(pad, pad, w - pad, h - pad);
@@ -2733,6 +2751,8 @@ final class NowPlaying extends FrameLayout {
         private long effectivePos(long rawPos) {
             Player.Track t = Player.track;
             long off = t == null ? 0L : Lyrics.syncOffsetMs(getContext(), t.id);
+            // YouTube Music through the equalizer's chain is heard a little after the player's clock
+            if (Player.ytm()) off -= YouTubeMusic.fxLatencyMs;
             return Math.max(0L, rawPos + off);
         }
 
@@ -2769,10 +2789,8 @@ final class NowPlaying extends FrameLayout {
                 }
                 return Ui.clamp(filled / totalChars, 0f, 1f);
             }
-            long start = line.time;
-            long end = line.endTime > start ? line.endTime
-                    : (idx + 1 < res.lines.size() ? res.lines.get(idx + 1).time : start + 4000L);
-            return Ui.clamp((pos - start) / (float) Math.max(250L, end - start), 0f, 1f);
+            // only the line's start is known: light the whole line (a sweep at a guessed speed runs ahead of slow singing)
+            return pos >= line.time ? 1f : 0f;
         }
 
         /** Draws the active lyric line filling smoothly left-to-right across all wrapped rows with a soft gradient edge. */

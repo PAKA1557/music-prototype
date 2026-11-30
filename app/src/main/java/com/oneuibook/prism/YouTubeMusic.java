@@ -3288,14 +3288,18 @@ final class YouTubeMusic {
         final double sk = pendingSeekSec;
         final boolean wp = wantPlaying;
         final boolean ab = adBlockEnabled(app);
+        // the page may have been reloaded (a fresh chain) or only moved to the next song (the same chain):
+        // either way it says again where it stands
         view.evaluateJavascript(fxJs() + BRIDGE_JS
                 + "window.__prismSetAdBlock&&window.__prismSetAdBlock(" + ab + ");"
-                + "window.__prismSyncTarget&&window.__prismSyncTarget('" + vid + "'," + sk + "," + g + "," + wp + ");", null);
-        SoundFx.webState = "";
+                + "window.__prismSyncTarget&&window.__prismSyncTarget('" + vid + "'," + sk + "," + g + "," + wp + ");"
+                + "window.__prismFx&&window.__prismFx.resend();", null);
         applyChannelBalance();
     }
 
     private static String fxJsCache;
+    /** How much later than the player's clock the sound is heard because of the equalizer's chain (ms). */
+    static volatile int fxLatencyMs;
 
     /** The equalizer's processing chain for the web player (res/raw/ytm_fx.js). */
     private static String fxJs() {
@@ -3350,6 +3354,11 @@ final class YouTubeMusic {
         @JavascriptInterface public void onFx(String state) {
             SoundFx.webState = state == null ? "" : state;
             Spotify.MAIN.post(Player::notifyAll0);
+        }
+
+        /** Extra delay of the equalizer's chain before the sound is heard (ms); lyrics wait that much. */
+        @JavascriptInterface public void onLatency(int ms) {
+            fxLatencyMs = Math.max(0, Math.min(1000, ms));
         }
 
         /** YouTube's loudness for this song and the level change applied (dB). */

@@ -664,7 +664,9 @@ final class Settings {
 
             // where it is applied right now
             Widgets.Group now = new Widgets.Group(m, null);
-            now.row(Icons.WAVE, Ui.ACCENT, m.getString(R.string.fx_now), Tone.status(m), false, null);
+            nowRow = now.row(Icons.WAVE, Ui.ACCENT, Tone.status(m), null, false, null);
+            View nowTitle = findTitle((ViewGroup) nowRow);
+            if (nowTitle instanceof TextView) ((TextView) nowTitle).setSingleLine(false);
             content.addView(now, Widgets.MW);
 
             // the tone curve and A/B
@@ -725,8 +727,8 @@ final class Settings {
             // level and balance
             Widgets.Group lg = new Widgets.Group(m, m.getString(R.string.fx_level));
             toggleRow(lg, Icons.WAVE, m.getString(R.string.bpa_replaygain), BitPerfect.PREF_REPLAYGAIN, false, () -> Tone.apply(m, true));
-            String lvl = SoundFx.levelStatus(m);
-            if (!lvl.isEmpty()) lg.row(0, 0, lvl, null, false, null);
+            levelRow = lg.row(0, 0, SoundFx.levelStatus(m), null, false, null);
+            levelRow.setVisibility(SoundFx.levelStatus(m).isEmpty() ? View.GONE : View.VISIBLE);
             int curBal = BitPerfect.balance(m);
             View balRow = lg.row(Icons.SLIDERS, Ui.ACCENT, m.getString(R.string.bpa_balance), formatBalance(m, curBal), false, null);
             Widgets.GlassSlider balSl = new Widgets.GlassSlider(m, (curBal + 100) / 200f, 20);
@@ -789,8 +791,42 @@ final class Settings {
             return abLp;
         }
 
+        private View nowRow, levelRow;
+
+        /** Keeps "지금 적용 상태" and "지금 곡: +x dB" current while the page is open. */
+        private final Runnable live = () -> {
+            View nt = nowRow instanceof ViewGroup ? findTitle((ViewGroup) nowRow) : null;
+            if (nt instanceof TextView) {
+                String st = Tone.status(main);
+                if (!st.contentEquals(((TextView) nt).getText())) ((TextView) nt).setText(st);
+            }
+            if (levelRow != null) {
+                String lv = SoundFx.levelStatus(main);
+                View title = levelRow instanceof ViewGroup ? findTitle((ViewGroup) levelRow) : null;
+                if (title instanceof TextView && !lv.contentEquals(((TextView) title).getText())) ((TextView) title).setText(lv);
+                levelRow.setVisibility(lv.isEmpty() ? View.GONE : View.VISIBLE);
+            }
+        };
+
+        /** The row's title text (the first TextView that is not its value). */
+        private static View findTitle(ViewGroup row) {
+            Object value = row.getTag();
+            for (int i = 0; i < row.getChildCount(); i++) {
+                View v = row.getChildAt(i);
+                if (v instanceof TextView && v != value) return v;
+                if (v instanceof ViewGroup) { View f = findTitle((ViewGroup) v); if (f != null && f != value) return f; }
+            }
+            return null;
+        }
+
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            if (!Player.listeners.contains(live)) Player.listeners.add(live);
+        }
+
         @Override protected void onDetachedFromWindow() {
             super.onDetachedFromWindow();
+            Player.listeners.remove(live);
             Tone.setBypassHold(main, false);
         }
 

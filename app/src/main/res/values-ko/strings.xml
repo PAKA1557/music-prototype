@@ -303,7 +303,7 @@
     <string name="bpa_family">%1$s 계열</string>
     <string name="bpa_family_unknown">모델명 미공개</string>
     <string name="bpa_current_device">현재 기기</string>
-    <string name="bpa_hires_glow">재생 중 커버 주변 빛 효과</string>
+    <string name="bpa_hires_glow">커버 이펙트</string>
     <string name="bpa_hires_glow_note">Hi-Res 재생 시 커버 외곽 글로우와 마스터 배경 효과를 표시해요.</string>
     <string name="bpa_engine_attached">DSP 엔진 활성 · %1$s</string>
     <string name="bpa_space">공간감</string>

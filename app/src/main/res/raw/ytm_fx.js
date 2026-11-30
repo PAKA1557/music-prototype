@@ -177,6 +177,7 @@
       var lv = (!by && c.norm && typeof FX.loudDb === 'number') ? Math.max(-12, Math.min(6, -FX.loudDb)) : 0;
       g.level.gain.value = db(lv);
       FX.appliedLevel = lv;
+      FX.sendLevel(false);
       var limOn = !by && ((t.on && t.lim) || lv > 0 || (e.on && e.boost));
       g.lim.ratio.value = limOn ? 10 : 1;
       g.lim.threshold.value = limOn ? -0.4 : 0;
@@ -196,6 +197,34 @@
     try { PrismYtm.onFx(s); } catch (e) {}
   }
 
+  /** Tells the app this song's loudness and the level change in use, whenever either changes. */
+  FX.sendLevel = function (force) {
+    if (!FX.loudVid) return;
+    var lv = FX.appliedLevel || 0;
+    if (!force && FX.sentVid === FX.loudVid && FX.sentLevel === lv) return;
+    FX.sentVid = FX.loudVid; FX.sentLevel = lv;
+    try { PrismYtm.onLoud(FX.loudVid, FX.loudDb, lv); } catch (e) {}
+  };
+
+  /** How much later than the player's clock the sound is heard because of this chain (ms). */
+  function latencyMs() {
+    if (!FX.ctx || !FX.graph) return 0;
+    return Math.round(((FX.ctx.baseLatency || 0) + (FX.ctx.outputLatency || 0)) * 1000);
+  }
+  function sendLatency(force) {
+    var l = latencyMs();
+    if (!force && FX.sentLat !== undefined && Math.abs(l - FX.sentLat) < 10) return;
+    FX.sentLat = l;
+    try { PrismYtm.onLatency(l); } catch (e) {}
+  }
+
+  /** The page was reloaded or the app re-attached: say everything again. */
+  FX.resend = function () {
+    var s = FX.state; FX.state = null; report(s || '');
+    FX.sendLevel(true);
+    sendLatency(true);
+  };
+
   /** Hooks the chain onto the YouTube <video> (once per element). */
   FX.wire = function (v) {
     if (!v) return false;
@@ -209,6 +238,9 @@
       FX.ctx = ctx;
       FX.graph = FX.build(ctx, src, ctx.destination);
       v.__prismFxWired = true;
+      // a new song's data arrives with playback: read its loudness right away instead of on the next tick
+      v.addEventListener('playing', function () { try { FX.tick(); } catch (e) {} });
+      v.addEventListener('loadeddata', function () { try { FX.tick(); } catch (e) {} });
       FX.graph.update(FX.cfg);
       if (ctx.state !== 'running') ctx.resume();
       report('on');
@@ -244,6 +276,10 @@
   FX.tick = function (p, v, vid, ad) {
     v = v || document.querySelector('video.html5-main-video') || document.querySelector('video');
     p = p || document.getElementById('movie_player');
+    if (vid === undefined) {
+      try { vid = (p && p.getVideoData && p.getVideoData() && p.getVideoData().video_id) || ''; } catch (e) { vid = ''; }
+      ad = !!(p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting')));
+    }
     if (!FX.graph && wanted(FX.cfg)) FX.wire(v);
     if (FX.ctx && FX.ctx.state !== 'running' && v && !v.paused) { try { FX.ctx.resume(); } catch (e) {} }
     if (vid && vid !== FX.loudVid && !ad) {
@@ -251,9 +287,10 @@
       if (l !== null) {
         FX.loudVid = vid; FX.loudDb = l;
         if (FX.graph) FX.graph.update(FX.cfg);
-        try { PrismYtm.onLoud(vid, l, FX.appliedLevel || 0); } catch (e) {}
+        else FX.sendLevel(false);
       }
     }
+    sendLatency(false);
     // our own level replaces YouTube's: keep the element at the app's volume while it is on
     if (FX.cfg && FX.cfg.norm && v && !ad && typeof window.__prismVol === 'number') {
       var want = Math.max(0, Math.min(1, window.__prismVol / 100));

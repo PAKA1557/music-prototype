@@ -303,7 +303,7 @@
     <string name="bpa_family">%1$s family</string>
     <string name="bpa_family_unknown">Model number not public</string>
     <string name="bpa_current_device">This device</string>
-    <string name="bpa_hires_glow">Glow around the cover while playing</string>
+    <string name="bpa_hires_glow">Cover effect</string>
     <string name="bpa_hires_glow_note">Shows the cover glow aura (Gold / Blue / Rainbow) and luxury Master backdrop during Hi-Res playback.</string>
     <string name="bpa_engine_attached">DSP engine active · %1$s</string>
     <string name="bpa_space">Width</string>

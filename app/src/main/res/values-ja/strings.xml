@@ -303,7 +303,7 @@
     <string name="bpa_family">%1$s 系</string>
     <string name="bpa_family_unknown">型番未公開</string>
     <string name="bpa_current_device">現在の端末</string>
-    <string name="bpa_hires_glow">再生中にカバーの周りを光らせる</string>
+    <string name="bpa_hires_glow">カバーエフェクト</string>
     <string name="bpa_hires_glow_note">Hi-Res 再生時のジャケット周囲グロー（ゴールド・ブルー・レインボー）とマスター背景を表示します。</string>
     <string name="bpa_engine_attached">DSP エンジン有効 · %1$s</string>
     <string name="bpa_space">広がり</string>

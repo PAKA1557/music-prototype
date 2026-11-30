@@ -118,7 +118,7 @@ final class Lyrics {
         synchronized (CACHE) { CACHE.clear(); MISSING.clear(); generation++; }
         Context ctx = c != null ? c : Img.appContext;
         if (ctx != null) {
-            for (String dirName : new String[]{"lyrics_v4", "lyrics_v5", "lyrics_v6", "lyrics_v7", "lyrics_v8"}) {
+            for (String dirName : new String[]{"lyrics_v4", "lyrics_v5", "lyrics_v6", "lyrics_v7", "lyrics_v8", "lyrics_v9"}) {
                 File d = new File(ctx.getCacheDir(), dirName);
                 File[] fs = d.listFiles();
                 if (fs != null) for (File f : fs) f.delete();
@@ -280,6 +280,11 @@ final class Lyrics {
                 // another provider asked first: its synced lyrics win; its plain lyrics win unless a synced
                 // version of the same text exists elsewhere (then that one supplies the timing)
                 Result first = lookupOne(ctx, t, prio, wantKoSub);
+                if (first != null && first.synced && wordCoverage(first) < 0.6f && !SRC_NETEASE.equals(prio) && isProviderEnabled(ctx, SRC_NETEASE)) {
+                    // the chosen provider only times lines: NetEase's word-by-word version of the same lyrics, if it has one
+                    Result ne = lookupOne(ctx, t, SRC_NETEASE, wantKoSub);
+                    first = preferWordTimed(first, ne);
+                }
                 if (first != null && first.synced) r = first;
                 else {
                     Result other = lookup(ctx, t, wantKoSub, prio);
@@ -428,8 +433,17 @@ final class Lyrics {
         Result plainFallback = null;
 
         // 1) LRCLIB
+        Result netEase = null;
+        boolean netEaseAsked = false;
         if (isProviderEnabled(c, SRC_LRCLIB) && !SRC_LRCLIB.equals(skip)) {
             Result r = lookupLrclib(artist, name, clean, t.album, durSec);
+            if (r != null && r.synced && wordCoverage(r) < 0.6f && isProviderEnabled(c, SRC_NETEASE) && !SRC_NETEASE.equals(skip)) {
+                // LRCLIB only knows when each line starts; NetEase often has the same lyrics word by word
+                netEaseAsked = true;
+                netEase = lookupNetEase(artist, name, clean, t.duration, wantKoSub);
+                Result better = preferWordTimed(r, netEase);
+                if (better != r) { r = better; netEase = null; }
+            }
             if (r != null) {
                 if (wantKoSub) extractDualKoreanLines(r);
                 if (r.synced) {
@@ -441,7 +455,7 @@ final class Lyrics {
 
         // 2) NetEase Cloud Music (YRC word-sync + LRC + native Korean tlyric)
         if (isProviderEnabled(c, SRC_NETEASE) && !SRC_NETEASE.equals(skip)) {
-            Result r = lookupNetEase(artist, name, clean, t.duration, wantKoSub);
+            Result r = netEaseAsked ? netEase : lookupNetEase(artist, name, clean, t.duration, wantKoSub);
             if (r != null) {
                 if (wantKoSub) extractDualKoreanLines(r);
                 if (r.synced) {
@@ -1513,7 +1527,7 @@ final class Lyrics {
     // ---- disk cache (v5: Namuwiki top-priority lyrics + native translation tracks) ----
     private static File file(String id) {
         if (Img.appContext == null) return null;
-        File d = new File(Img.appContext.getCacheDir(), "lyrics_v8");
+        File d = new File(Img.appContext.getCacheDir(), "lyrics_v9");
         d.mkdirs();
         return new File(d, Integer.toHexString(id.hashCode()) + "_" + id.length() + ".json");
     }
@@ -1585,6 +1599,33 @@ final class Lyrics {
         return Math.max(2000L, Math.min(6800L, est));
     }
 
+    /** A gap between two lines this long is an instrumental break even when the lyrics don't mark it. */
+    static final long LONG_BREAK_MS = 10_000L;
+
+    /** Share of lines that carry their own word timing. */
+    static float wordCoverage(Result r) {
+        if (r == null || r.lines.isEmpty()) return 0f;
+        int n = 0;
+        for (Line l : r.lines) if (l.words != null && !l.words.isEmpty()) n++;
+        return n / (float) r.lines.size();
+    }
+
+    /**
+     * {@code wordTimed} when it has word timing and is clearly the same lyrics as {@code lineOnly} (similar line
+     * count, first lines starting within 1.5 s of each other); otherwise {@code lineOnly}.
+     */
+    static Result preferWordTimed(Result lineOnly, Result wordTimed) {
+        if (wordTimed == null || !wordTimed.synced || wordCoverage(wordTimed) < 0.6f) return lineOnly;
+        if (lineOnly == null || !lineOnly.synced) return wordTimed;
+        int a = lineOnly.lines.size(), b = wordTimed.lines.size();
+        if (a == 0 || b < a * 0.7f || b > a * 1.4f) return lineOnly;
+        int n = Math.min(3, Math.min(a, b));
+        for (int i = 0; i < n; i++) {
+            if (Math.abs(lineOnly.lines.get(i).time - wordTimed.lines.get(i).time) > 1500L) return lineOnly;
+        }
+        return wordTimed;
+    }
+
     static Result finalizeEndTimes(Result r, long trackDurationMs) {
         if (r == null || !r.synced || r.lines.isEmpty()) return r;
         // Pass 1: collapse explicit blank/interlude timestamp lines (e.g. "[01:24.00] ") into the previous line's endTime!
@@ -1628,9 +1669,11 @@ final class Lyrics {
             long est = estimateVocalDurationMs(cur.text);
             if (next > cur.time) {
                 long gap = next - cur.time;
-                // If there is a clear instrumental interlude (> est + 2.2s), end vocal fill at cur.time + est!
-                if (gap > est + 2200L) {
-                    cur.endTime = cur.time + est;
+                // Only the line's start is known. A guess from its letters ("Ayy, ayy, ayy, ayy" = 2.5 s) ends long
+                // before a slow line is sung, so the line simply lasts until the next one; only a real break
+                // (10 s or more) gets an end, generously after the line, for the interlude dots.
+                if (gap >= LONG_BREAK_MS) {
+                    cur.endTime = cur.time + Math.max(6000L, Math.min(gap - 2500L, est * 2));
                 } else {
                     cur.endTime = next;
                 }

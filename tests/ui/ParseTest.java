@@ -345,4 +345,30 @@ public class ParseTest {
         // only credits: nothing to show
         assertNull(Lyrics.stripCredits(Lyrics.parse("[00:00.00]作词 : A\n[00:01.00]作曲 : B", "")));
     }
+
+    @Test public void lineOnlyLyricsAreNotGivenGuessedEnds() {
+        // Sunflower-like: slow short lines a few seconds apart, then a long instrumental break
+        Lyrics.Result r = Lyrics.parse("[00:09.50]Ayy, ayy, ayy, ayy\n[00:16.20]Ooh, ooh, ooh, ohh\n"
+                + "[00:22.80]Needless to say, I keep her in check\n[00:50.00]Then you're left in the dust", "");
+        Lyrics.finalizeEndTimes(r, 158_000L);
+        // short gaps: the line lasts until the next one (no early "..." in the middle of singing)
+        assertEquals(16_200L, r.lines.get(0).endTime);
+        assertEquals(22_800L, r.lines.get(1).endTime);
+        // a 27 s gap: an end well after the line, before the next one
+        long e = r.lines.get(2).endTime;
+        assertTrue("end after the line has had time", e >= 22_800L + 6000L);
+        assertTrue("end before the next line", e <= 50_000L - 2500L);
+    }
+
+    @Test public void wordTimedVersionOfTheSameLyricsIsPreferred() {
+        Lyrics.Result line = Lyrics.parse("[00:09.50]Ayy, ayy, ayy, ayy\n[00:16.20]Ooh, ooh, ooh, ohh\n[00:22.80]Needless to say", "");
+        Lyrics.Result words = Lyrics.parseYrc("[9600,5000](9600,1200,0)Ayy, (10800,1300,0)ayy, (12100,1300,0)ayy, (13400,1200,0)ayy\n"
+                + "[16300,5000](16300,1200,0)Ooh, (17500,1200,0)ooh, (18700,1200,0)ooh, (19900,1300,0)ohh\n"
+                + "[22900,4000](22900,900,0)Needless (23800,600,0)to (24400,800,0)say");
+        assertSame(words, Lyrics.preferWordTimed(line, words));
+        // a different song / version (starts 4 s later): keep the line-timed one
+        Lyrics.Result other = Lyrics.parseYrc("[13600,5000](13600,1200,0)Ayy\n[20300,5000](20300,1200,0)Ooh\n[26900,4000](26900,900,0)Needless");
+        assertSame(line, Lyrics.preferWordTimed(line, other));
+        assertSame(line, Lyrics.preferWordTimed(line, null));
+    }
 }

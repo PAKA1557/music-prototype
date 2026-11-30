@@ -122,6 +122,24 @@ if (require.main === module) (async () => {
   r = await measure(page, { tone: { on: true, cuts, gains: new Array(12).fill(0), width: 1.3 } }, { freqs: [500] });
   check('width centre unchanged', r[500][0], 0, 0.2);
 
+  // 10) the app hears the state again after a page change, and every level change
+  const calls = await page.evaluate(() => {
+    const log = [];
+    window.PrismYtm = { onFx: s => log.push('fx:' + s), onLoud: (v, d, a) => log.push('loud:' + v + ':' + a), onLatency: ms => log.push('lat:' + ms) };
+    const FX = window.__prismFx;
+    FX.state = 'on';
+    FX.resend();
+    FX.loudVid = 'abc'; FX.loudDb = -3; FX.appliedLevel = 0;
+    FX.sendLevel(false);
+    FX.appliedLevel = 3; FX.sendLevel(false);      // per-song level switched on mid-song
+    FX.sendLevel(false);                           // nothing new: nothing sent
+    return log;
+  });
+  const want = ['fx:on', 'lat:0', 'loud:abc:0', 'loud:abc:3'];
+  const okCalls = JSON.stringify(calls) === JSON.stringify(want);
+  if (!okCalls) fails++;
+  console.log(`${okCalls ? 'ok  ' : 'FAIL'} reports: ${JSON.stringify(calls)}`);
+
   await browser.close();
   console.log(fails ? `${fails} FAILED` : 'ALL OK');
   process.exit(fails ? 1 : 0);
