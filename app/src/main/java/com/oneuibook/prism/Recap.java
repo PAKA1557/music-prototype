@@ -108,45 +108,58 @@ final class Recap {
         } catch (Exception ignored) {}
     }
 
-    /** Records a track play into the on-device Recap store (used for Local & YouTube Music). */
-    static void recordPlay(Context c, Player.Track t) {
-        if (t == null || t.id == null || t.name == null || t.name.isEmpty()) return;
-        Context ctx = c != null ? c : Img.appContext;
-        if (ctx == null) return;
-        final String ym = currentYm();
-        final long now = System.currentTimeMillis();
-        final long dur = t.duration > 10_000L ? t.duration : 195_000L;
-        Spotify.IO.execute(() -> {
-            synchronized (LOCK) {
-                List<Entry> list = loadLocked(ctx);
-                Entry hit = null;
-                for (Entry e : list) {
-                    if (t.id.equals(e.id) && ym.equals(e.ym)) { hit = e; break; }
-                }
-                if (hit == null) {
-                    hit = new Entry();
-                    hit.id = t.id;
-                    hit.uri = t.uri;
-                    hit.name = t.name;
-                    hit.artist = t.artist == null ? "" : t.artist;
-                    hit.album = t.album == null ? "" : t.album;
-                    hit.art = t.artSmall != null ? t.artSmall : t.art;
-                    hit.durationMs = dur;
-                    hit.ym = ym;
-                    list.add(hit);
-                }
-                hit.plays++;
-                hit.listenedMs += dur;
-                hit.lastPlayedAt = now;
-                if (hit.art == null || hit.art.isEmpty()) hit.art = t.artSmall != null ? t.artSmall : t.art;
-                // Keep store compact (up to 600 monthly-track buckets)
-                if (list.size() > 600) {
-                    list.sort((x, y) -> Long.compare(y.lastPlayedAt, x.lastPlayedAt));
-                    while (list.size() > 500) list.remove(list.size() - 1);
-                }
-                saveLocked(ctx);
+    /**
+     * Older month-by-month counts (before exact recording began), for backups. These were counted when a song was
+     * loaded, with the whole song length as time heard, and the oldest months were trimmed, so they are estimates.
+     */
+    static JSONArray exportLegacy(Context c) {
+        JSONArray a = new JSONArray();
+        synchronized (LOCK) {
+            for (Entry e : loadLocked(c)) {
+                try {
+                    a.put(new JSONObject().put("id", e.id).put("uri", e.uri).put("name", e.name).put("artist", e.artist)
+                            .put("album", e.album).put("art", e.art == null ? "" : e.art).put("dur", e.durationMs)
+                            .put("plays", e.plays).put("ms", e.listenedMs).put("ts", e.lastPlayedAt).put("ym", e.ym));
+                } catch (Exception ignored) {}
             }
-        });
+        }
+        return a;
+    }
+
+    /** Restores older monthly counts from a backup; a song-month already here is kept, so re-importing adds nothing. */
+    static void importLegacy(Context c, JSONArray a) {
+        if (a == null) return;
+        synchronized (LOCK) {
+            List<Entry> list = loadLocked(c);
+            java.util.Set<String> have = new java.util.HashSet<>();
+            for (Entry e : list) have.add(e.id + "|" + e.ym);
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.optJSONObject(i);
+                if (o == null || o.optString("id").isEmpty() || o.optString("ym").isEmpty()) continue;
+                if (!have.add(o.optString("id") + "|" + o.optString("ym"))) continue;
+                Entry e = new Entry();
+                e.id = o.optString("id");
+                e.uri = o.optString("uri");
+                e.name = o.optString("name");
+                e.artist = o.optString("artist");
+                e.album = o.optString("album");
+                e.art = o.optString("art");
+                e.durationMs = o.optLong("dur", 180_000L);
+                e.plays = o.optInt("plays", 1);
+                e.listenedMs = o.optLong("ms", e.durationMs);
+                e.lastPlayedAt = o.optLong("ts", 0L);
+                e.ym = o.optString("ym");
+                list.add(e);
+            }
+            saveLocked(c);
+        }
+    }
+
+    /** Older monthly counts, read-only (copies). */
+    static List<Entry> legacy(Context c) {
+        List<Entry> out = new ArrayList<>();
+        synchronized (LOCK) { for (Entry e : loadLocked(c)) out.add(copy(e)); }
+        return out;
     }
 
     /** Computes Local/Device Recap summary for period: "month", "year", or "all". */
@@ -167,8 +180,18 @@ final class Recap {
         Map<String, Entry> tracks = new LinkedHashMap<>();
         Map<String, Entry> artists = new LinkedHashMap<>();
         Map<String, Entry> albums = new LinkedHashMap<>();
-        synchronized (LOCK) {
-            List<Entry> list = loadLocked(c);
+        List<Entry> list = new ArrayList<>(legacy(c));
+        Map<String, Listen.Song> songs = Listen.songs();
+        for (Listen.Event ev : Listen.events(true)) {
+            if (!ev.counted()) continue;
+            Listen.Song so = songs.get(ev.id);
+            if (so == null) continue;
+            Entry e = new Entry();
+            e.id = so.id; e.uri = so.uri; e.name = so.name; e.artist = so.artist; e.album = so.album; e.art = so.art;
+            e.durationMs = ev.dur; e.plays = 1; e.listenedMs = ev.ms; e.lastPlayedAt = ev.start; e.ym = Listen.monthOf(ev.start);
+            list.add(e);
+        }
+        {
             for (Entry e : list) {
                 boolean isYtm = (e.uri != null && e.uri.startsWith("ytm:")) || (e.id != null && e.id.startsWith("ytm:"));
                 if ("ytm".equals(source) && !isYtm) continue;

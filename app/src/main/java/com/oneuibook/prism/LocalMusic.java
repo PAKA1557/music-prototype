@@ -400,7 +400,7 @@ final class LocalMusic {
             sync();
         });
         mp.setOnCompletionListener(p -> onComplete());
-        mp.setOnErrorListener((p, w, x) -> { Player.toast(R.string.playback_failed); return true; });
+        mp.setOnErrorListener((p, w, x) -> { Listen.onError(); Player.toast(R.string.playback_failed); return true; });
         mp.prepareAsync();
         boolean changed = Player.track == null || !t.id.equals(Player.track.id);
         Player.track = t;
@@ -409,8 +409,8 @@ final class LocalMusic {
         Player.stamp = SystemClock.elapsedRealtime();
         Player.deviceName = app.getString(R.string.this_device);
         Player.liked = false;
+        Listen.onStart(app, t, seekTo);
         if (changed) {
-            Recap.recordPlay(app, t);
             for (Runnable r : new ArrayList<>(Player.trackListeners)) r.run();
         }
         Player.notifyAll0();
@@ -425,6 +425,7 @@ final class LocalMusic {
     }
 
     private static void onComplete() {
+        Listen.willEnd(Listen.END);
         if (UnifiedPlaylist.onBackendTrackEnded()) return;
         if ("track".equals(Player.repeat)) { start(0); return; }
         if (index + 1 < queue.size()) { index++; start(0); }
@@ -437,7 +438,12 @@ final class LocalMusic {
             index++;
             start(0);
         }
-        else { Player.playing = false; Player.progress = 0; sync(); }
+        else { Listen.onStopped(); Player.playing = false; Player.progress = 0; sync(); }
+    }
+
+    /** The device player is really playing (prepared and not paused). */
+    static boolean audioPlaying() {
+        try { return mp != null && mp.isPlaying(); } catch (IllegalStateException e) { return false; }
     }
 
     private static boolean requestFocus() {

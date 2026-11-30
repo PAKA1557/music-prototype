@@ -830,6 +830,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
         if (result != RESULT_OK || data == null || data.getData() == null) return;
+        if (code == RecapBackup.REQ_IMPORT) { RecapBackup.onPicked(this, data.getData()); return; }
         if (code == 78 && playlistCoverCb != null) {
             java.util.function.Consumer<Uri> cb = playlistCoverCb;
             playlistCoverCb = null;

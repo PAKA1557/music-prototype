@@ -525,4 +525,11 @@
     <string name="n_videos">영상 %1$d개</string>
     <string name="recap_recent_device">최근 듣기 기록</string>
     <string name="recap_official_app_only">최신 공식 리캡은 YouTube Music 앱에서만 열립니다(다른 앱 요청은 YouTube가 거절). 대신 이 앱에서 들은 기록을 보여드려요.</string>
+    <string name="backup_export">감상 기록 백업</string>
+    <string name="backup_import">감상 기록 복원</string>
+    <string name="backup_note">리캡은 이 앱에서 들은 음악으로 만들어지고, 기록은 이 휴대폰에만 있어요. 백업하면 다운로드 폴더에 파일 하나로 저장돼요. 같은 파일을 두 번 복원해도 기록이 늘지 않아요.</string>
+    <string name="backup_failed">백업하지 못했어요: %1$s</string>
+    <string name="backup_saved_title">감상 기록을 백업했어요</string>
+    <string name="backup_imported">복원했어요: 새 재생 기록 %1$d개 추가</string>
+    <string name="backup_import_failed">복원하지 못했어요: %1$s</string>
 </resources>

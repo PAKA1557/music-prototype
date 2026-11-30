@@ -3315,6 +3315,7 @@ final class YouTubeMusic {
     /** Handles YouTube player error / geo-block reported from YtmWebView, diagnosing KR IP accurately. */
     static void handleWebError(int gen, String reason) {
         if (gen != playGen || !isYtm(Player.track)) return;
+        Listen.onError();
         final String msg = reason == null ? "" : reason.trim();
         YtmVpn.diagnosePlaybackFailure(app, msg, krBlocked -> {
             if (gen != playGen) return;
@@ -3708,8 +3709,8 @@ final class YouTubeMusic {
         Player.deviceName = app == null ? "YouTube Music" : app.getString(R.string.this_device);
         Boolean knownLike = Player.LIKED_CACHE.get(t.id);
         Player.liked = knownLike != null && knownLike;
+        Listen.onStart(app, t, seekTo);
         if (changed) {
-            Recap.recordPlay(app, t);
             if (knownLike == null) fetchLikeStatus(t);
             for (Runnable r : new ArrayList<>(Player.trackListeners)) r.run();
         }
@@ -3770,12 +3771,16 @@ final class YouTubeMusic {
     }
 
     private static void onComplete() {
+        Listen.willEnd(Listen.END);
         if (UnifiedPlaylist.onBackendTrackEnded()) return;
         if ("track".equals(Player.repeat)) { start(0); return; }
         if (index + 1 < queue.size()) { index++; start(0); }
         else if ("context".equals(Player.repeat) && !queue.isEmpty()) { index = 0; start(0); }
-        else { wantPlaying = false; Player.playing = false; Player.progress = 0; sync(); }
+        else { Listen.onStopped(); wantPlaying = false; Player.playing = false; Player.progress = 0; sync(); }
     }
+
+    /** The song on now has really begun playing (not just loading). */
+    static boolean audioStarted() { return everStartedGen == playGen; }
 
     static void stopForOther() {
         playGen++;

@@ -536,6 +536,13 @@ final class Settings {
             toggleRow(g, Icons.ARTIST, m.getString(R.string.home_artists), "home_artists", true, m::reloadContent);
             content.addView(g, Widgets.MW);
 
+            // the listening log behind the Recap lives only on this phone: back it up / bring it back
+            Widgets.Group bk = new Widgets.Group(m, m.getString(R.string.recap_title));
+            bk.row(Icons.DOWNLOAD, Ui.ACCENT, m.getString(R.string.backup_export), null, true, v -> RecapBackup.export(m));
+            bk.row(Icons.DOWNLOAD, Ui.ACCENT, m.getString(R.string.backup_import), null, true, v -> RecapBackup.pickImport(m));
+            content.addView(bk, Widgets.MW);
+            content.addView(Widgets.caption(m, m.getString(R.string.backup_note)));
+
             // device music: albums tagged "Name Disc 1", "Name Disc 2"… shown as one album
             Widgets.Group dg = new Widgets.Group(m, m.getString(R.string.source_local));
             toggleRow(dg, Icons.ALBUM, m.getString(R.string.merge_discs), "merge_discs", true, () -> LocalMusic.reload(m, m::reloadContent));
