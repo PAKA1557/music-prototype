@@ -191,6 +191,60 @@ final class Lyrics {
         return MainActivity.prefs(c).getLong("lyr_off_" + trackId, 0L);
     }
 
+    /**
+     * Bluetooth earphones play the sound well after the player's clock (the radio link and the earphones' own
+     * buffer), so the lyrics would run ahead: they are held back by this much (ms, negative = later) while the sound
+     * goes out over Bluetooth. Adjustable from the lyrics menu.
+     */
+    static final long BT_DEFAULT_MS = -220L;
+
+    static long btOffsetMs(Context c) {
+        return c == null ? BT_DEFAULT_MS : MainActivity.prefs(c).getLong("lyr_off_bt", BT_DEFAULT_MS);
+    }
+
+    static void setBtOffsetMs(Context c, long ms) {
+        if (c != null) MainActivity.prefs(c).edit().putLong("lyr_off_bt", Math.max(-1500L, Math.min(500L, ms))).apply();
+    }
+
+    private static long btCheckedAt;
+    private static boolean btOut;
+
+    /** Whether the sound is going out over Bluetooth now (checked at most every two seconds). */
+    static boolean bluetoothOut(Context c) {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (c != null && now - btCheckedAt > 2000L) {
+            btCheckedAt = now;
+            boolean bt = false;
+            try {
+                android.media.AudioManager am = c.getSystemService(android.media.AudioManager.class);
+                // wired or USB headphones take over from Bluetooth when plugged in
+                boolean wired = false;
+                for (android.media.AudioDeviceInfo d : am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)) {
+                    int t = d.getType();
+                    if (t == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || t == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET
+                            || t == android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER) bt = true;
+                    if (t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES || t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET
+                            || t == android.media.AudioDeviceInfo.TYPE_USB_HEADSET) wired = true;
+                }
+                if (wired) bt = false;
+            } catch (Throwable ignored) {}
+            btOut = bt;
+        }
+        return btOut;
+    }
+
+    /**
+     * How far to move the player's clock before matching it against the lyrics: the song's own fine offset, the
+     * Bluetooth delay, and for YouTube Music the equalizer chain's delay (which already counts the output's own
+     * delay, so Bluetooth is then only made up to the larger of the two).
+     */
+    static long playbackOffsetMs(Context c, Player.Track t) {
+        long off = t == null ? 0L : syncOffsetMs(c, t.id);
+        long bt = bluetoothOut(c) ? -btOffsetMs(c) : 0L;   // how much later the sound is heard
+        long fx = Player.ytm() && "on".equals(SoundFx.webState) ? YouTubeMusic.fxLatencyMs : 0L;
+        return off - Math.max(bt, fx);
+    }
+
     static void setSyncOffsetMs(Context c, String trackId, long ms) {
         if (c == null || trackId == null) return;
         MainActivity.prefs(c).edit().putLong("lyr_off_" + trackId, Math.max(-5000L, Math.min(5000L, ms))).apply();

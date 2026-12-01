@@ -2027,6 +2027,18 @@ final class NowPlaying extends FrameLayout {
                 Lyrics.setSyncOffsetMs(c, t.id, curOff + 250L);
                 lyrics.invalidate();
             }));
+            if (Lyrics.bluetoothOut(c)) {
+                // for every song while on Bluetooth: earlier / later
+                long bt = Lyrics.btOffsetMs(c);
+                e.add(new GlassMenu.Entry(c.getString(R.string.lyrics_bt_timing) + " -0.1s (" + String.format(java.util.Locale.US, "%+.2fs", bt / 1000f) + ")", Icons.CLOCK, false, () -> {
+                    Lyrics.setBtOffsetMs(c, bt - 100L);
+                    lyrics.invalidate();
+                }));
+                e.add(new GlassMenu.Entry(c.getString(R.string.lyrics_bt_timing) + " +0.1s", Icons.CLOCK, false, () -> {
+                    Lyrics.setBtOffsetMs(c, bt + 100L);
+                    lyrics.invalidate();
+                }));
+            }
         }
         e.add(new GlassMenu.Entry(c.getString(R.string.aod_title), Icons.AOD, false, main::openAod));
         e.add(new GlassMenu.Entry(c.getString(R.string.eq_title), Icons.WAVE, false, () -> { close(); main.push(new Settings.EqualizerPage(main)); }));
@@ -2749,11 +2761,8 @@ final class NowPlaying extends FrameLayout {
         }
 
         private long effectivePos(long rawPos) {
-            Player.Track t = Player.track;
-            long off = t == null ? 0L : Lyrics.syncOffsetMs(getContext(), t.id);
-            // YouTube Music through the equalizer's chain is heard a little after the player's clock
-            if (Player.ytm()) off -= YouTubeMusic.fxLatencyMs;
-            return Math.max(0L, rawPos + off);
+            // the sound is heard after the player's clock (Bluetooth, the equalizer chain): the lyrics wait for it
+            return Math.max(0L, rawPos + Lyrics.playbackOffsetMs(getContext(), Player.track));
         }
 
         void setPosition(long rawPos) {

@@ -322,6 +322,7 @@
     <string name="exp_fresh_tracks">おすすめのトラック</string>
     <string name="exp_discover_albums">好みのアルバム</string>
     <string name="lyrics_sync_offset">同期微調整</string>
+    <string name="lyrics_bt_timing">Bluetoothタイミング (全曲)</string>
     <string name="lyrics_ko_trans">韓国語訳字幕を表示</string>
     <string name="lyrics_ko_trans_note">機械翻訳は使わず、歌詞ソース自体に韓国語訳トラックが含まれている場合のみ原詞の下に表示します。</string>
     <string name="lyrics_providers">歌詞ソース</string>
