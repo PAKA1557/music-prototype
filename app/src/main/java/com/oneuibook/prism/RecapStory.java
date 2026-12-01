@@ -487,6 +487,9 @@ final class RecapStory extends FrameLayout {
             });
         }
 
+        nextTheme = RecapFx.SKY;
+        add(null, c -> hookedPage(c, r));
+
         final String[] persona = persona(m, r);
         nextTheme = RecapFx.LAVENDER;
         add(null, c -> {
@@ -656,6 +659,67 @@ final class RecapStory extends FrameLayout {
         else if (r.diversity >= 0.8f) k = 5;                                    // wide taste
         else k = 6;                                                             // steady
         return k;
+    }
+
+    // ------------------------------------------------------------------ what you were hooked on
+
+    /**
+     * The keyboard player playing away, and what the period was spent on: the top artist of each month, or for a
+     * single month its three most played songs.
+     */
+    private static View hookedPage(Context c, RecapStats.Report r) {
+        LinearLayout l = column(c, Gravity.CENTER);
+        l.addView(RecapFx.sticker(c, c.getString(R.string.rc_hooked_kicker), 19f), wide(0));
+        RecapProps.Player player = new RecapProps.Player(c, 300);
+        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(Ui.dp(300), Ui.dp(300));
+        pl.gravity = Gravity.CENTER_HORIZONTAL;
+        pl.topMargin = Ui.dp(10);
+        l.addView(player, pl);
+        LinearLayout list = new LinearLayout(c);
+        list.setOrientation(LinearLayout.VERTICAL);
+        List<String[]> rows = new ArrayList<>();
+        if (r.monthlyArtists.size() >= 2) {
+            List<String> months = new ArrayList<>(r.monthlyArtists.keySet());
+            java.util.Collections.sort(months);
+            for (String ym : months.subList(Math.max(0, months.size() - 4), months.size())) {
+                List<RecapStats.Rank> top = r.monthlyArtists.get(ym);
+                if (top != null && !top.isEmpty()) rows.add(new String[]{monthLabel(ym), top.get(0).name});
+            }
+        } else {
+            for (int i = 0; i < Math.min(3, r.topTracks.size()); i++) {
+                RecapStats.Rank t = r.topTracks.get(i);
+                rows.add(new String[]{String.valueOf(i + 1), t.name + (t.sub == null ? "" : "  ·  " + t.sub)});
+            }
+        }
+        for (int i = 0; i < rows.size(); i++) {
+            LinearLayout row = new LinearLayout(c);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackground(Ui.round(0x40FFFFFF, 16));
+            row.setPadding(Ui.dp(14), Ui.dp(10), Ui.dp(14), Ui.dp(10));
+            TextView k = Ui.text(c, rows.get(i)[0], 15f, Ui.heavy, 0xFFE8304A);
+            k.setMinWidth(Ui.dp(44));
+            row.addView(k);
+            TextView v = Ui.text(c, rows.get(i)[1], 16f, Ui.bold, 0xFFFFFFFF);
+            row.addView(v, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rl.topMargin = Ui.dp(8);
+            list.addView(row, rl);
+            row.setAlpha(0f);
+            row.setTranslationX(Ui.dpf(-24));
+            row.animate().alpha(1f).translationX(0).setStartDelay(900 + i * 220L).setDuration(420).setInterpolator(Ui.DECEL).start();
+        }
+        l.addView(list, wide(6));
+        return l;
+    }
+
+    /** "2026-06" as the short month name of the language ("6월", "Jun", "6月"). */
+    private static String monthLabel(String ym) {
+        try {
+            java.util.Calendar cal = java.util.Calendar.getInstance();
+            cal.set(Integer.parseInt(ym.substring(0, 4)), Integer.parseInt(ym.substring(5, 7)) - 1, 1);
+            return new java.text.SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(Locale.getDefault(), "MMM"),
+                    Locale.getDefault()).format(cal.getTime());
+        } catch (Exception e) { return ym; }
     }
 
     // ------------------------------------------------------------------ bubbles and the comparison

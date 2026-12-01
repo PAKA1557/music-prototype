@@ -7,6 +7,7 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Paint;
 import android.util.LruCache;
 import android.view.View;
 import android.view.ViewGroup;
@@ -238,6 +239,114 @@ final class RecapProps {
                 int w = Math.round(sl.w * s), h = Math.round(sl.h * s);
                 int x = Math.round(sl.cx * s - w / 2f), y = Math.round(sl.cy * s - h / 2f);
                 sl.v.layout(x, y, x + w, y + h);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ the keyboard player
+
+    /**
+     * The keyboard player (prop_piano), playing: both forearms are cut out of the one picture and pressed in turn
+     * around the elbows, the hands keeping their shape (like a rigged model); every press sends a note up off the keys.
+     */
+    static final class Player extends View {
+        // picture coordinates (1254 px): where the arm cut-outs (prop_piano_l / _r, skin only) sit, and the elbow pivots
+        private static final float LX = 227, LY = 575, RX = 608, RY = 563;
+        private static final float LPX = 250, LPY = 655, RPX = 598, RPY = 605;
+        /** Which hands press on each beat: 1 left, 2 right, 3 both. */
+        private static final int[] BEATS = {1, 2, 1, 2, 3, 2, 1, 2, 1, 1, 2, 3};
+        private static final long BEAT_MS = 300;
+
+        private final Bitmap base;
+        private Bitmap left, right;
+        private final float k;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final Paint np = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Matrix mx = new android.graphics.Matrix();
+        private final long born = System.currentTimeMillis();
+        private final List<float[]> notes = new ArrayList<>();   // x, y, born, kind
+        private int lastBeat = -1;
+        private final java.util.Random rnd = new java.util.Random(7);
+
+        Player(Context c, int sizeDp) {
+            super(c);
+            base = bitmap(c, R.drawable.prop_piano, Ui.dp(sizeDp));
+            k = base == null ? 1f : base.getWidth() / 1254f;
+            // the cut-outs at the same scale as the picture
+            left = bitmap(c, R.drawable.prop_piano_l, Math.round(Ui.dp(sizeDp) * 309 / 1254f));
+            right = bitmap(c, R.drawable.prop_piano_r, Math.round(Ui.dp(sizeDp) * 297 / 1254f));
+            np.setTypeface(Ui.heavy);
+            np.setTextAlign(Paint.Align.CENTER);
+        }
+
+
+        /** How far a hand is pressed (0..1) at {@code ms}: quick down, slower up. */
+        private static float press(long ms, int hand) {
+            long beat = ms / BEAT_MS;
+            float f = (ms % BEAT_MS) / (float) BEAT_MS;
+            if ((BEATS[(int) (beat % BEATS.length)] & hand) == 0) return 0f;
+            return f < 0.25f ? f / 0.25f : (float) Math.pow(1 - (f - 0.25f) / 0.75f, 2);
+        }
+
+        @Override protected void onDraw(android.graphics.Canvas cv) {
+            if (base == null) return;
+            long ms = System.currentTimeMillis() - born;
+            float s = Math.min(getWidth(), getHeight()) / (float) base.getWidth();
+            float ox = (getWidth() - base.getWidth() * s) / 2f, oy = (getHeight() - base.getHeight() * s) / 2f;
+            // a little nod with the beat
+            float nod = (press(ms, 1) + press(ms, 2)) * 0.5f;
+            cv.save();
+            cv.translate(ox, oy + nod * Ui.dpf(1.5f));
+            cv.scale(s, s);
+            cv.drawBitmap(base, 0, 0, p);
+            drawArm(cv, left, LX, LY, 309, LPX, LPY, press(ms, 1));
+            drawArm(cv, right, RX, RY, 297, RPX, RPY, press(ms, 2));
+            cv.restore();
+            int beat = (int) (ms / BEAT_MS);
+            if (beat != lastBeat) {
+                lastBeat = beat;
+                int b = BEATS[beat % BEATS.length];
+                if ((b & 1) != 0) spawn(470, 730);
+                if ((b & 2) != 0) spawn(820, 670);
+            }
+            drawNotes(cv, ms, s, ox, oy);
+            postInvalidateOnAnimation();
+        }
+
+        private final android.graphics.RectF dst = new android.graphics.RectF();
+
+        /** One forearm, turned down around the elbow and pushed onto the keys by {@code f} (0..1). */
+        private void drawArm(android.graphics.Canvas cv, Bitmap arm, float x, float y, float w, float px, float py, float f) {
+            if (arm == null) return;
+            float h = w * arm.getHeight() / arm.getWidth();
+            cv.save();
+            cv.rotate(3.2f * f, px * k, py * k);
+            cv.translate(0, 5f * k * f);
+            dst.set(x * k, y * k, (x + w) * k, (y + h) * k);
+            cv.drawBitmap(arm, null, dst, p);
+            cv.restore();
+        }
+
+        private void spawn(float x, float y) {
+            notes.add(new float[]{x + (rnd.nextFloat() - 0.5f) * 80, y, System.currentTimeMillis() - born, rnd.nextInt(3)});
+            if (notes.size() > 14) notes.remove(0);
+        }
+
+        private static final int[] NOTE_COLORS = {0xFFE8304A, 0xFF9B7CFF, 0xFFFF8FA3};
+        private static final String[] NOTE_GLYPHS = {"♪", "♫", "♩"};
+
+        private void drawNotes(android.graphics.Canvas cv, long ms, float s, float ox, float oy) {
+            for (int i = notes.size() - 1; i >= 0; i--) {
+                float[] n = notes.get(i);
+                float age = (ms - n[2]) / 1400f;
+                if (age >= 1f) { notes.remove(i); continue; }
+                float x = ox + (n[0] * k + (float) Math.sin(age * 6 + n[0]) * 18 * k) * s;
+                float y = oy + (n[1] * k - age * 420 * k) * s;
+                int kind = (int) n[3];
+                np.setColor(NOTE_COLORS[kind]);
+                np.setAlpha(Math.round(255 * (age < 0.15f ? age / 0.15f : 1f - (age - 0.15f) / 0.85f)));
+                np.setTextSize(Ui.dpf(22 + kind * 3) * (0.8f + age * 0.5f));
+                cv.drawText(NOTE_GLYPHS[kind], x, y, np);
             }
         }
     }

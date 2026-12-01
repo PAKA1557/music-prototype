@@ -80,6 +80,8 @@ public class RecapStoryTest {
         r.longestStreak = 23;
         r.newArtists.add(rank("Lilas Ikuta", null, 9, 1_800_000L));
         r.newTracks.add(rank("Biri-Biri", "YOASOBI", 9, 1_800_000L));
+        String[] ms = {"2026-09", "2026-10", "2026-11", "2026-12"};
+        for (int i = 0; i < ms.length; i++) { java.util.List<RecapStats.Rank> l = new java.util.ArrayList<>(); l.add(rank(artists[(i * 3) % artists.length], null, 9, 3_600_000L)); r.monthlyArtists.put(ms[i], l); }
         r.discoveryShare = 0.42f; r.diversity = 0.7f; r.concentration = 0.5f;
         RecapArt.Look look = RecapArt.look(a, r, System.currentTimeMillis());
         Method show = RecapStory.class.getDeclaredMethod("show", MainActivity.class, RecapStats.Report.class, RecapArt.Look.class);
