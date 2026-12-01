@@ -143,7 +143,7 @@ final class RecapHole extends FrameLayout {
         super.onSizeChanged(w, h, ow, oh);
         cx = w / 2f;
         cy = h * 0.79f;
-        rx = w * 0.34f;
+        rx = w * 0.323f;   // the hole 5% smaller than at first (0.34)
         hy = h * 0.30f;
         f = (cy - hy) * Z0;
         R1 = rx * Z0 / f;
@@ -368,10 +368,10 @@ final class RecapHole extends FrameLayout {
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeJoin(Paint.Join.ROUND);
         p.setStrokeWidth(Ui.dpf(1.1f));
-        float step = 0.09f, sink = (sec * 0.05f) % step;
-        for (int k = 0; k < 14; k++) {
+        float step = 0.16f, sink = (sec * 0.07f) % step;   // wide cells
+        for (int k = 0; k < 8; k++) {
             float d = k * step + sink;
-            float fade = (float) Math.pow(Math.max(0f, 1f - d / (14 * step)), 2.2);
+            float fade = (float) Math.pow(Math.max(0f, 1f - d / (8 * step)), 2.2);
             if (fade <= 0.01f) continue;
             path.reset();
             for (int i = 0; i <= 72; i++) {
@@ -381,11 +381,11 @@ final class RecapHole extends FrameLayout {
             p.setColor(Ui.alpha(0xFF5C7FD0, 0.75f * fade));
             cv.drawPath(path, p);
         }
-        for (int i = 0; i < 36; i++) {
-            float a = (float) (i * Math.PI * 2 / 36);
-            for (int k = 0; k < 13; k++) {
+        for (int i = 0; i < 20; i++) {
+            float a = (float) (i * Math.PI * 2 / 20);
+            for (int k = 0; k < 7; k++) {
                 float d0 = k * step, d1 = d0 + step;
-                float fade = (float) Math.pow(Math.max(0f, 1f - d1 / (14 * step)), 2.2);
+                float fade = (float) Math.pow(Math.max(0f, 1f - d1 / (8 * step)), 2.2);
                 shaft(a, d0, open);
                 float x0 = pt[0], y0 = pt[1];
                 shaft(a, d1, open);
