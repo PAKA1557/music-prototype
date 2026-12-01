@@ -30,6 +30,181 @@ final class RecapFx {
     /** Glass tints behind the bubbles, picked in turn. */
     private static final int[] TINTS = {0xFF4FD1C5, 0xFF7C5CFF, 0xFFFF5A7A, 0xFF4F8CFF, 0xFFFFB547, 0xFF56D364, 0xFFB57CFF, 0xFFFF7A45};
 
+    // ------------------------------------------------------------------ painted-in-code backgrounds
+
+    static final int SKY = 0, CORAL = 1, LAVENDER = 2, PEACH = 3, MINT = 4, NIGHT = 5;
+
+    /** Whether text on this background should be dark. */
+    static boolean light(int theme) { return theme != NIGHT && theme != CORAL; }
+
+    /**
+     * A bright background drawn every frame: a vertical gradient and soft shapes near the edges that keep moving
+     * (clouds drift, rays turn, bubbles rise, waves roll, stars twinkle), with a slow push-in like the pictures.
+     */
+    static final class Field extends View {
+        private final int theme;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private final long born = System.currentTimeMillis();
+        private final Random rnd;
+        private final float[][] dots;
+
+        Field(Context c, int theme, long seed) {
+            super(c);
+            this.theme = theme;
+            rnd = new Random(seed);
+            dots = new float[theme == NIGHT ? 46 : 9][4];
+            for (float[] d : dots) { d[0] = rnd.nextFloat(); d[1] = rnd.nextFloat(); d[2] = 0.5f + rnd.nextFloat(); d[3] = rnd.nextFloat(); }
+        }
+
+        private static final int[][] GRAD = {
+                {0xFF6FBDFF, 0xFFA9DBFF, 0xFFC9E9FF, 0xFF7CC2FF},    // sky
+                {0xFFE8304A, 0xFFFF5A6E, 0xFFFF7F7A, 0xFFF2455E},    // coral
+                {0xFFA996FF, 0xFFCBBEFF, 0xFFDCD2FF, 0xFFB3A2FF},    // lavender
+                {0xFFFFB79A, 0xFFFFD6C0, 0xFFFFE9DA, 0xFFFFC4AA},    // peach
+                {0xFF5ED9B5, 0xFF9DEBD2, 0xFFC4F5E6, 0xFF6EDDBE},    // mint
+                {0xFF141238, 0xFF2A2366, 0xFF3A2F80, 0xFF1A1645}};   // night
+
+        @Override protected void onDraw(Canvas cv) {
+            float w = getWidth(), h = getHeight();
+            if (w == 0 || h == 0) return;
+            float t = (System.currentTimeMillis() - born) / 1000f;
+            float zoom = 1f + 0.04f * Math.min(1f, t / 6.5f);
+            cv.save();
+            cv.scale(zoom, zoom, w / 2f, h / 2f);
+            p.setColor(0xFFFFFFFF);   // a shader still takes the paint's alpha: reset what the shapes left behind
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(new LinearGradient(0, 0, 0, h, GRAD[theme], new float[]{0f, 0.4f, 0.62f, 1f}, Shader.TileMode.CLAMP));
+            cv.drawRect(-w * 0.1f, -h * 0.1f, w * 1.1f, h * 1.1f, p);
+            p.setShader(null);
+            switch (theme) {
+                case SKY: clouds(cv, w, h, t); break;
+                case CORAL: rays(cv, w, h, t); break;
+                case LAVENDER: bubbles(cv, w, h, t); break;
+                case PEACH: blobs(cv, w, h, t); break;
+                case MINT: waves(cv, w, h, t); break;
+                default: stars(cv, w, h, t);
+            }
+            cv.restore();
+            // a light shade at the top keeps the progress bar and close button readable
+            p.setColor(0xFFFFFFFF);
+            p.setShader(new LinearGradient(0, 0, 0, h * 0.12f, 0x40000000, 0x00000000, Shader.TileMode.CLAMP));
+            cv.drawRect(0, 0, w, h * 0.12f, p);
+            p.setShader(null);
+            postInvalidateOnAnimation();
+        }
+
+        private void soft(Canvas cv, float x, float y, float r, int color) {
+            p.setColor(0xFFFFFFFF);
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(new RadialGradient(x, y, r, new int[]{color, Ui.alpha(color, 0.55f), color & 0x00FFFFFF},
+                    new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+            cv.drawCircle(x, y, r, p);
+            p.setShader(null);
+        }
+
+        private void clouds(Canvas cv, float w, float h, float t) {
+            for (int i = 0; i < dots.length; i++) {
+                float[] d = dots[i];
+                boolean top = i % 2 == 0;
+                float x = ((d[0] + t * 0.012f * d[2]) % 1.3f - 0.15f) * w;
+                float y = top ? h * (0.02f + d[1] * 0.16f) : h * (0.84f + d[1] * 0.16f);
+                float r = w * (0.22f + 0.12f * d[2]);
+                soft(cv, x, y, r, 0xE6FFFFFF);
+                soft(cv, x + r * 0.6f, y + r * 0.1f, r * 0.75f, 0xCCFFFFFF);
+            }
+            p.setColor(0x26FFFFFF);
+            p.setStrokeWidth(w * 0.05f);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            float off = (t * 0.03f) % 1f;
+            cv.drawLine(-w * 0.2f + off * w * 0.3f, h * 0.35f, w * 0.5f + off * w * 0.3f, h * 0.12f, p);
+            cv.drawLine(w * 0.5f - off * w * 0.3f, h * 0.92f, w * 1.2f - off * w * 0.3f, h * 0.70f, p);
+        }
+
+        private void rays(Canvas cv, float w, float h, float t) {
+            float cx = w / 2f, cy = h * 0.45f, R = Math.max(w, h) * 1.2f;
+            cv.save();
+            cv.rotate(t * 4f, cx, cy);
+            p.setColor(0x14FFFFFF);
+            for (int i = 0; i < 16; i += 2) {
+                path.reset();
+                path.moveTo(cx, cy);
+                double a1 = i * Math.PI / 8, a2 = (i + 1) * Math.PI / 8;
+                path.lineTo(cx + (float) Math.cos(a1) * R, cy + (float) Math.sin(a1) * R);
+                path.lineTo(cx + (float) Math.cos(a2) * R, cy + (float) Math.sin(a2) * R);
+                path.close();
+                cv.drawPath(path, p);
+            }
+            cv.restore();
+            soft(cv, cx, cy, w * 0.75f, 0x40FFFFFF);
+        }
+
+        private void bubbles(Canvas cv, float w, float h, float t) {
+            for (int i = 0; i < dots.length; i++) {
+                float[] d = dots[i];
+                float r = w * (0.08f + 0.14f * d[2] * d[2]);
+                float x = (i % 2 == 0 ? d[0] * 0.28f : 0.72f + d[0] * 0.28f) * w;
+                float y = h * 1.1f - ((d[1] + t * 0.025f * (1.4f - d[2] * 0.5f)) % 1.25f) * h;
+                soft(cv, x, y, r, 0x33FFFFFF);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Math.max(2f, r * 0.05f));
+                p.setColor(0x80FFFFFF);
+                cv.drawCircle(x, y, r * 0.92f, p);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0x99FFFFFF);
+                cv.drawCircle(x - r * 0.4f, y - r * 0.45f, r * 0.12f, p);
+            }
+        }
+
+        private void blobs(Canvas cv, float w, float h, float t) {
+            float b1 = 1f + 0.06f * (float) Math.sin(t * 0.9f), b2 = 1f + 0.06f * (float) Math.sin(t * 0.7f + 2f);
+            soft(cv, w * 0.95f, h * 0.08f, w * 0.7f * b1, 0x99FF7A8A);
+            soft(cv, w * 0.02f, h * 0.92f, w * 0.75f * b2, 0x8CFF9A7A);
+            soft(cv, w * 0.15f, h * 0.18f, w * 0.35f, 0x66FFFFFF);
+        }
+
+        private void waves(Canvas cv, float w, float h, float t) {
+            for (int band = 0; band < 4; band++) {
+                boolean top = band < 2;
+                float base = top ? h * (0.05f + band * 0.07f) : h * (0.80f + (band - 2) * 0.08f);
+                float amp = h * 0.025f, ph = t * (0.6f + band * 0.15f) + band;
+                path.reset();
+                path.moveTo(-10, top ? -10 : h + 10);
+                for (float x = -10; x <= w + 10; x += w / 24f)
+                    path.lineTo(x, base + (float) Math.sin(x / w * Math.PI * 2 + ph) * amp);
+                path.lineTo(w + 10, top ? -10 : h + 10);
+                path.close();
+                p.setColor(band % 2 == 0 ? 0x40FFFFFF : 0x2EFFFFFF);
+                cv.drawPath(path, p);
+            }
+        }
+
+        private void stars(Canvas cv, float w, float h, float t) {
+            soft(cv, w * 0.5f, h * 0.05f, w * 0.8f, 0x408F7CFF);
+            for (float[] d : dots) {
+                float a = 0.35f + 0.65f * (float) Math.abs(Math.sin(t * (0.6f + d[2]) + d[3] * 6));
+                p.setColor(Ui.alpha(0xFFFFFFFF, a));
+                cv.drawCircle(d[0] * w, d[1] * h, Ui.dpf(0.8f + d[2] * 1.2f), p);
+            }
+        }
+    }
+
+    /** Dark ink for text that was white, for the bright backgrounds; views tagged "keep" (and below) stay as they are. */
+    static final int INK = 0x1A1730;
+
+    static void inkify(View v) {
+        if ("keep".equals(v.getTag())) return;
+        if (v instanceof Bars) { ((Bars) v).ink = true; return; }
+        if (v instanceof TextView) {
+            TextView t = (TextView) v;
+            int c = t.getCurrentTextColor();
+            if ((c & 0xFFFFFF) == 0xFFFFFF) t.setTextColor((c & 0xFF000000) | INK);
+            if (t.getBackground() == null && t.getShadowRadius() > 0) t.setShadowLayer(0, 0, 0, 0);
+            return;
+        }
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) inkify(((ViewGroup) v).getChildAt(i));
+    }
+
     // ------------------------------------------------------------------ sticker caption
 
     /** A white box with a dark outline and bold dark text, like a label stuck on the screen. */
@@ -232,7 +407,9 @@ final class RecapFx {
         private final float[] sx, sy, ss, sp;
         private final long born = System.currentTimeMillis();
 
-        Sparkles(Context c, int n, long seed) {
+        Sparkles(Context c, int n, long seed) { this(c, n, seed, 0xFFFFFFFF); }
+
+        Sparkles(Context c, int n, long seed, int color) {
             super(c);
             Random r = new Random(seed);
             sx = new float[n]; sy = new float[n]; ss = new float[n]; sp = new float[n];
@@ -240,7 +417,7 @@ final class RecapFx {
                 sx[i] = r.nextFloat(); sy[i] = 0.08f + r.nextFloat() * 0.86f;
                 ss[i] = 5 + r.nextFloat() * 9; sp[i] = r.nextFloat();
             }
-            p.setColor(0xFFFFFFFF);
+            p.setColor(color);
         }
 
         @Override protected void onDraw(Canvas cv) {
@@ -251,7 +428,7 @@ final class RecapFx {
                 float a = (float) Math.max(0, Math.sin(phase * Math.PI));
                 if (a <= 0.02f) continue;
                 float s = Ui.dpf(ss[i]) * (0.5f + 0.5f * a);
-                p.setAlpha(Math.round(220 * a));
+                p.setAlpha(Math.round(235 * a));
                 drawStar(cv, sx[i] * w, sy[i] * h, s, phase * 40f);
             }
             postInvalidateOnAnimation();
@@ -290,6 +467,7 @@ final class RecapFx {
             setBackground(Ui.round(0xFFE8304A, 22));
             setElevation(Ui.dpf(10));
             setPadding(Ui.dp(22), Ui.dp(10), Ui.dp(22), Ui.dp(10));
+            setTag("keep");
             a = Ui.text(c, seq[0], sp, Ui.heavy, 0xFFFFFFFF);
             b = Ui.text(c, seq[0], sp, Ui.heavy, 0xFFFFFFFF);
             for (TextView v : new TextView[]{a, b}) {
@@ -337,6 +515,8 @@ final class RecapFx {
         private final String[] labels, values;
         private final long[] ms;
         private float fPrev, fCur;
+        /** Drawn on a bright background: dark labels. */
+        boolean ink;
 
         Bars(Context c, String prevLabel, long prevMs, String curLabel, long curMs) {
             super(c);
@@ -358,12 +538,12 @@ final class RecapFx {
             for (int i = 0; i < 2; i++) {
                 float f = i == 0 ? fPrev : fCur;
                 float top = i * rowH + Ui.dpf(26), bh = rowH - Ui.dpf(34);
-                tp.setColor(0xE6FFFFFF);
+                tp.setColor(ink ? 0xE6000000 | INK : 0xE6FFFFFF);
                 tp.setTextSize(Ui.dpf(14));
                 cv.drawText(labels[i], labelW, top - Ui.dpf(8), tp);
                 float full = (w - Ui.dpf(4)) * ms[i] / max;
                 float bw = Math.max(bh, full * f);
-                p.setShader(new LinearGradient(0, 0, w, 0, i == 0 ? 0xFF8F8AA8 : 0xFFFF5A7A, i == 0 ? 0xFFC4C0D8 : 0xFFFFB547, Shader.TileMode.CLAMP));
+                p.setShader(new LinearGradient(0, 0, w, 0, i == 0 ? (ink ? 0xFF6E6A8A : 0xFF8F8AA8) : 0xFFFF5A7A, i == 0 ? 0xFFC4C0D8 : 0xFFFFB547, Shader.TileMode.CLAMP));
                 if (f > 0) cv.drawRoundRect(0, top, bw, top + bh, bh / 2, bh / 2, p);
                 p.setShader(null);
                 if (f > 0.2f) {
@@ -371,7 +551,7 @@ final class RecapFx {
                     float tw = tp.measureText(values[i]);
                     // inside the bar's end when it fits, else just after it
                     boolean inside = tw + Ui.dpf(28) <= bw;
-                    tp.setColor(inside ? (i == 0 ? 0xFF22202E : 0xFF2A1010) : 0xFFFFFFFF);
+                    tp.setColor(inside ? (i == 0 ? 0xFF22202E : 0xFF2A1010) : (ink ? 0xFF000000 | INK : 0xFFFFFFFF));
                     tp.setAlpha(Math.round(255 * Math.min(1f, (f - 0.2f) * 2)));
                     float tx = inside ? bw - tw - Ui.dpf(14) : bw + Ui.dpf(10);
                     cv.drawText(values[i], tx, top + bh / 2 + Ui.dpf(5), tp);
