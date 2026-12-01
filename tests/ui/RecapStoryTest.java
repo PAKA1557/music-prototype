@@ -128,6 +128,21 @@ public class RecapStoryTest {
                     shot(a, pre + "_hole_" + at);
                 }
                 hole.at(-1);
+                if (all) {
+                    // card designs being tried
+                    for (int style = 1; style <= 3; style++) {
+                        RecapHole.cardStyle = style;
+                        go.invoke(s, i);
+                        idle(300);
+                        RecapHole h2 = findHole(s);
+                        h2.at(h2.settles() + 1500);
+                        idle(60);
+                        shot(a, "card_style_" + style);
+                    }
+                    RecapHole.cardStyle = 0;
+                    go.invoke(s, i);
+                    idle(300);
+                }
             }
             if (i == 3) {
                 // the quiz: pick a wrong name

@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RadialGradient;
+import android.graphics.RectF;
 import android.graphics.Shader;
 import android.view.Gravity;
 import android.view.View;
@@ -48,6 +49,9 @@ final class RecapHole extends FrameLayout {
     private static final float FEET = 862f / 1024f;
     private final FrameLayout card;
     private final ImageView cardImg;
+    /** Card designs being tried: 0 plain white, 1 trading card, 2 tarot, 3 ID badge. */
+    static int cardStyle = 0;
+    private CardFace face;
     private final RecapFx.Sparkles burst;
     private final TextView question;
     private final View[] reveal;
@@ -98,6 +102,12 @@ final class RecapHole extends FrameLayout {
         cardImg = new ImageView(c);
         cardImg.setScaleType(ImageView.ScaleType.FIT_CENTER);
         card.addView(cardImg, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (cardStyle != 0) {
+            card.setBackground(null);
+            cardImg.setVisibility(GONE);
+            face = new CardFace(c, cardStyle, faces, c.getResources().getStringArray(R.array.rc_personas));
+            card.addView(face, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
         card.setAlpha(0f);
         card.setTag("keep");
         addView(card, new LayoutParams(0, 0));
@@ -310,7 +320,7 @@ final class RecapHole extends FrameLayout {
             int i = 0;
             while (i + 1 < flips.length && flips[i + 1] <= t) i++;
             int k = (mine - (flips.length - 1 - i) % 7 + 7 * 100) % 7;
-            if (k != shown) { shown = k; cardImg.setImageBitmap(faces[k]); }
+            if (k != shown) { shown = k; cardImg.setImageBitmap(faces[k]); if (face != null) face.set(k); }
             burst.setTranslationX(cx - burst.getWidth() / 2f);
             burst.setTranslationY(ty - burst.getHeight() / 2f);
             burst.setAlpha(smooth((t - end) / 300f));
@@ -436,4 +446,151 @@ final class RecapHole extends FrameLayout {
         project(x, z, dip(r, open));
     }
 
+
+    // ------------------------------------------------------------------ card designs (being tried)
+
+    /** The card's face drawn in one of the designs; {@link #set} changes whose card it is. */
+    static final class CardFace extends View {
+        private static final int[] COL = {0xFF4A5368, 0xFF2F7DBF, 0xFF3446A8, 0xFF5B5566, 0xFF2B3E73, 0xFFB0406E, 0xFF8E3442};
+        private static final String[] NUM = {"I", "II", "III", "IV", "V", "VI", "VII"};
+        private final int style;
+        private final Bitmap[] art;
+        private final String[] names;
+        private int k;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final RectF r = new RectF();
+
+        CardFace(Context c, int style, Bitmap[] art, String[] names) {
+            super(c);
+            this.style = style; this.art = art; this.names = names;
+            setLayerType(LAYER_TYPE_HARDWARE, null);
+        }
+
+        void set(int k) { this.k = k; invalidate(); }
+
+        private static int mix(int a, int b, float t) {
+            int ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255, br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+            return 0xFF000000 | (Math.round(ar + (br - ar) * t) << 16) | (Math.round(ag + (bg - ag) * t) << 8) | Math.round(ab + (bb - ab) * t);
+        }
+
+        private void art(Canvas cv, float l, float t, float rr, float b) {
+            Bitmap bm = art[k];
+            if (bm == null) return;
+            float s = Math.min((rr - l) / bm.getWidth(), (b - t) / bm.getHeight());
+            float w = bm.getWidth() * s, h = bm.getHeight() * s;
+            r.set((l + rr - w) / 2, (t + b - h) / 2, (l + rr + w) / 2, (t + b + h) / 2);
+            cv.drawBitmap(bm, null, r, p);
+        }
+
+        private void text(Canvas cv, String s, float x, float y, float size, int color, android.graphics.Typeface tf, float spacing) {
+            p.setShader(null);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(color);
+            p.setTextSize(size);
+            p.setTypeface(tf);
+            p.setLetterSpacing(spacing);
+            p.setTextAlign(Paint.Align.CENTER);
+            cv.drawText(s, x, y, p);
+            p.setLetterSpacing(0);
+        }
+
+        @Override protected void onDraw(Canvas cv) {
+            float w = getWidth(), h = getHeight();
+            if (w <= 0) return;
+            int col = COL[k];
+            float rad = w * 0.07f;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xFFFFFFFF);
+            if (style == 1) {
+                // trading card: foil frame in the type's colour, a lit window, a name banner, and a sheen passing over
+                r.set(0, 0, w, h);
+                p.setShader(new android.graphics.LinearGradient(0, 0, w, h, new int[]{mix(col, 0xFFFFFF, 0.35f), col, mix(col, 0x000000, 0.35f)}, null, Shader.TileMode.CLAMP));
+                cv.drawRoundRect(r, rad, rad, p);
+                p.setShader(new android.graphics.SweepGradient(w / 2, h / 2, new int[]{0x40FF8A8A, 0x40FFE08A, 0x408AFFC0, 0x408AC8FF, 0x40D08AFF, 0x40FF8A8A}, null));
+                cv.drawRoundRect(r, rad, rad, p);
+                float in = w * 0.055f;
+                r.set(in, in, w - in, h * 0.8f);
+                p.setShader(new RadialGradient(w / 2, h * 0.38f, w * 0.6f, new int[]{mix(col, 0xFFFFFF, 0.75f), mix(col, 0xFFFFFF, 0.25f)}, null, Shader.TileMode.CLAMP));
+                cv.drawRoundRect(r, rad * 0.6f, rad * 0.6f, p);
+                p.setShader(null);
+                art(cv, in, in + h * 0.04f, w - in, h * 0.8f);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Ui.dpf(1.5f));
+                p.setColor(0x99FFFFFF);
+                cv.drawRoundRect(r, rad * 0.6f, rad * 0.6f, p);
+                text(cv, "No." + (k + 1), in + w * 0.1f, in + h * 0.065f, h * 0.045f, mix(col, 0x000000, 0.4f), Ui.heavy, 0f);
+                // banner
+                r.set(in, h * 0.83f, w - in, h - in);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0xE60B1230);
+                cv.drawRoundRect(r, rad * 0.5f, rad * 0.5f, p);
+                text(cv, names[k], w / 2, h * 0.915f, h * 0.07f, 0xFFFFFFFF, Ui.heavy, -0.02f);
+                text(cv, "LISTENER TYPE", w / 2, h * 0.955f, h * 0.026f, 0x99FFFFFF, Ui.medium, 0.25f);
+                // the sheen
+                float ph = (android.os.SystemClock.uptimeMillis() % 2600) / 2600f;
+                float sx = -w + ph * w * 3;
+                p.setShader(new android.graphics.LinearGradient(sx, 0, sx + w * 0.5f, h * 0.5f, new int[]{0x00FFFFFF, 0x55FFFFFF, 0x00FFFFFF}, null, Shader.TileMode.CLAMP));
+                r.set(0, 0, w, h);
+                cv.drawRoundRect(r, rad, rad, p);
+                p.setShader(null);
+                postInvalidateOnAnimation();
+            } else if (style == 2) {
+                // tarot: deep navy, a gold double frame, a numeral, the figure on a halo of stars, a gold plaque
+                r.set(0, 0, w, h);
+                p.setShader(new android.graphics.LinearGradient(0, 0, 0, h, 0xFF0B1340, 0xFF1C2672, Shader.TileMode.CLAMP));
+                cv.drawRoundRect(r, rad, rad, p);
+                p.setShader(new RadialGradient(w / 2, h * 0.47f, w * 0.42f, new int[]{0x55E8C77A, 0x22E8C77A, 0x00E8C77A}, null, Shader.TileMode.CLAMP));
+                cv.drawCircle(w / 2, h * 0.47f, w * 0.42f, p);
+                p.setShader(null);
+                java.util.Random rnd = new java.util.Random(7);
+                p.setColor(0xCCF3E3B5);
+                for (int i = 0; i < 26; i++) cv.drawCircle(w * (0.08f + 0.84f * rnd.nextFloat()), h * (0.1f + 0.68f * rnd.nextFloat()), Ui.dpf(0.6f + rnd.nextFloat() * 1.2f), p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setColor(0xFFC9A75A);
+                p.setStrokeWidth(Ui.dpf(2f));
+                float a = w * 0.035f, b2 = w * 0.055f;
+                r.set(a, a, w - a, h - a); cv.drawRoundRect(r, rad * 0.6f, rad * 0.6f, p);
+                p.setStrokeWidth(Ui.dpf(0.8f));
+                r.set(b2, b2, w - b2, h - b2); cv.drawRoundRect(r, rad * 0.45f, rad * 0.45f, p);
+                p.setStyle(Paint.Style.FILL);
+                android.graphics.Typeface serif = android.graphics.Typeface.create(android.graphics.Typeface.SERIF, android.graphics.Typeface.BOLD);
+                text(cv, NUM[k], w / 2, h * 0.115f, h * 0.06f, 0xFFE8C77A, serif, 0.1f);
+                art(cv, b2, h * 0.14f, w - b2, h * 0.8f);
+                r.set(w * 0.14f, h * 0.83f, w * 0.86f, h * 0.93f);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Ui.dpf(1.2f));
+                p.setColor(0xFFC9A75A);
+                cv.drawRect(r, p);
+                text(cv, names[k], w / 2, h * 0.9f, h * 0.055f, 0xFFE8C77A, serif, 0.05f);
+            } else {
+                // ID badge: white card, a strip in the type's colour with a slot, the photo, name, a barcode
+                r.set(0, 0, w, h);
+                p.setColor(0xFFF7F8FB);
+                cv.drawRoundRect(r, rad, rad, p);
+                cv.save();
+                cv.clipRect(0, 0, w, h * 0.17f);
+                p.setColor(col);
+                cv.drawRoundRect(r, rad, rad, p);
+                cv.restore();
+                r.set(w * 0.4f, h * 0.03f, w * 0.6f, h * 0.055f);
+                p.setColor(0xFFF7F8FB);
+                cv.drawRoundRect(r, h * 0.02f, h * 0.02f, p);
+                text(cv, "LISTENER ID", w / 2, h * 0.125f, h * 0.04f, 0xFFFFFFFF, Ui.heavy, 0.22f);
+                r.set(w * 0.16f, h * 0.2f, w * 0.84f, h * 0.68f);
+                p.setColor(mix(col, 0xFFFFFF, 0.85f));
+                cv.drawRoundRect(r, rad * 0.5f, rad * 0.5f, p);
+                art(cv, w * 0.16f, h * 0.21f, w * 0.84f, h * 0.68f);
+                text(cv, names[k], w / 2, h * 0.765f, h * 0.065f, 0xFF1A1730, Ui.heavy, -0.02f);
+                text(cv, "No." + String.format(java.util.Locale.US, "%03d", k + 1) + "  ·  NowAndThen", w / 2, h * 0.81f, h * 0.028f, 0xFF7A7F8F, Ui.medium, 0.05f);
+                java.util.Random rnd = new java.util.Random(31 + k);
+                p.setColor(0xFF1A1730);
+                float x = w * 0.18f;
+                while (x < w * 0.82f) {
+                    float bw = Ui.dpf(1f + rnd.nextInt(3));
+                    cv.drawRect(x, h * 0.85f, x + bw, h * 0.94f, p);
+                    x += bw + Ui.dpf(1f + rnd.nextInt(3));
+                }
+            }
+        }
+    }
 }
