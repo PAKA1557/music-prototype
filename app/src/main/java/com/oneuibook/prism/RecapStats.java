@@ -224,6 +224,11 @@ final class RecapStats {
         float concentration;          // share of time on the top 10 artists
         float diversity;              // 0..1: evenness of time across artists
         float newMusicShare = -1, knownYearShare;  // songs released in the listening year; share with a known year
+        /**
+         * Share of the time with a known release year that went to songs out for about half a year or less when heard
+         * (-1 unknown). Only the year is known: released that same year, or late the year before when heard early on.
+         */
+        float recentShare = -1;
         final LinkedHashMap<String, LinkedHashMap<String, Long>> artistTrend = new LinkedHashMap<>(); // artist -> month -> ms
 
         // discovery
@@ -338,7 +343,7 @@ final class RecapStats {
         Map<String, Set<Long>> artistDays = new HashMap<>();
         Map<String, Map<String, Long>> artistMonth = new HashMap<>();
         Map<String, Map<String, Long>> monthArtist = new TreeMap<>(), monthGenre = new TreeMap<>();
-        long newMs = 0, knownYearMs = 0, sameYearMs = 0;
+        long newMs = 0, knownYearMs = 0, sameYearMs = 0, recentMs = 0;
         String lastId = null; int run = 0;
         List<Row> exactIn = new ArrayList<>();
 
@@ -381,7 +386,10 @@ final class RecapStats {
                     add(decades, dec, dec, null, r.art, null, null, r);
                     knownYearMs += r.ms;
                     // only a year is known: "new" means released in the year it was heard
-                    if (yr == cal(r.when).get(Calendar.YEAR)) sameYearMs += r.ms;
+                    Calendar hc = cal(r.when);
+                    int hy = hc.get(Calendar.YEAR), hm = hc.get(Calendar.MONTH) + 1;
+                    if (yr == hy) sameYearMs += r.ms;
+                    if (yr == hy || (yr == hy - 1 && hm <= 5)) recentMs += r.ms;
                 }
             }
             // new to you: heard for the first time ever inside this period
@@ -430,7 +438,7 @@ final class RecapStats {
         for (int i = 0; i < Math.min(10, rep.topArtists.size()); i++) top10 += rep.topArtists.get(i).ms;
         rep.concentration = rep.totalMs == 0 ? 0 : Math.min(1f, top10 / (float) rep.totalMs);
         rep.diversity = evenness(artists.values());
-        if (knownYearMs > 0) { rep.newMusicShare = sameYearMs / (float) knownYearMs; }
+        if (knownYearMs > 0) { rep.newMusicShare = sameYearMs / (float) knownYearMs; rep.recentShare = recentMs / (float) knownYearMs; }
         rep.knownYearShare = rep.totalMs == 0 ? 0 : knownYearMs / (float) rep.totalMs;
         for (Map.Entry<String, Map<String, Long>> e : monthArtist.entrySet()) rep.monthlyArtists.put(e.getKey(), top(e.getValue(), 5));
         for (Map.Entry<String, Map<String, Long>> e : monthGenre.entrySet()) rep.monthlyGenres.put(e.getKey(), top(e.getValue(), 5));

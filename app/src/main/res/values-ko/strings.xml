@@ -688,12 +688,13 @@
     </string-array>
     <string-array name="rc_personas">
         <item>반복 장인</item>
-        <item>탐험가</item>
-        <item>한 우물 리스너</item>
-        <item>밤의 리스너</item>
-        <item>아침형 리스너</item>
-        <item>넓은 취향</item>
-        <item>꾸준한 리스너</item>
+        <item>모험가</item>
+        <item>한 우물만</item>
+        <item>야행성</item>
+        <item>미라클모닝</item>
+        <item>잡식성</item>
+        <item>헤비리스너</item>
+        <item>트렌드세터</item>
     </string-array>
     <string-array name="rc_persona_notes">
         <item>마음에 든 곡은 몇 번이고 다시 들었어요.</item>
@@ -702,7 +703,8 @@
         <item>늦은 밤에 음악을 가장 많이 들었어요.</item>
         <item>음악으로 하루를 시작했어요.</item>
         <item>여러 아티스트를 고르게 들었어요.</item>
-        <item>늘 돌아가는 단골 목록이 있어요.</item>
+        <item>정말 많은 시간을 음악과 함께했어요.</item>
+        <item>나온 지 얼마 안 된 신곡을 누구보다 빨리 들었어요.</item>
     </string-array>
     <string name="rc_genres_consent_short">장르는 MusicBrainz에 아티스트 이름으로 조회해요(아티스트 이름만, 1초에 한 번). 발매 연도는 YouTube Music 앨범 페이지에서 가져와요. 결과는 이 휴대폰에 저장돼요.</string>
     <string name="fx_now">지금 적용 상태</string>
@@ -734,11 +736,12 @@
     </string-array>
     <string name="rc_ids_title">리스너 ID</string>
     <string name="rc_ids_entry">내 리스너 ID</string>
-    <string name="rc_ids_progress">7개 중 %1$d개 모음</string>
+    <string name="rc_ids_progress">8개 중 %1$d개 모음</string>
     <string name="rc_ids_hint">한 달, 한 계절, 한 해가 끝날 때마다 그 기간의 리스너 유형으로 ID가 발급돼요. 연간 ID는 골드 에디션이에요.</string>
     <string name="rc_ids_history">발급 기록</string>
     <string name="rc_ids_issued">%1$s 발급</string>
     <string name="rc_ids_added">리스너 ID 도감에 추가됐어요</string>
     <string name="rc_ids_later">기간이 끝나면 리스너 ID가 발급돼요</string>
     <string name="rc_ids_empty">아직 발급된 ID가 없어요. 이번 달이 끝나면 첫 ID가 발급돼요.</string>
+    <string name="rc_rank_n">%1$d위</string>
 </resources>

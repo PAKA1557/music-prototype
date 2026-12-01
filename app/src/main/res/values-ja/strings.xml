@@ -681,12 +681,13 @@
     </string-array>
     <string-array name="rc_personas">
         <item>リピートの達人</item>
-        <item>探検家</item>
-        <item>一途なリスナー</item>
-        <item>夜のリスナー</item>
-        <item>朝型リスナー</item>
-        <item>幅広い好み</item>
-        <item>安定のリスナー</item>
+        <item>冒険家</item>
+        <item>一途</item>
+        <item>夜型</item>
+        <item>ミラクルモーニング</item>
+        <item>雑食</item>
+        <item>ヘビーリスナー</item>
+        <item>トレンドセッター</item>
     </string-array>
     <string-array name="rc_persona_notes">
         <item>気に入った曲は何度でも聴き返しました。</item>
@@ -695,7 +696,8 @@
         <item>夜遅くにいちばん音楽を聴きました。</item>
         <item>音楽で一日を始めました。</item>
         <item>たくさんのアーティストを幅広く聴きました。</item>
-        <item>いつものお気に入りを安定して聴いています。</item>
+        <item>本当にたくさんの時間を音楽と過ごしました。</item>
+        <item>出たばかりの新曲をいち早く聴きました。</item>
     </string-array>
     <string name="rc_genres_consent_short">ジャンルはMusicBrainzにアーティスト名で問い合わせます(アーティスト名のみ、1秒に1回)。リリース年はYouTube Musicのアルバムページから取得します。結果はこの端末に保存されます。</string>
     <string name="fx_now">現在の状態</string>
@@ -727,11 +729,12 @@
     </string-array>
     <string name="rc_ids_title">リスナーID</string>
     <string name="rc_ids_entry">マイリスナーID</string>
-    <string name="rc_ids_progress">7種中%1$d種</string>
+    <string name="rc_ids_progress">8種中%1$d種</string>
     <string name="rc_ids_hint">月・季節・年が終わるたびに、その期間のリスナータイプのIDが発行されます。年間IDはゴールド版です。</string>
     <string name="rc_ids_history">発行履歴</string>
     <string name="rc_ids_issued">%1$s発行</string>
     <string name="rc_ids_added">リスナーIDに追加されました</string>
     <string name="rc_ids_later">期間が終わるとIDが発行されます</string>
     <string name="rc_ids_empty">まだIDはありません。今月が終わると最初のIDが発行されます。</string>
+    <string name="rc_rank_n">%1$d位</string>
 </resources>

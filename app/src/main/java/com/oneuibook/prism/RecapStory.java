@@ -510,7 +510,7 @@ final class RecapStory extends FrameLayout {
             f.setClipChildren(false);
             boolean over = RecapIds.issues(r.period, System.currentTimeMillis());
             if (over) RecapIds.issue(c, r.period, personaIndex(r));
-            f.addView(new RecapHole(c, personaIndex(r), r.period.kind == RecapStats.YEAR,
+            f.addView(new RecapHole(c, topTypes(r), r.period.kind == RecapStats.YEAR,
                     c.getString(over ? R.string.rc_ids_added : R.string.rc_ids_later), persona[1],
                     c.getString(R.string.rc_story_diversity, Math.round(r.diversity * 100), RecapUi.pct(r.concentration))));
             return f;
@@ -657,22 +657,51 @@ final class RecapStory extends FrameLayout {
         return new String[]{names[k], notes[k]};
     }
 
-    /** Which of the seven listener types the period's figures make (index into rc_personas). */
-    static int personaIndex(RecapStats.Report r) {
-        int peak = 0;
-        for (int i = 0; i < 24; i++) if (r.hourMs[i] > r.hourMs[peak]) peak = i;
-        boolean night = r.exactEvents > 0 && (peak >= 22 || peak <= 3);
-        boolean morning = r.exactEvents > 0 && peak >= 5 && peak <= 9;
-        int k;
-        if (r.mostRepeatedRun >= 5 || r.repeatShare() >= 0.3f) k = 0;          // replayer
-        else if (r.discoveryShare >= 0.4f) k = 1;                               // explorer
-        else if (r.concentration >= 0.65f) k = 2;                               // devoted
-        else if (night) k = 3;                                                  // night owl
-        else if (morning) k = 4;                                                // early bird
-        else if (r.diversity >= 0.8f) k = 5;                                    // wide taste
-        else k = 6;                                                             // steady
-        return k;
+    /** Number of listener types (rc_personas). */
+    static final int TYPES = 8;
+
+    private static float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+
+    /**
+     * How strongly the period's figures fit each listener type, 0..1 (index into rc_personas): replayer, adventurer,
+     * one-and-only, night owl, miracle morning, omnivore, heavy listener, trendsetter.
+     */
+    static float[] typeScores(RecapStats.Report r) {
+        float[] s = new float[TYPES];
+        long total = 0;
+        for (long v : r.hourMs) total += v;
+        float rs = r.repeatShare();
+        s[0] = Math.max(clamp01(rs / 0.35f), clamp01((r.mostRepeatedRun - 1) / 6f));
+        s[1] = clamp01(r.discoveryShare / 0.5f);
+        s[2] = clamp01((r.concentration - 0.3f) / 0.45f);
+        if (r.exactEvents > 0 && total > 0) {
+            long night = 0, morning = 0;
+            for (int h : new int[]{22, 23, 0, 1, 2, 3}) night += r.hourMs[h];
+            for (int h = 5; h <= 9; h++) morning += r.hourMs[h];
+            s[3] = clamp01(night / (float) total / 0.35f);
+            s[4] = clamp01(morning / (float) total / 0.3f);
+        }
+        s[5] = clamp01((r.diversity - 0.5f) / 0.4f);
+        long end = Math.min(r.period.end, System.currentTimeMillis());
+        float days = r.period.kind == RecapStats.ALL ? 0 : Math.max(1f, (end - r.period.start) / 86_400_000f);
+        s[6] = days == 0 ? 0.4f : clamp01(r.totalMs / days / 3_600_000f / 2.5f);
+        // only when enough of the listening has a known release year
+        if (r.recentShare >= 0) s[7] = clamp01(r.recentShare / 0.5f) * clamp01(r.knownYearShare / 0.3f);
+        return s;
     }
+
+    /** The three types that fit best, best first. */
+    static int[] topTypes(RecapStats.Report r) {
+        float[] s = typeScores(r);
+        Integer[] idx = new Integer[TYPES];
+        for (int i = 0; i < TYPES; i++) idx[i] = i;
+        // ties go to the earlier type
+        java.util.Arrays.sort(idx, (a, b) -> s[a] != s[b] ? Float.compare(s[b], s[a]) : Integer.compare(a, b));
+        return new int[]{idx[0], idx[1], idx[2]};
+    }
+
+    /** The listener type the period's figures fit best (index into rc_personas). */
+    static int personaIndex(RecapStats.Report r) { return topTypes(r)[0]; }
 
     // ------------------------------------------------------------------ what you were hooked on
 

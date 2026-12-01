@@ -24,7 +24,7 @@ import java.util.Locale;
 
 /**
  * Listener IDs: each time a month, season or year of listening ends, an ID card of that period's listener type is
- * issued (a year's one is the gold edition). Seven types to collect; the page shows them as a set and the history.
+ * issued (a year's one is the gold edition). Eight types to collect; the page shows them as a set and the history.
  */
 final class RecapIds {
     private RecapIds() {}
@@ -55,7 +55,7 @@ final class RecapIds {
                 Entry e = new Entry();
                 e.kind = o.getInt("kind"); e.year = o.getInt("y"); e.sub = o.getInt("s"); e.type = o.getInt("t");
                 e.issued = o.optLong("at");
-                if (e.type >= 0 && e.type < 7) out.add(e);
+                if (e.type >= 0 && e.type < RecapStory.TYPES) out.add(e);
             }
         } catch (Exception ignored) {}
         out.sort((x, y) -> Long.compare(y.period().end, x.period().end));
@@ -112,7 +112,7 @@ final class RecapIds {
     }
 
     static int collected(List<Entry> list) {
-        boolean[] got = new boolean[7];
+        boolean[] got = new boolean[RecapStory.TYPES];
         int n = 0;
         for (Entry e : list) if (!got[e.type]) { got[e.type] = true; n++; }
         return n;
@@ -122,11 +122,11 @@ final class RecapIds {
 
     /** The ID card of one type: a strip in the type's colour, the figure, the type, a barcode. Gold for a year's. */
     static final class Card extends View {
-        static final int[] COL = {0xFF4A5368, 0xFF2F7DBF, 0xFF3446A8, 0xFF5B5566, 0xFF2B3E73, 0xFFB0406E, 0xFF8E3442};
+        static final int[] COL = {0xFF4A5368, 0xFF2F7DBF, 0xFF3446A8, 0xFF5B5566, 0xFF2B3E73, 0xFFB0406E, 0xFF8E3442, 0xFF2E8A84};
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final RectF r = new RectF();
         private final String[] names;
-        private final Bitmap[] art = new Bitmap[7];
+        private final Bitmap[] art = new Bitmap[RecapStory.TYPES];
         private int k;
         private boolean gold, locked;
 
@@ -234,7 +234,7 @@ final class RecapIds {
 
     // ------------------------------------------------------------------ the page
 
-    /** "My listener IDs": the seven as a set (got ones in colour, ×count; missing ones as ???), then the history. */
+    /** "My listener IDs": the eight as a set (got ones in colour, ×count; missing ones as ???), then the history. */
     static final class IdsPage extends Page {
         IdsPage(MainActivity m) {
             super(m, m.getString(R.string.rc_ids_title), true);
@@ -254,8 +254,8 @@ final class RecapIds {
         private void fill(List<Entry> list) {
             MainActivity m = main;
             content.removeAllViews();
-            int[] count = new int[7];
-            boolean[] gold = new boolean[7];
+            int[] count = new int[RecapStory.TYPES];
+            boolean[] gold = new boolean[RecapStory.TYPES];
             for (Entry e : list) { count[e.type]++; if (e.kind == RecapStats.YEAR) gold[e.type] = true; }
             int side = Ui.dp(18);
             TextView prog = Ui.text(m, m.getString(R.string.rc_ids_progress, collected(list)), 22f, Ui.heavy, Ui.text());
@@ -269,7 +269,7 @@ final class RecapIds {
             // the set: four to a row
             int per = 4;
             LinearLayout row = null;
-            for (int k = 0; k < 7; k++) {
+            for (int k = 0; k < RecapStory.TYPES; k++) {
                 if (k % per == 0) {
                     row = new LinearLayout(m);
                     row.setPadding(side - Ui.dp(5), 0, side - Ui.dp(5), Ui.dp(8));
@@ -290,7 +290,7 @@ final class RecapIds {
                 row.addView(cell, cl);
             }
             // keep the last row's cells the same width as the others
-            for (int k = 7; k % per != 0; k++) row.addView(new View(m), new LinearLayout.LayoutParams(0, 1, 1f) {{ leftMargin = rightMargin = Ui.dp(5); }});
+            for (int k = RecapStory.TYPES; k % per != 0; k++) row.addView(new View(m), new LinearLayout.LayoutParams(0, 1, 1f) {{ leftMargin = rightMargin = Ui.dp(5); }});
 
             // the history
             TextView h = Ui.text(m, m.getString(R.string.rc_ids_history), 20.5f, Ui.bold, Ui.text());
@@ -338,6 +338,6 @@ final class RecapIds {
 
     /** The row on the Recap page that opens the IDs: "My listener IDs  3/7". */
     static View entryRow(MainActivity m, int got) {
-        return Widgets.sectionMore(m, m.getString(R.string.rc_ids_entry) + "  " + got + "/7", v -> m.push(new IdsPage(m)));
+        return Widgets.sectionMore(m, m.getString(R.string.rc_ids_entry) + "  " + got + "/" + RecapStory.TYPES, v -> m.push(new IdsPage(m)));
     }
 }

@@ -38,9 +38,12 @@ final class RecapHole extends FrameLayout {
     private static final int[] SLOT = {0, 2, 4, 5, 0, 1, 3};
 
     private final int mine;
+    /** The runners-up (second and third best fit), spinning in the hole once yours has stopped. */
+    private final RecapIds.Card[] runners = new RecapIds.Card[2];
+    private final TextView[] runnerTags = new TextView[2];
     private final ImageView[] chars = new ImageView[7];
     private final int[] spot = new int[7];      // type -> place on the rim
-    private final Bitmap[] faces = new Bitmap[7];
+    private final Bitmap[] faces = new Bitmap[RecapStory.TYPES];
     /** Each type's drawn sprites: standing, greeting face, in the air, tucked in for the drop (same canvas, feet at FEET). */
     private final Bitmap[][] pose = new Bitmap[7][4];
     private final int[] showing = {-1, -1, -1, -1, -1, -1, -1};
@@ -67,9 +70,10 @@ final class RecapHole extends FrameLayout {
     private long start = -1, frozen = -1;
     private int shown = -1;
 
-    RecapHole(Context c, int mine, boolean gold, String status, String note, String extra) {
+    RecapHole(Context c, int[] top, boolean gold, String status, String note, String extra) {
         super(c);
-        this.mine = mine;
+        this.mine = top[0];
+        final int mine = top[0];
         setClipChildren(false);
         setWillNotDraw(false);
 
@@ -78,7 +82,7 @@ final class RecapHole extends FrameLayout {
         java.util.Arrays.sort(byDepth, (a, b) -> Float.compare((float) Math.sin(Math.toRadians(ANGLES[a])), (float) Math.sin(Math.toRadians(ANGLES[b]))));
         for (int place = 0; place < 7; place++) spot[PLACES[place]] = place;
         int px = Ui.dp(150);
-        for (int k = 0; k < 7; k++) faces[k] = RecapProps.bitmap(c, RecapProps.typeRes(k), px);
+        for (int k = 0; k < RecapStory.TYPES; k++) faces[k] = RecapProps.bitmap(c, RecapProps.typeRes(k), px);
         for (int k = 0; k < 7; k++) for (int q = 0; q < 4; q++) pose[k][q] = RecapProps.bitmap(c, poseRes(k, q), Ui.dp(140));
         int[] typeAt = new int[7];
         for (int k = 0; k < 7; k++) typeAt[spot[k]] = k;
@@ -112,6 +116,20 @@ final class RecapHole extends FrameLayout {
         burst = new RecapFx.Sparkles(c, 16, 4242L + mine);
         burst.setAlpha(0f);
         addView(burst, new LayoutParams(0, 0));
+        for (int i = 0; i < 2; i++) {
+            RecapIds.Card rc = new RecapIds.Card(c).set(top[i + 1], false, false);
+            rc.setAlpha(0f);
+            rc.setElevation(Ui.dpf(8));
+            runners[i] = rc;
+            addView(rc, new LayoutParams(0, 0));
+            TextView tag = Ui.text(c, c.getString(R.string.rc_rank_n, i + 2), 12.5f, Ui.heavy, 0xFFFFFFFF);
+            tag.setTag("keep");
+            tag.setPadding(Ui.dp(9), Ui.dp(3), Ui.dp(9), Ui.dp(3));
+            tag.setBackground(Ui.round(0x40FFFFFF, 12));
+            tag.setAlpha(0f);
+            runnerTags[i] = tag;
+            addView(tag, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
 
         question = text(c, c.getString(R.string.rc_type_q), 24f, Ui.heavy);
         addView(question, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
@@ -168,7 +186,11 @@ final class RecapHole extends FrameLayout {
             LayoutParams lp = (LayoutParams) chars[k].getLayoutParams();
             lp.width = lp.height = Math.round(fs[k]);
         }
-        int cw = Math.round(w * 0.58f);
+        int cw = Math.round(w * 0.66f);
+        for (RecapIds.Card rc : runners) {
+            LayoutParams rl = (LayoutParams) rc.getLayoutParams();
+            rl.width = Math.round(w * 0.21f); rl.height = Math.round(w * 0.21f * 1.08f);
+        }
         LayoutParams cl = (LayoutParams) card.getLayoutParams();
         cl.width = cw; cl.height = Math.round(cw * 1.08f);
         LayoutParams bl = (LayoutParams) burst.getLayoutParams();
@@ -233,7 +255,7 @@ final class RecapHole extends FrameLayout {
 
     /** How deep the funnel is: it sinks open at the start and flattens out once the card has stopped. */
     private float open(long t) {
-        return clamp(outBack(t / (float) HOLE_IN, 1.2f)) * (1 - smooth((t - settles() - 200) / (float) CLOSE));
+        return clamp(outBack(t / (float) HOLE_IN, 1.2f));   // it stays open: the runners-up spin in it
     }
 
     private void update(long t) {
@@ -310,7 +332,7 @@ final class RecapHole extends FrameLayout {
             card.setVisibility(VISIBLE);
             float from = cy;
             float r = outBack(rise, 1.4f);
-            float ty = getHeight() * 0.36f;
+            float ty = getHeight() * 0.31f;
             card.setTranslationX(cx - cw / 2f);
             card.setTranslationY(from + (ty - from) * r - ch / 2f);
             long end = settles();
@@ -322,17 +344,38 @@ final class RecapHole extends FrameLayout {
             card.setAlpha(smooth(rise * 3));
             int i = 0;
             while (i + 1 < flips.length && flips[i + 1] <= t) i++;
-            int k = (mine - (flips.length - 1 - i) % 7 + 7 * 100) % 7;
+            int n = RecapStory.TYPES;
+            int k = (mine - (flips.length - 1 - i) % n + n * 100) % n;
             if (k != shown) { shown = k; cardImg.setImageBitmap(faces[k]); face.set(k, (Boolean) face.getTag(), false); }
             burst.setTranslationX(cx - burst.getWidth() / 2f);
             burst.setTranslationY(ty - burst.getHeight() / 2f);
             burst.setAlpha(smooth((t - end) / 300f));
-            float y = Math.max(ty + ch / 2f + 18 * dp, getHeight() * 0.64f);
+            float y = ty + ch / 2f + 16 * dp;
             for (int j = 0; j < reveal.length; j++) {
                 float a = smooth((t - end - 250 - j * 160) / 420f);
                 reveal[j].setAlpha(a);
                 reveal[j].setTranslationY(y - reveal[j].getTop() + (1 - a) * 16 * dp);
                 y += reveal[j].getHeight() + 10 * dp;
+            }
+            // the runners-up come up out of the hole and keep turning there
+            for (int j = 0; j < 2; j++) {
+                RecapIds.Card rc = runners[j];
+                float a = smooth((t - end - 700 - j * 220) / 500f);
+                float rw = rc.getWidth(), rh = rc.getHeight();
+                float x = cx + (j == 0 ? -1 : 1) * rx * 0.42f;
+                float yc = cy - rh * 0.36f + (1 - a) * rh * 0.4f + (float) Math.sin((t + j * 700) / 520.0) * 3 * dp;
+                double turn = (t - end) / 2400.0 * Math.PI * 2 + j * 1.3;
+                float spin = (float) Math.cos(turn);
+                rc.setTranslationX(x - rw / 2f);
+                rc.setTranslationY(yc - rh / 2f);
+                rc.setScaleX(0.08f + 0.92f * Math.abs(spin));
+                rc.setScaleY(1f);
+                rc.setAlpha(a);
+                rc.setVisibility(a <= 0.01f ? INVISIBLE : VISIBLE);
+                TextView tag = runnerTags[j];
+                tag.setAlpha(a);
+                tag.setTranslationX(x - tag.getWidth() / 2f);
+                tag.setTranslationY(yc - rh / 2f - tag.getHeight() - 6 * dp);
             }
         }
     }
