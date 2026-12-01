@@ -3270,6 +3270,7 @@ final class Pages {
                     }
                     final RecapStats.Period shown = show;
                     final RecapStats.Report rep = RecapStats.compute(d, shown);
+                    final int idsGot = RecapIds.collected(RecapIds.sync(m, d));
                     // backgrounds: painted (top genre) or gallery photos of the period; first one decoded here
                     final RecapArt.Look look = rep.empty() ? null : RecapArt.look(m, rep, d.rows.isEmpty() ? 0 : d.rows.get(0).when);
                     if (look != null) look.bitmap(m, 0, null, RecapArt.screenW(m));
@@ -3291,6 +3292,7 @@ final class Pages {
                             periodRow.addView(pc, l);
                         }
                         body.removeAllViews();
+                        body.addView(RecapIds.entryRow(m, idsGot));
                         if (rep.empty()) {
                             body.addView(Widgets.messageCard(m, Icons.RECAP, m.getString(R.string.rc_empty), null, null));
                         } else {

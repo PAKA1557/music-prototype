@@ -101,6 +101,23 @@ public class RecapStoryTest {
         assertTrue("refreshed in place", UnifiedPlaylist.get(a, p1.id).tracks.size() == 2);
         assertTrue("most played first", UnifiedPlaylist.get(a, p1.id).tracks.get(0).title.equals("Song 0"));
 
+        // listener IDs: past periods' cards, one a year's (gold); the collection page
+        RecapIds.issue(a, RecapStats.month(2026, 8), 1);
+        RecapIds.issue(a, RecapStats.month(2026, 9), 1);
+        RecapIds.issue(a, RecapStats.month(2026, 10), 5);
+        RecapIds.issue(a, RecapStats.season(2026, 3), 2);
+        RecapIds.issue(a, RecapStats.year(2025), 6);
+        RecapIds.issue(a, RecapStats.current(RecapStats.MONTH, System.currentTimeMillis()), 3);
+        assertTrue("only periods that are over", RecapIds.all(a).size() == 5);
+        assertTrue("four types collected", RecapIds.collected(RecapIds.all(a)) == 4);
+        if (all) {
+            a.push(new RecapIds.IdsPage(a));
+            idle(1500);
+            shot(a, "ids_page");
+            a.pop();
+            idle(600);
+        }
+
         RecapArt.Look look = RecapArt.look(a, r, System.currentTimeMillis());
         Method show = RecapStory.class.getDeclaredMethod("show", MainActivity.class, RecapStats.Report.class, RecapArt.Look.class);
         show.setAccessible(true);
@@ -128,21 +145,6 @@ public class RecapStoryTest {
                     shot(a, pre + "_hole_" + at);
                 }
                 hole.at(-1);
-                if (all) {
-                    // card designs being tried
-                    for (int style = 1; style <= 3; style++) {
-                        RecapHole.cardStyle = style;
-                        go.invoke(s, i);
-                        idle(300);
-                        RecapHole h2 = findHole(s);
-                        h2.at(h2.settles() + 1500);
-                        idle(60);
-                        shot(a, "card_style_" + style);
-                    }
-                    RecapHole.cardStyle = 0;
-                    go.invoke(s, i);
-                    idle(300);
-                }
             }
             if (i == 3) {
                 // the quiz: pick a wrong name

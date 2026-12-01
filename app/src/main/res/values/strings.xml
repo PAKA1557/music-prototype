@@ -732,4 +732,13 @@
         <item>I like it all!</item>
         <item>Here again today</item>
     </string-array>
+    <string name="rc_ids_title">Listener IDs</string>
+    <string name="rc_ids_entry">My listener IDs</string>
+    <string name="rc_ids_progress">%1$d of 7 collected</string>
+    <string name="rc_ids_hint">Each time a month, season or year ends, you get an ID of your listener type for it. A year\'s is the gold edition.</string>
+    <string name="rc_ids_history">History</string>
+    <string name="rc_ids_issued">Issued %1$s</string>
+    <string name="rc_ids_added">Added to your listener IDs</string>
+    <string name="rc_ids_later">You\'ll get this ID when the period ends</string>
+    <string name="rc_ids_empty">No IDs yet. You get the first one when this month ends.</string>
 </resources>

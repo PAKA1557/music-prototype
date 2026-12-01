@@ -509,7 +509,10 @@ final class RecapStory extends FrameLayout {
         add(null, c -> {
             FrameLayout f = new FrameLayout(c);
             f.setClipChildren(false);
-            f.addView(new RecapHole(c, personaIndex(r), persona[0], persona[1],
+            boolean over = RecapIds.issues(r.period, System.currentTimeMillis());
+            if (over) RecapIds.issue(c, r.period, personaIndex(r));
+            f.addView(new RecapHole(c, personaIndex(r), r.period.kind == RecapStats.YEAR,
+                    c.getString(over ? R.string.rc_ids_added : R.string.rc_ids_later), persona[1],
                     c.getString(R.string.rc_story_diversity, Math.round(r.diversity * 100), RecapUi.pct(r.concentration))));
             return f;
         });
