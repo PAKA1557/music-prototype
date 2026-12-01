@@ -304,8 +304,11 @@ final class RecapStory extends FrameLayout {
                 FrameLayout hero = new FrameLayout(c);
                 hero.setClipChildren(false);
                 hero.addView(art(c, a.art, 210, true), new FrameLayout.LayoutParams(Ui.dp(210), Ui.dp(210), Gravity.CENTER));
-                FrameLayout.LayoutParams ml = new FrameLayout.LayoutParams(Ui.dp(104), Ui.dp(104), Gravity.BOTTOM | Gravity.END);
-                hero.addView(prop(c, R.drawable.prop_top_artist, 104, RecapProps.SWAY).delay(420), ml);
+                FrameLayout.LayoutParams ml = new FrameLayout.LayoutParams(Ui.dp(112), Ui.dp(112), Gravity.BOTTOM | Gravity.END);
+                RecapProps.Prop mic = prop(c, R.drawable.prop_top_artist, 112, RecapProps.SWAY).delay(420);
+                mic.setTranslationX(Ui.dpf(22));
+                mic.setZ(Ui.dpf(24));   // in front of the photo, which has its own elevation
+                hero.addView(mic, ml);
                 l.addView(hero, artLp(250, 14));
                 TextView n = t(c, a.name, 36f, Ui.heavy, 0xFFFFFFFF);
                 n.setLetterSpacing(-0.03f);
@@ -495,8 +498,13 @@ final class RecapStory extends FrameLayout {
         LinearLayout head = new LinearLayout(c);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setClipChildren(false);
-        TextView h = Ui.text(c, title, 30f, Ui.heavy, 0xFFFFFFFF);
+        // the prop sits beside the title, so the last word gets its own line rather than breaking inside a word
+        int sp = title.lastIndexOf(' ');
+        String shown = sp > 0 ? title.substring(0, sp) + "\n" + title.substring(sp + 1) : title;
+        TextView h = Ui.text(c, shown, 30f, Ui.heavy, 0xFFFFFFFF);
         h.setLetterSpacing(-0.03f);
+        h.setSingleLine(false);
+        h.setMaxLines(2);
         head.addView(h, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         head.addView(prop(c, propRes, 112, RecapProps.FLOAT).delay(300), new LinearLayout.LayoutParams(Ui.dp(112), Ui.dp(112)));
         l.addView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
