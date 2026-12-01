@@ -60,7 +60,23 @@ public class RecapStoryTest {
         return null;
     }
 
-    @Test public void storyPages() throws Exception { story("ko-w393dp-h852dp-xxhdpi", "rs", true); }
+    @Test public void storyPages() throws Exception { RecapStory.clockObject = 0; story("ko-w393dp-h852dp-xxhdpi", "rs", true); }
+
+    /** The hour pushed up from inside the snake's belly, for a few hours. */
+    @Test public void snakeBulge() throws Exception {
+        RuntimeEnvironment.setQualifiers("ko-w393dp-h852dp-xxhdpi");
+        MainActivity a = Robolectric.buildActivity(MainActivity.class, new Intent(Intent.ACTION_MAIN)).setup().visible().get();
+        idle(300);
+        Bitmap plain = android.graphics.BitmapFactory.decodeResource(a.getResources(), R.drawable.snake_smooth);
+        OUT.mkdirs();
+        for (String t : new String[]{"23", "07", "18", "00"}) {
+            long t0 = System.currentTimeMillis();
+            Bitmap b = RecapSnake.bulge(plain, t);
+            System.out.println("snake " + t + " " + (System.currentTimeMillis() - t0) + " ms");
+            try (FileOutputStream o = new FileOutputStream(new File(OUT, "snake_" + t + ".png"))) { assertTrue(b.compress(Bitmap.CompressFormat.PNG, 100, o)); }
+        }
+        RecapStory.clockObject = -1;
+    }
 
     /** Galaxy Tab S10+ class screens (about 1333 x 834 dp), lying down and standing up. */
     @Test public void storyTabletLandscape() throws Exception { story("ko-w1333dp-h834dp-mdpi", "tabL_", false); }

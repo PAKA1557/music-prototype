@@ -461,13 +461,23 @@ final class RecapStory extends FrameLayout {
             add(null, c -> {
                 LinearLayout l = column(c, Gravity.CENTER);
                 l.addView(t(c, c.getString(R.string.rc_story_clock_kicker), 17f, Ui.medium, 0xE6FFFFFF));
-                // the hour as an elevator: the display counts up to it and a brass button is pressed in its place
-                RecapProps.Elevator lift = new RecapProps.Elevator(c, ph, 220);
-                lift.setElevation(Ui.dpf(14));
-                LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(Ui.dp(220), Ui.dp(330));
-                ll.gravity = Gravity.CENTER_HORIZONTAL;
-                ll.topMargin = Ui.dp(10);
-                l.addView(lift, ll);
+                // the hour as one of two objects, picked at random: an elevator (the display counts up to it, a brass
+                // button pressed in its place) or a silver snake with the hour pushed up from inside its belly
+                int pick = clockObject >= 0 ? clockObject : new java.util.Random().nextInt(2);
+                if (pick == 0) {
+                    RecapProps.Elevator lift = new RecapProps.Elevator(c, ph, 220);
+                    lift.setElevation(Ui.dpf(14));
+                    LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(Ui.dp(220), Ui.dp(330));
+                    ll.gravity = Gravity.CENTER_HORIZONTAL;
+                    ll.topMargin = Ui.dp(10);
+                    l.addView(lift, ll);
+                } else {
+                    RecapSnake snake = new RecapSnake(c, ph);
+                    LinearLayout.LayoutParams sl2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(150));
+                    sl2.topMargin = Ui.dp(40);
+                    sl2.bottomMargin = Ui.dp(30);
+                    l.addView(snake, sl2);
+                }
                 l.addView(t(c, RecapUi.hourLabel(c, ph), 44f, Ui.heavy, 0xFFFFFFFF), gap(10));
                 String wd = c.getResources().getStringArray(R.array.rc_weekdays_long)[pw];
                 l.addView(t(c, c.getString(R.string.rc_story_clock, wd), 16f, Ui.medium, 0xE6FFFFFF), gap(8));
@@ -676,6 +686,9 @@ final class RecapStory extends FrameLayout {
         String[] notes = c.getResources().getStringArray(R.array.rc_persona_notes);
         return new String[]{names[k], notes[k]};
     }
+
+    /** The hour page's object: -1 at random, 0 the elevator, 1 the snake (tests pick one). */
+    static int clockObject = -1;
 
     /** Number of listener types (rc_personas). */
     static final int TYPES = 8;
