@@ -151,18 +151,29 @@ final class RecapStory extends FrameLayout {
         }).start();
     }
 
-    private float downX;
+    private float downX, downY;
     private long downAt;
 
     @Override public boolean onTouchEvent(MotionEvent e) {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downX = e.getX();
+                downY = e.getY();
                 downAt = System.currentTimeMillis();
                 pause(true);
                 return true;
             case MotionEvent.ACTION_UP:
                 pause(false);
+                // up / down on the listener types: the next best fit (stays on the page)
+                float dy = e.getY() - downY, dx = e.getX() - downX;
+                if (Math.abs(dy) > Ui.dp(48) && Math.abs(dy) > Math.abs(dx) * 1.3f) {
+                    RecapHole hole = findHole(stage);
+                    if (hole != null && hole.swipe(dy < 0 ? 1 : -1)) {
+                        long len = pages.get(index).ms;
+                        pageStart = Math.max(pageStart, System.currentTimeMillis() - len / 2);
+                        return true;
+                    }
+                }
                 if (System.currentTimeMillis() - downAt < 300) {
                     if (downX < getWidth() / 3f) go(Math.max(0, index - 1));
                     else if (index < pages.size() - 1) go(index + 1);
@@ -174,6 +185,15 @@ final class RecapStory extends FrameLayout {
                 return true;
         }
         return super.onTouchEvent(e);
+    }
+
+    private static RecapHole findHole(View v) {
+        if (v instanceof RecapHole) return (RecapHole) v;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = g.getChildCount() - 1; i >= 0; i--) { RecapHole h = findHole(g.getChildAt(i)); if (h != null) return h; }
+        }
+        return null;
     }
 
     private void pause(boolean p) {
@@ -510,7 +530,7 @@ final class RecapStory extends FrameLayout {
             f.setClipChildren(false);
             boolean over = RecapIds.issues(r.period, System.currentTimeMillis());
             if (over) RecapIds.issue(c, r.period, personaIndex(r));
-            f.addView(new RecapHole(c, topTypes(r), r.period.kind == RecapStats.YEAR,
+            f.addView(new RecapHole(c, topTypes(r), typeScores(r), r.period.kind == RecapStats.YEAR,
                     c.getString(over ? R.string.rc_ids_added : R.string.rc_ids_later), persona[1],
                     c.getString(R.string.rc_story_diversity, Math.round(r.diversity * 100), RecapUi.pct(r.concentration))));
             return f;

@@ -149,6 +149,17 @@ public class RecapStoryTest {
                     idle(40);
                     shot(a, pre + "_hole_" + at);
                 }
+                if (all) {
+                    // swiping up brings the second, then the third best fit up large
+                    long e0 = hole.settles() + 1500;
+                    hole.at(e0); idle(40);
+                    assertTrue("swipe up", hole.swipe(1));
+                    hole.at(e0 + 300); idle(40); shot(a, pre + "_swipe_mid");
+                    hole.at(e0 + 900); idle(40); shot(a, pre + "_swipe_2");
+                    hole.at(e0 + 1000); assertTrue("swipe up again", hole.swipe(1));
+                    hole.at(e0 + 1900); idle(40); shot(a, pre + "_swipe_3");
+                    assertTrue("nothing past the third", !hole.swipe(1));
+                }
                 hole.at(-1);
             }
             if (i == 3) {

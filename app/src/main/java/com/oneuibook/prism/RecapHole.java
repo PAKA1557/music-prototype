@@ -40,7 +40,15 @@ final class RecapHole extends FrameLayout {
     private final int mine;
     /** The runners-up (second and third best fit), spinning in the hole once yours has stopped. */
     private final RecapIds.Card[] runners = new RecapIds.Card[2];
-    private final TextView[] runnerTags = new TextView[2];
+    /** "1st", "2nd", "3rd" over each card once there are three. */
+    private final TextView[] rankTags = new TextView[3];
+    private final int[] top;
+    private final float[] scores;
+    /** Which of the three is up large (0 best), the one before it, and when that changed (page clock). */
+    private int focus, lastFocus;
+    private long swipedAt = -1;
+    private final String status, note0;
+    private final String[] notes;
     private final ImageView[] chars = new ImageView[7];
     private final int[] spot = new int[7];      // type -> place on the rim
     private final Bitmap[] faces = new Bitmap[RecapStory.TYPES];
@@ -70,9 +78,14 @@ final class RecapHole extends FrameLayout {
     private long start = -1, frozen = -1;
     private int shown = -1;
 
-    RecapHole(Context c, int[] top, boolean gold, String status, String note, String extra) {
+    RecapHole(Context c, int[] top, float[] scores, boolean gold, String status, String note, String extra) {
         super(c);
         this.mine = top[0];
+        this.top = top;
+        this.scores = scores;
+        this.status = status;
+        this.note0 = note;
+        this.notes = c.getResources().getStringArray(R.array.rc_persona_notes);
         final int mine = top[0];
         setClipChildren(false);
         setWillNotDraw(false);
@@ -122,12 +135,14 @@ final class RecapHole extends FrameLayout {
             rc.setElevation(Ui.dpf(8));
             runners[i] = rc;
             addView(rc, new LayoutParams(0, 0));
-            TextView tag = Ui.text(c, c.getString(R.string.rc_rank_n, i + 2), 12.5f, Ui.heavy, 0xFFFFFFFF);
+        }
+        for (int i = 0; i < 3; i++) {
+            TextView tag = Ui.text(c, c.getString(R.string.rc_rank_n, i + 1) + "  " + Math.round(scores[top[i]] * 100) + "%", 12.5f, Ui.heavy, 0xFFFFFFFF);
             tag.setTag("keep");
             tag.setPadding(Ui.dp(9), Ui.dp(3), Ui.dp(9), Ui.dp(3));
             tag.setBackground(Ui.round(0x40FFFFFF, 12));
             tag.setAlpha(0f);
-            runnerTags[i] = tag;
+            rankTags[i] = tag;
             addView(tag, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
 
@@ -189,7 +204,7 @@ final class RecapHole extends FrameLayout {
         int cw = Math.round(w * 0.66f);
         for (RecapIds.Card rc : runners) {
             LayoutParams rl = (LayoutParams) rc.getLayoutParams();
-            rl.width = Math.round(w * 0.21f); rl.height = Math.round(w * 0.21f * 1.08f);
+            rl.width = cw; rl.height = Math.round(cw * 1.08f);   // full size, scaled down in the hole
         }
         LayoutParams cl = (LayoutParams) card.getLayoutParams();
         cl.width = cw; cl.height = Math.round(cw * 1.08f);
@@ -327,6 +342,8 @@ final class RecapHole extends FrameLayout {
         // the card, up out of the bottom of the funnel
         float cw = card.getWidth(), ch = card.getHeight();
         float rise = (t - CARD0) / (float) RISE;
+        if (t < settles()) for (int j = 0; j < 2; j++) { runners[j].setVisibility(INVISIBLE); }
+        if (t < settles()) for (TextView tg : rankTags) tg.setAlpha(0f);
         if (rise <= 0) { card.setAlpha(0); card.setVisibility(INVISIBLE); }
         else {
             card.setVisibility(VISIBLE);
@@ -357,27 +374,74 @@ final class RecapHole extends FrameLayout {
                 reveal[j].setTranslationY(y - reveal[j].getTop() + (1 - a) * 16 * dp);
                 y += reveal[j].getHeight() + 10 * dp;
             }
-            // the runners-up come up out of the hole and keep turning there
-            for (int j = 0; j < 2; j++) {
-                RecapIds.Card rc = runners[j];
-                float a = smooth((t - end - 700 - j * 220) / 500f);
-                float rw = rc.getWidth(), rh = rc.getHeight();
-                float x = cx + (j == 0 ? -1 : 1) * rx * 0.42f;
-                float yc = cy - rh * 0.36f + (1 - a) * rh * 0.4f + (float) Math.sin((t + j * 700) / 520.0) * 3 * dp;
-                double turn = (t - end) / 2400.0 * Math.PI * 2 + j * 1.3;
-                float spin = (float) Math.cos(turn);
-                rc.setTranslationX(x - rw / 2f);
-                rc.setTranslationY(yc - rh / 2f);
-                rc.setScaleX(0.08f + 0.92f * Math.abs(spin));
-                rc.setScaleY(1f);
-                rc.setAlpha(a);
-                rc.setVisibility(a <= 0.01f ? INVISIBLE : VISIBLE);
-                TextView tag = runnerTags[j];
-                tag.setAlpha(a);
-                tag.setTranslationX(x - tag.getWidth() / 2f);
-                tag.setTranslationY(yc - rh / 2f - tag.getHeight() - 6 * dp);
-            }
+            // after it stops: the three best fits, one large above, the other two turning in the hole; a swipe up
+            // brings the next one up and sends the large one down into the hole (down goes back)
+            if (t >= end) layoutTop3(t, end, ty, dp);
         }
+    }
+
+    /** The page clock now (what {@link #at} froze it at, or the time since the first frame). */
+    private long now() { return frozen >= 0 ? frozen : start < 0 ? 0 : android.os.SystemClock.uptimeMillis() - start; }
+
+    /** A swipe up (+1) brings the next best fit up large; down (-1) goes back. False when there is nothing to do. */
+    boolean swipe(int dir) {
+        long t = now();
+        if (t < settles() + 900) return false;
+        int f = Math.max(0, Math.min(2, focus + dir));
+        if (f == focus) return false;
+        lastFocus = focus;
+        focus = f;
+        swipedAt = t;
+        TextView st = (TextView) ((FrameLayout) reveal[0]).getChildAt(0);
+        st.setText(f == 0 ? status : getContext().getString(R.string.rc_rank_n, f + 1) + " · " + getContext().getResources().getStringArray(R.array.rc_personas)[top[f]]);
+        ((TextView) reveal[1]).setText(f == 0 ? note0 : notes[top[f]]);
+        invalidate();
+        return true;
+    }
+
+    /** Where card {@code rank} is when {@code f} is up large: {x, y (centre), scale, spin weight}. */
+    private float[] place(int rank, int f, float ty, float bigH) {
+        if (rank == f) return new float[]{cx, ty, 1f, 0f};
+        int slot = 0;
+        for (int i = 0; i < rank; i++) if (i != f) slot++;
+        float sc = 0.32f;
+        return new float[]{cx + (slot == 0 ? -1 : 1) * rx * 0.42f, cy - bigH * sc * 0.36f, sc, 1f};
+    }
+
+    private void layoutTop3(long t, long end, float ty, float dp) {
+        View[] views = {card, runners[0], runners[1]};
+        float bigH = card.getHeight();
+        float p = swipedAt < 0 ? 1f : smooth((t - swipedAt) / 650f);
+        for (int rank = 0; rank < 3; rank++) {
+            View v = views[rank];
+            float[] a = place(rank, swipedAt < 0 ? focus : lastFocus, ty, bigH), b = place(rank, focus, ty, bigH);
+            // the one going up rises in an arc; the one going down drops into the hole
+            float x = a[0] + (b[0] - a[0]) * p, y = a[1] + (b[1] - a[1]) * p;
+            if (swipedAt >= 0 && a[2] != b[2]) y -= (float) Math.sin(p * Math.PI) * 40 * dp * (b[2] > a[2] ? 1 : -0.4f);
+            float sc = a[2] + (b[2] - a[2]) * p, spinW = a[3] + (b[3] - a[3]) * p;
+            float appear = rank == 0 ? 1f : smooth((t - end - 700 - (rank - 1) * 220) / 500f);
+            if (spinW > 0) y += (float) Math.sin((t + rank * 700) / 520.0) * 3 * dp * spinW + (1 - appear) * bigH * sc * 0.4f;
+            double turn = (t - end) / 2400.0 * Math.PI * 2 + rank * 1.3;
+            float spin = 1f - spinW * (1f - (0.08f + 0.92f * Math.abs((float) Math.cos(turn))));
+            float bump = 0f;
+            if (rank == 0 && swipedAt < 0) { float land = (t - end) / 360f; bump = land > 0 && land < 1 ? (float) Math.sin(land * Math.PI) * 0.1f : 0; }
+            v.setVisibility(appear <= 0.01f ? INVISIBLE : VISIBLE);
+            v.setAlpha(appear);
+            v.setTranslationX(x - v.getWidth() / 2f);
+            v.setTranslationY(y - v.getHeight() / 2f);
+            v.setScaleX((sc + bump) * spin);
+            v.setScaleY(sc + bump);
+            v.setRotation(0);
+            v.setElevation(Ui.dpf(sc > 0.6f ? 18 : 8));
+            v.setZ(sc > 0.6f ? Ui.dpf(4) : 0);
+            TextView tag = rankTags[rank];
+            float ta = (rank == 0 && focus == 0 && swipedAt < 0) ? 0f : appear;
+            tag.setAlpha(ta);
+            tag.setTranslationX(x - tag.getWidth() / 2f);
+            tag.setTranslationY(y - v.getHeight() * sc / 2f - tag.getHeight() - 6 * dp);
+        }
+        // the large card's sparkles follow only the best one
+        burst.setAlpha(burst.getAlpha() * (focus == 0 ? 1f : 0f));
     }
 
     // ------------------------------------------------------------------ the space
