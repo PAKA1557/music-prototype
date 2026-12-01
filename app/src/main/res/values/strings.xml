@@ -721,4 +721,14 @@
     <string name="eq_title_bands">10-band equalizer</string>
     <string name="sound_original">Original</string>
     <string name="tone_peak">Peak %1$s · %2$s</string>
+    <string name="rc_type_q">Which one are you?</string>
+    <string-array name="rc_type_hello">
+        <item>One more time!</item>
+        <item>Where to next?</item>
+        <item>Just this one for me</item>
+        <item>Still up?</item>
+        <item>Good morning!</item>
+        <item>I like it all!</item>
+        <item>Here again today</item>
+    </string-array>
 </resources>

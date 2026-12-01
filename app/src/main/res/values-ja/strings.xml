@@ -714,4 +714,14 @@
     <string name="eq_title_bands">10バンドを手動で調整</string>
     <string name="sound_original">原音</string>
     <string name="tone_peak">最大 %1$s · %2$s</string>
+    <string name="rc_type_q">あなたのタイプは?</string>
+    <string-array name="rc_type_hello">
+        <item>もう一回!</item>
+        <item>次はどこへ?</item>
+        <item>これ一筋</item>
+        <item>まだ起きてる?</item>
+        <item>おはよう!</item>
+        <item>なんでも好き!</item>
+        <item>今日も来たよ</item>
+    </string-array>
 </resources>

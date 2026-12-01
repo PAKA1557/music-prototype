@@ -112,6 +112,16 @@ public class RecapStoryTest {
             if (i == 1) { idle(130); shot(a, "rs01_dive_a"); idle(130); shot(a, "rs01_dive_b"); }
             idle(i == 2 ? 5200 : 2400);
             shot(a, String.format("rs%02d", i));
+            RecapHole hole = findHole(s);
+            if (hole != null) {
+                // the blue hole, moment by moment
+                for (long at : new long[]{1100, 2200, 3300, 4100, 4600, 5300, 6100, 7000, hole.settles() + 1200}) {
+                    hole.at(at);
+                    idle(40);
+                    shot(a, "rs_hole_" + at);
+                }
+                hole.at(-1);
+            }
             if (i == 3) {
                 // the quiz: pick a wrong name
                 View pick = findText(s, artists[2]);
@@ -121,5 +131,14 @@ public class RecapStoryTest {
                 shot(a, "rs03b_quiz_answered");
             }
         }
+    }
+
+    private static RecapHole findHole(View v) {
+        if (v instanceof RecapHole) return (RecapHole) v;
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = g.getChildCount() - 1; i >= 0; i--) { RecapHole h = findHole(g.getChildAt(i)); if (h != null) return h; }
+        }
+        return null;
     }
 }

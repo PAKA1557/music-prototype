@@ -52,6 +52,8 @@ final class RecapStory extends FrameLayout {
         boolean waits;
         /** Its background in bright mode (RecapFx.SKY ...). */
         int theme;
+        /** How long it stays before moving on by itself. */
+        long ms = PAGE_MS;
     }
 
     /** The current page is waiting for an answer: the timer holds at half way. */
@@ -63,8 +65,9 @@ final class RecapStory extends FrameLayout {
         @Override public void run() {
             if (!isAttachedToWindow()) return;
             if (!paused) {
-                if (holding) pageStart = Math.max(pageStart, System.currentTimeMillis() - PAGE_MS / 2);
-                float f = (System.currentTimeMillis() - pageStart) / (float) PAGE_MS;
+                long len = pages.get(index).ms;
+                if (holding) pageStart = Math.max(pageStart, System.currentTimeMillis() - len / 2);
+                float f = (System.currentTimeMillis() - pageStart) / (float) len;
                 progress.set(index, Math.min(1f, f));
                 if (f >= 1f && index < pages.size() - 1) { go(index + 1); }
             }
@@ -493,18 +496,16 @@ final class RecapStory extends FrameLayout {
         add(null, c -> hookedPage(c, r));
 
         final String[] persona = persona(m, r);
-        nextTheme = RecapFx.LAVENDER;
+        // the seven types round a blue hole: they say hello, jump in, and a card comes up with yours
+        nextTheme = RecapFx.OCEAN;
         add(null, c -> {
-            LinearLayout l = column(c, Gravity.CENTER);
-            l.addView(t(c, c.getString(R.string.rc_story_persona_kicker), 17f, Ui.medium, 0xE6FFFFFF));
-            l.addView(prop(c, RecapProps.typeRes(personaIndex(r)), 330, RecapProps.FLOAT).delay(260), propLp(330, 6));
-            TextView p = t(c, persona[0], 40f, Ui.heavy, 0xFFFFFFFF);
-            p.setLetterSpacing(-0.03f);
-            l.addView(p, gap(4));
-            l.addView(t(c, persona[1], 17f, Ui.medium, 0xE6FFFFFF), gap(14));
-            l.addView(t(c, c.getString(R.string.rc_story_diversity, Math.round(r.diversity * 100), RecapUi.pct(r.concentration)), 14f, Ui.regular, 0xCCFFFFFF), gap(26));
-            return l;
+            FrameLayout f = new FrameLayout(c);
+            f.setClipChildren(false);
+            f.addView(new RecapHole(c, personaIndex(r), persona[0], persona[1],
+                    c.getString(R.string.rc_story_diversity, Math.round(r.diversity * 100), RecapUi.pct(r.concentration))));
+            return f;
         });
+        pages.get(pages.size() - 1).ms = RecapHole.PAGE_MS;
 
         nextTheme = RecapFx.PEACH;
         add(null, c -> {

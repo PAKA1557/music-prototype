@@ -721,4 +721,14 @@
     <string name="eq_title_bands">10밴드 직접 조정</string>
     <string name="sound_original">원음</string>
     <string name="tone_peak">최대 %1$s · %2$s</string>
+    <string name="rc_type_q">당신의 유형은?</string>
+    <string-array name="rc_type_hello">
+        <item>한 번 더!</item>
+        <item>어디로 가 볼까?</item>
+        <item>난 이것만 들어</item>
+        <item>아직 안 자?</item>
+        <item>좋은 아침!</item>
+        <item>뭐든 좋아!</item>
+        <item>오늘도 왔어</item>
+    </string-array>
 </resources>
