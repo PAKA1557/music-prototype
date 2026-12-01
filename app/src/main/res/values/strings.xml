@@ -608,6 +608,10 @@
     <string name="rc_story_time_kicker">You listened for</string>
     <string name="rc_story_top_artist">Your top artist</string>
     <string name="rc_story_top_track">Your top song</string>
+    <string name="rc_quiz_kicker">Quick quiz</string>
+    <string name="rc_quiz_artist">Who was your top artist?</string>
+    <string name="rc_quiz_right">Right! You know yourself.</string>
+    <string name="rc_quiz_wrong">It was %1$s</string>
     <string name="rc_story_track_plays">Played %1$d times</string>
     <string name="rc_streak">Longest streak</string>
     <string name="rc_summary_kicker">My Recap</string>

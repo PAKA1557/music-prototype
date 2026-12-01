@@ -601,6 +601,10 @@
     <string name="rc_story_time_kicker">聴いた時間</string>
     <string name="rc_story_top_artist">いちばん聴いたアーティスト</string>
     <string name="rc_story_top_track">いちばん聴いた曲</string>
+    <string name="rc_quiz_kicker">クイズ</string>
+    <string name="rc_quiz_artist">いちばん聴いたアーティストは？</string>
+    <string name="rc_quiz_right">正解！さすがです。</string>
+    <string name="rc_quiz_wrong">正解は%1$sでした</string>
     <string name="rc_story_track_plays">%1$d回再生</string>
     <string name="rc_streak">最長連続日数</string>
     <string name="rc_summary_kicker">わたしのリキャップ</string>

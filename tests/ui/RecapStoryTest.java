@@ -1,0 +1,109 @@
+package com.oneuibook.prism;
+
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.os.Looper;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
+
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.Shadows;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.annotation.LooperMode;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.lang.reflect.Method;
+import java.time.Duration;
+
+import static org.junit.Assert.assertTrue;
+
+/** The Recap story with its painted props: one screenshot per page, and the quiz before and after a pick. */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 34)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@LooperMode(LooperMode.Mode.PAUSED)
+public class RecapStoryTest {
+    static final File OUT = new File(System.getProperty("prism.output"));
+
+    private static void idle(long ms) {
+        for (long t = 0; t < ms; t += 16) Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16));
+    }
+
+    private static void shot(MainActivity a, String name) throws Exception {
+        View d = a.getWindow().getDecorView();
+        Bitmap b = Bitmap.createBitmap(d.getWidth(), d.getHeight(), Bitmap.Config.ARGB_8888);
+        d.draw(new Canvas(b));
+        OUT.mkdirs();
+        try (FileOutputStream o = new FileOutputStream(new File(OUT, name + ".png"))) { assertTrue(b.compress(Bitmap.CompressFormat.PNG, 100, o)); }
+    }
+
+    private static RecapStats.Rank rank(String name, String sub, int plays, long ms) {
+        RecapStats.Rank r = new RecapStats.Rank();
+        r.name = name; r.sub = sub; r.plays = plays; r.ms = ms; r.key = name;
+        return r;
+    }
+
+    private static View findText(View v, String s) {
+        if (v instanceof TextView && s.contentEquals(((TextView) v).getText())) return v;
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) {
+            View f = findText(((ViewGroup) v).getChildAt(i), s);
+            if (f != null) return f;
+        }
+        return null;
+    }
+
+    @Test public void storyPages() throws Exception {
+        RuntimeEnvironment.setQualifiers("ko-w393dp-h852dp-xxhdpi");
+        MainActivity a = Robolectric.buildActivity(MainActivity.class, new Intent(Intent.ACTION_MAIN)).setup().visible().get();
+        idle(600);
+        RecapStats.Report r = new RecapStats.Report();
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        r.period = RecapStats.month(cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH) + 1);
+        r.totalMs = 41 * 3_600_000L; r.plays = 620; r.uniqueTracks = 212; r.artists = 64;
+        String[] artists = {"MyGO!!!!!", "NewJeans", "aespa", "imase", "Bruno Mars"};
+        for (int i = 0; i < 5; i++) r.topArtists.add(rank(artists[i], null, 80 - i * 12, (9 - i) * 3_600_000L));
+        String[] songs = {"春日影", "Ditto", "Supernova", "Night Dancer", "Locked out of Heaven"};
+        for (int i = 0; i < 5; i++) r.topTracks.add(rank(songs[i], artists[i], 60 - i * 9, (6 - i) * 3_600_000L));
+        r.exactEvents = 400; r.completedN = 300; r.skippedN = 40; r.exactMs = r.totalMs;
+        for (int h = 0; h < 24; h++) r.hourMs[h] = (long) (Math.abs(Math.sin(h / 4.0)) * 3_600_000L) + (h == 23 ? 9_000_000L : 0);
+        r.weekdayMs[4] = 9_000_000L;
+        r.longestStreak = 23;
+        r.newArtists.add(rank("Lilas Ikuta", null, 9, 1_800_000L));
+        r.newTracks.add(rank("Biri-Biri", "YOASOBI", 9, 1_800_000L));
+        r.discoveryShare = 0.42f; r.diversity = 0.7f; r.concentration = 0.5f;
+        RecapArt.Look look = RecapArt.look(a, r, System.currentTimeMillis());
+        Method show = RecapStory.class.getDeclaredMethod("show", MainActivity.class, RecapStats.Report.class, RecapArt.Look.class);
+        show.setAccessible(true);
+        show.invoke(null, a, r, look);
+        idle(900);
+        RecapStory s = null;
+        for (int i = 0; i < a.root.getChildCount(); i++) if (a.root.getChildAt(i) instanceof RecapStory) s = (RecapStory) a.root.getChildAt(i);
+        assertTrue("story open", s != null);
+        java.lang.reflect.Field pf = RecapStory.class.getDeclaredField("pages");
+        pf.setAccessible(true);
+        int n = ((java.util.List<?>) pf.get(s)).size();
+        Method go = RecapStory.class.getDeclaredMethod("go", int.class);
+        go.setAccessible(true);
+        for (int i = 0; i < n; i++) {
+            go.invoke(s, i);
+            idle(2400);
+            shot(a, String.format("rs%02d", i));
+            if (i == 2) {
+                // the quiz: pick a wrong name
+                View pick = findText(s, artists[2]);
+                assertTrue("quiz choice", pick != null);
+                pick.performClick();
+                idle(900);
+                shot(a, "rs02b_quiz_answered");
+            }
+        }
+    }
+}

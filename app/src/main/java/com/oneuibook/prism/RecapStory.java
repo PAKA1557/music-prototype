@@ -47,12 +47,18 @@ final class RecapStory extends FrameLayout {
     private static final class Page {
         java.util.function.Function<Context, View> build;
         String family;
+        /** Waits for an answer before moving on by itself (the quiz). */
+        boolean waits;
     }
+
+    /** The current page is waiting for an answer: the timer holds at half way. */
+    private boolean holding;
 
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
             if (!isAttachedToWindow()) return;
             if (!paused) {
+                if (holding) pageStart = Math.max(pageStart, System.currentTimeMillis() - PAGE_MS / 2);
                 float f = (System.currentTimeMillis() - pageStart) / (float) PAGE_MS;
                 progress.set(index, Math.min(1f, f));
                 if (f >= 1f && index < pages.size() - 1) { go(index + 1); }
@@ -68,6 +74,8 @@ final class RecapStory extends FrameLayout {
             RecapArt.Look look = known != null ? known : RecapArt.look(m, rep, d.rows.isEmpty() ? 0 : d.rows.get(0).when);
             // first picture ready before the story appears
             look.bitmap(m, 0, null, RecapArt.screenW(m));
+            RecapProps.preload(m, new int[]{R.drawable.prop_intro, R.drawable.prop_minutes, R.drawable.prop_quiz_back,
+                    R.drawable.prop_quiz_front, R.drawable.prop_top_artist, R.drawable.prop_artists}, 170);
             Spotify.MAIN.post(() -> { if (!m.isFinishing()) show(m, rep, look); });
         });
     }
@@ -170,6 +178,7 @@ final class RecapStory extends FrameLayout {
         pageStart = System.currentTimeMillis();
         for (int k = 0; k < pages.size(); k++) progress.set(k, k < i ? 1f : 0f);
         Page pg = pages.get(i);
+        holding = pg.waits;
         Backdrop bd = new Backdrop(m, i, look.usesPhotos() && pg.family == null);
         final int page = i;
         final int w = RecapArt.screenW(m);
@@ -260,7 +269,8 @@ final class RecapStory extends FrameLayout {
 
         add(null, c -> {
             LinearLayout l = column(c, Gravity.CENTER);
-            l.addView(t(c, c.getString(R.string.rc_story_intro_kicker), 15f, Ui.semibold, 0xCCFFFFFF));
+            l.addView(prop(c, R.drawable.prop_intro, 170, RecapProps.FLOAT), propLp(170, 0));
+            l.addView(t(c, c.getString(R.string.rc_story_intro_kicker), 15f, Ui.semibold, 0xCCFFFFFF), gap(14));
             TextView big = t(c, per, 46f, Ui.heavy, 0xFFFFFFFF);
             big.setLetterSpacing(-0.04f);
             l.addView(big, gap(10));
@@ -272,7 +282,8 @@ final class RecapStory extends FrameLayout {
 
         add(null, c -> {
             LinearLayout l = column(c, Gravity.CENTER);
-            l.addView(t(c, c.getString(R.string.rc_story_time_kicker), 17f, Ui.medium, 0xE6FFFFFF));
+            l.addView(prop(c, R.drawable.prop_minutes, 140, RecapProps.SWAY), propLp(140, 0));
+            l.addView(t(c, c.getString(R.string.rc_story_time_kicker), 17f, Ui.medium, 0xE6FFFFFF), gap(12));
             l.addView(counter(c, Math.round(r.totalMs / 60_000.0), 64f), gap(12));
             l.addView(t(c, c.getString(R.string.rc_minutes_word), 20f, Ui.bold, 0xFFFFFFFF));
             long hours = r.totalMs / 3_600_000L;
@@ -283,19 +294,26 @@ final class RecapStory extends FrameLayout {
             return l;
         });
 
+        if (r.topArtists.size() >= 3) addQuiz(r.topArtists);
+
         if (!r.topArtists.isEmpty()) {
             RecapStats.Rank a = r.topArtists.get(0);
             add(RecapArt.family(RecapMeta.genre(a.name)), c -> {
                 LinearLayout l = column(c, Gravity.CENTER);
                 l.addView(t(c, c.getString(R.string.rc_story_top_artist), 17f, Ui.medium, 0xE6FFFFFF));
-                l.addView(art(c, a.art, 210, true), artLp(210, 22));
+                FrameLayout hero = new FrameLayout(c);
+                hero.setClipChildren(false);
+                hero.addView(art(c, a.art, 210, true), new FrameLayout.LayoutParams(Ui.dp(210), Ui.dp(210), Gravity.CENTER));
+                FrameLayout.LayoutParams ml = new FrameLayout.LayoutParams(Ui.dp(104), Ui.dp(104), Gravity.BOTTOM | Gravity.END);
+                hero.addView(prop(c, R.drawable.prop_top_artist, 104, RecapProps.SWAY).delay(420), ml);
+                l.addView(hero, artLp(250, 14));
                 TextView n = t(c, a.name, 36f, Ui.heavy, 0xFFFFFFFF);
                 n.setLetterSpacing(-0.03f);
                 l.addView(n, gap(22));
                 l.addView(t(c, c.getString(R.string.rc_story_artist_time, RecapUi.minutes(a.ms), RecapUi.pct(r.artistShare(a))), 16f, Ui.medium, 0xE6FFFFFF), gap(8));
                 return l;
             });
-            if (r.topArtists.size() >= 3) add(null, c -> rankPage(c, c.getString(R.string.recap_top_artists), r.topArtists, true));
+            if (r.topArtists.size() >= 3) add(null, c -> rankPage(c, c.getString(R.string.recap_top_artists), r.topArtists, true, R.drawable.prop_artists));
         }
 
         if (!r.topTracks.isEmpty()) {
@@ -303,15 +321,15 @@ final class RecapStory extends FrameLayout {
             add(null, c -> {
                 LinearLayout l = column(c, Gravity.CENTER);
                 l.addView(t(c, c.getString(R.string.rc_story_top_track), 17f, Ui.medium, 0xE6FFFFFF));
-                l.addView(art(c, s.art, 230, false), artLp(230, 22));
+                l.addView(RecapProps.lp(c, s.art, 270), artLp(270, 6));
                 TextView n = t(c, s.name, 30f, Ui.heavy, 0xFFFFFFFF);
                 n.setLetterSpacing(-0.03f);
-                l.addView(n, gap(22));
+                l.addView(n, gap(6));
                 l.addView(t(c, s.sub == null ? "" : s.sub, 17f, Ui.medium, 0xE6FFFFFF), gap(4));
                 l.addView(chip(c, c.getString(R.string.rc_story_track_plays, s.plays)), gap(16));
                 return l;
             });
-            if (r.topTracks.size() >= 3) add(null, c -> rankPage(c, c.getString(R.string.recap_top_tracks), r.topTracks, false));
+            if (r.topTracks.size() >= 3) add(null, c -> rankPage(c, c.getString(R.string.recap_top_tracks), r.topTracks, false, R.drawable.prop_songs));
         }
 
         if (r.exactEvents > 0) {
@@ -323,7 +341,13 @@ final class RecapStory extends FrameLayout {
                 LinearLayout l = column(c, Gravity.CENTER);
                 l.addView(t(c, c.getString(R.string.rc_story_clock_kicker), 17f, Ui.medium, 0xE6FFFFFF));
                 View clock = new RecapCharts.Clock(c, r.hourMs, 0xFFFFD166);
-                l.addView(clock, sized(250));
+                FrameLayout cf = new FrameLayout(c);
+                cf.setClipChildren(false);
+                cf.addView(clock, new FrameLayout.LayoutParams(Ui.dp(250), Ui.dp(250), Gravity.CENTER));
+                boolean day = ph >= 6 && ph < 18;
+                FrameLayout.LayoutParams sl = new FrameLayout.LayoutParams(Ui.dp(96), Ui.dp(96), Gravity.TOP | Gravity.END);
+                cf.addView(prop(c, day ? R.drawable.prop_time_day : R.drawable.prop_time_night, 96, RecapProps.FLOAT).delay(380), sl);
+                l.addView(cf, sized(272));
                 l.addView(t(c, RecapUi.hourLabel(c, ph), 44f, Ui.heavy, 0xFFFFFFFF), gap(10));
                 String wd = c.getResources().getStringArray(R.array.rc_weekdays_long)[pw];
                 l.addView(t(c, c.getString(R.string.rc_story_clock, wd), 16f, Ui.medium, 0xE6FFFFFF), gap(8));
@@ -335,7 +359,8 @@ final class RecapStory extends FrameLayout {
             RecapStats.Rank nt = r.newTracks.isEmpty() ? null : r.newTracks.get(0);
             add(null, c -> {
                 LinearLayout l = column(c, Gravity.CENTER);
-                l.addView(t(c, c.getString(R.string.rc_story_discovery_kicker), 17f, Ui.medium, 0xE6FFFFFF));
+                l.addView(prop(c, R.drawable.prop_discover, 150, RecapProps.SWAY), propLp(150, 0));
+                l.addView(t(c, c.getString(R.string.rc_story_discovery_kicker), 17f, Ui.medium, 0xE6FFFFFF), gap(8));
                 l.addView(counter(c, r.newArtists.size(), 72f), gap(10));
                 l.addView(t(c, c.getString(R.string.rc_story_new_artists), 19f, Ui.bold, 0xFFFFFFFF));
                 l.addView(t(c, c.getString(R.string.rc_story_new_tracks, r.newTracks.size(), RecapUi.pct(r.discoveryShare)), 15f, Ui.regular, 0xE6FFFFFF), gap(12));
@@ -350,7 +375,8 @@ final class RecapStory extends FrameLayout {
         if (r.exactEvents > 0) {
             add(null, c -> {
                 LinearLayout l = column(c, Gravity.CENTER);
-                l.addView(t(c, c.getString(R.string.rc_story_habits), 17f, Ui.medium, 0xE6FFFFFF));
+                l.addView(prop(c, R.drawable.prop_streak, 120, RecapProps.PULSE), propLp(120, 0));
+                l.addView(t(c, c.getString(R.string.rc_story_habits), 17f, Ui.medium, 0xE6FFFFFF), gap(8));
                 if (r.longestStreak > 0) {
                     l.addView(counter(c, r.longestStreak, 72f), gap(10));
                     l.addView(t(c, c.getString(R.string.rc_story_streak), 18f, Ui.bold, 0xFFFFFFFF));
@@ -375,9 +401,10 @@ final class RecapStory extends FrameLayout {
         add(null, c -> {
             LinearLayout l = column(c, Gravity.CENTER);
             l.addView(t(c, c.getString(R.string.rc_story_persona_kicker), 17f, Ui.medium, 0xE6FFFFFF));
+            l.addView(prop(c, RecapProps.typeRes(personaIndex(r)), 280, RecapProps.FLOAT).delay(260), propLp(280, 6));
             TextView p = t(c, persona[0], 40f, Ui.heavy, 0xFFFFFFFF);
             p.setLetterSpacing(-0.03f);
-            l.addView(p, gap(16));
+            l.addView(p, gap(4));
             l.addView(t(c, persona[1], 17f, Ui.medium, 0xE6FFFFFF), gap(14));
             l.addView(t(c, c.getString(R.string.rc_story_diversity, Math.round(r.diversity * 100), RecapUi.pct(r.concentration)), 14f, Ui.regular, 0xCCFFFFFF), gap(26));
             return l;
@@ -385,11 +412,25 @@ final class RecapStory extends FrameLayout {
 
         add(null, c -> {
             FrameLayout f = new FrameLayout(c);
+            f.setClipChildren(false);
+            LinearLayout stack = new LinearLayout(c);
+            stack.setOrientation(LinearLayout.VERTICAL);
+            stack.setClipChildren(false);
+            if (!r.topTracks.isEmpty()) {
+                RecapProps.Prop photo = RecapProps.frame(c, r.topTracks.get(0).art, 128);
+                photo.setRotation(-7f);
+                photo.setZ(Ui.dpf(20));
+                LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(Ui.dp(128), Ui.dp(128));
+                pl.leftMargin = Ui.dp(4);
+                pl.bottomMargin = -Ui.dp(44);
+                stack.addView(photo, pl);
+            }
             View card = summaryCard(c, r, look.bitmap(c, 0, null, RecapArt.screenW(c)));
+            stack.addView(card, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             FrameLayout.LayoutParams sl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
             sl.leftMargin = sl.rightMargin = Ui.dp(22);
             sl.bottomMargin = Ui.dp(40);
-            f.addView(card, sl);
+            f.addView(stack, sl);
             TextView share = RecapUi.pill(c, c.getString(R.string.rc_share_card), 0xFFFFFFFF, 0xFF111111);
             share.setOnClickListener(v -> shareSummary(m, r, look.bitmap(c, 0, null, RecapArt.screenW(c))));
             FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(46), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
@@ -449,11 +490,16 @@ final class RecapStory extends FrameLayout {
     }
 
     /** Numbered top five with pictures; the first is large. */
-    private static View rankPage(Context c, String title, List<RecapStats.Rank> list, boolean round) {
+    private static View rankPage(Context c, String title, List<RecapStats.Rank> list, boolean round, int propRes) {
         LinearLayout l = column(c, Gravity.CENTER_VERTICAL);
+        LinearLayout head = new LinearLayout(c);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setClipChildren(false);
         TextView h = Ui.text(c, title, 30f, Ui.heavy, 0xFFFFFFFF);
         h.setLetterSpacing(-0.03f);
-        l.addView(h);
+        head.addView(h, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        head.addView(prop(c, propRes, 112, RecapProps.FLOAT).delay(300), new LinearLayout.LayoutParams(Ui.dp(112), Ui.dp(112)));
+        l.addView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         for (int i = 0; i < Math.min(5, list.size()); i++) {
             RecapStats.Rank r = list.get(i);
             LinearLayout row = new LinearLayout(c);
@@ -482,12 +528,18 @@ final class RecapStory extends FrameLayout {
 
     /** A one-word listener type and its explanation, from the period's figures. */
     static String[] persona(Context c, RecapStats.Report r) {
+        int k = personaIndex(r);
+        String[] names = c.getResources().getStringArray(R.array.rc_personas);
+        String[] notes = c.getResources().getStringArray(R.array.rc_persona_notes);
+        return new String[]{names[k], notes[k]};
+    }
+
+    /** Which of the seven listener types the period's figures make (index into rc_personas). */
+    static int personaIndex(RecapStats.Report r) {
         int peak = 0;
         for (int i = 0; i < 24; i++) if (r.hourMs[i] > r.hourMs[peak]) peak = i;
         boolean night = r.exactEvents > 0 && (peak >= 22 || peak <= 3);
         boolean morning = r.exactEvents > 0 && peak >= 5 && peak <= 9;
-        String[] names = c.getResources().getStringArray(R.array.rc_personas);
-        String[] notes = c.getResources().getStringArray(R.array.rc_persona_notes);
         int k;
         if (r.mostRepeatedRun >= 5 || r.repeatShare() >= 0.3f) k = 0;          // replayer
         else if (r.discoveryShare >= 0.4f) k = 1;                               // explorer
@@ -496,7 +548,83 @@ final class RecapStory extends FrameLayout {
         else if (morning) k = 4;                                                // early bird
         else if (r.diversity >= 0.8f) k = 5;                                    // wide taste
         else k = 6;                                                             // steady
-        return new String[]{names[k], notes[k]};
+        return k;
+    }
+
+    // ------------------------------------------------------------------ props and the quiz
+
+    private static RecapProps.Prop prop(Context c, int res, int sizeDp, int motion) {
+        return new RecapProps.Prop(c, res, sizeDp, motion);
+    }
+
+    private static LinearLayout.LayoutParams propLp(int sizeDp, int topDp) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(sizeDp), Ui.dp(sizeDp));
+        lp.topMargin = Ui.dp(topDp);
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
+        return lp;
+    }
+
+    /**
+     * "Guess your top artist": the card lands face down, turns over, and three names appear (the top three, shuffled).
+     * The story waits for a pick, then shows whether it was right and moves on to the answer page.
+     */
+    private void addQuiz(List<RecapStats.Rank> top) {
+        List<RecapStats.Rank> choices = new ArrayList<>(top.subList(0, 3));
+        java.util.Collections.shuffle(choices);
+        final RecapStats.Rank answer = top.get(0);
+        add(null, c -> {
+            LinearLayout l = column(c, Gravity.CENTER);
+            l.addView(t(c, c.getString(R.string.rc_quiz_kicker), 15f, Ui.semibold, 0xCCFFFFFF));
+            RecapProps.Prop card = prop(c, R.drawable.prop_quiz_front, 190, RecapProps.FLOAT).back(R.drawable.prop_quiz_back);
+            l.addView(card, propLp(190, 10));
+            TextView q = t(c, c.getString(R.string.rc_quiz_artist), 26f, Ui.heavy, 0xFFFFFFFF);
+            q.setLetterSpacing(-0.02f);
+            l.addView(q, gap(8));
+            TextView verdict = t(c, " ", 17f, Ui.bold, 0xFFFFFFFF);
+            LinearLayout opts = new LinearLayout(c);
+            opts.setOrientation(LinearLayout.VERTICAL);
+            opts.setAlpha(0f);
+            List<TextView> pills = new ArrayList<>();
+            for (RecapStats.Rank ch : choices) {
+                TextView o = RecapUi.pill(c, ch.name, 0x33FFFFFF, 0xFFFFFFFF);
+                o.setTextSize(16f);
+                o.setSingleLine(true);
+                o.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                pills.add(o);
+                LinearLayout.LayoutParams ol = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(50));
+                ol.topMargin = Ui.dp(10);
+                opts.addView(o, ol);
+                o.setOnClickListener(v -> {
+                    if (!holding) return;
+                    holding = false;
+                    // a little time to see the result, then on to the answer
+                    pageStart = System.currentTimeMillis() - PAGE_MS * 5 / 8;
+                    boolean right = ch == answer;
+                    for (int k = 0; k < pills.size(); k++) {
+                        TextView pv = pills.get(k);
+                        pv.setClickable(false);
+                        boolean isAnswer = choices.get(k) == answer;
+                        if (isAnswer) { pv.setBackground(Ui.round(0xFFFFFFFF, 20)); pv.setTextColor(0xFF111111); pv.setText("✓  " + answer.name); }
+                        else if (pv == v) { pv.setBackground(Ui.round(0x26FF4D5E, 20)); pv.setAlpha(0.8f); }
+                        else pv.animate().alpha(0.45f).setDuration(200).start();
+                    }
+                    verdict.setText(right ? c.getString(R.string.rc_quiz_right) : c.getString(R.string.rc_quiz_wrong, answer.name));
+                    verdict.setAlpha(0f);
+                    verdict.animate().alpha(1f).setDuration(260).start();
+                    if (right) card.hop(); else card.shake();
+                });
+            }
+            LinearLayout.LayoutParams oll = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            oll.topMargin = Ui.dp(12);
+            // wrapped: the story's rise-in sets the alpha of the column's own children, and these wait for the flip
+            FrameLayout optsHolder = new FrameLayout(c);
+            optsHolder.addView(opts, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            l.addView(optsHolder, oll);
+            l.addView(verdict, gap(14));
+            card.postDelayed(() -> card.flip(() -> opts.animate().alpha(1f).setDuration(280).start()), 1100);
+            return l;
+        });
+        pages.get(pages.size() - 1).waits = true;
     }
 
     // ------------------------------------------------------------------ summary card
