@@ -223,9 +223,9 @@ final class RecapHole extends FrameLayout {
             lp.width = lp.height = Math.round(fs[k]);
         }
         // her spot: on the right edge of the hole, a little to the front
-        foot(RIM * 1.05f, (float) Math.toRadians(14), 1f);
+        float zo = foot(RIM * 1.05f, (float) Math.toRadians(14), 1f);
         ox = pt[0]; oy = pt[1];
-        float ref = base * 0.86f;
+        float ref = base * (Z0 / zo) * 0.86f;
         os = ownFeet == FEET ? ref : ref * (684f / 1024f) / 0.97f;   // the figure fills its picture; sprites do not
         LayoutParams ol = (LayoutParams) owner.getLayoutParams();
         ol.width = ol.height = Math.round(os);
