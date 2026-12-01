@@ -252,6 +252,10 @@ final class RecapProps {
     static final class Player extends View {
         // picture coordinates (1254 px): where the arm cut-outs (prop_piano_l / _r, skin only) sit, and the elbow pivots
         private static final float LX = 227, LY = 575, RX = 608, RY = 563;
+        /** Where the face patches (same face, other expressions) sit on the picture, and their size. */
+        private static final float FX = 518, FY = 244, FW = 187;
+        /** The face on each beat of the 12-beat bar: 0 the picture's own, 1 eyes closed, 2 singing, 3 eyes open. */
+        private static final int[] FACES = {0, 0, 0, 0, 2, 2, 1, 1, 1, 3, 3, 2};
         private static final float LPX = 250, LPY = 655, RPX = 598, RPY = 605;
         /** Which hands press on each beat: 1 left, 2 right, 3 both. */
         private static final int[] BEATS = {1, 2, 1, 2, 3, 2, 1, 2, 1, 1, 2, 3};
@@ -259,6 +263,7 @@ final class RecapProps {
 
         private final Bitmap base;
         private Bitmap left, right;
+        private final Bitmap[] faces = new Bitmap[4];
         private final float k;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final Paint np = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -275,6 +280,10 @@ final class RecapProps {
             // the cut-outs at the same scale as the picture
             left = bitmap(c, R.drawable.prop_piano_l, Math.round(Ui.dp(sizeDp) * 309 / 1254f));
             right = bitmap(c, R.drawable.prop_piano_r, Math.round(Ui.dp(sizeDp) * 297 / 1254f));
+            int fpx = Math.round(Ui.dp(sizeDp) * FW / 1254f);
+            faces[1] = bitmap(c, R.drawable.prop_piano_face_closed, fpx);
+            faces[2] = bitmap(c, R.drawable.prop_piano_face_sing, fpx);
+            faces[3] = bitmap(c, R.drawable.prop_piano_face_open, fpx);
             np.setTypeface(Ui.heavy);
             np.setTextAlign(Paint.Align.CENTER);
         }
@@ -299,6 +308,11 @@ final class RecapProps {
             cv.translate(ox, oy + nod * Ui.dpf(1.5f));
             cv.scale(s, s);
             cv.drawBitmap(base, 0, 0, p);
+            Bitmap face = faces[FACES[(int) ((ms / BEAT_MS) % FACES.length)]];
+            if (face != null) {
+                dst.set(FX * k, FY * k, (FX + FW) * k, (FY + FW * face.getHeight() / face.getWidth()) * k);
+                cv.drawBitmap(face, null, dst, p);
+            }
             drawArm(cv, left, LX, LY, 309, LPX, LPY, press(ms, 1));
             drawArm(cv, right, RX, RY, 297, RPX, RPY, press(ms, 2));
             cv.restore();
