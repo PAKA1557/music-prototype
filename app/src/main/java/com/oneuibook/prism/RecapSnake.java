@@ -87,10 +87,10 @@ final class RecapSnake extends View {
         tp.setTypeface(android.graphics.Typeface.create(Ui.heavy != null ? Ui.heavy : android.graphics.Typeface.DEFAULT_BOLD, 900, false));
         tp.setTextSize(SIZE);
         tp.setStyle(Paint.Style.FILL_AND_STROKE);
-        tp.setStrokeWidth(SIZE * 0.078f);
+        tp.setStrokeWidth(SIZE * 0.045f);
         tp.setStrokeJoin(Paint.Join.ROUND);
         tp.setTextAlign(Paint.Align.CENTER);
-        tp.setLetterSpacing(0.04f);
+        tp.setLetterSpacing(0.08f);
         android.graphics.Rect tb = new android.graphics.Rect();
         tp.getTextBounds(text, 0, text.length(), tb);
         mc.drawText(text, CX, CY - tb.exactCenterY(), tp);
@@ -99,6 +99,7 @@ final class RecapSnake extends View {
         mb.recycle();
         float[] glyph = new float[n];
         for (int i = 0; i < n; i++) glyph[i] = ((mp[i] >>> 16) & 255) / 255f;
+        fillPockets(glyph, W, H, Math.round(SIZE * SIZE * 0.006f));
 
         // height: a rounded tube across each stroke, plus the skin round the strokes lifted a little
         float[] dist = distance(glyph, W, H);
@@ -172,6 +173,34 @@ final class RecapSnake extends View {
         Bitmap res = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
         res.setPixels(out, 0, W, 0, 0, W, H);
         return res;
+    }
+
+    /**
+     * Thickening the strokes can close off small gaps inside a digit (the waist of a 3, the top of a 4): those little
+     * enclosed bits of background would show as dents, so they are filled. Real counters (inside a 0, 6, 8, 9) are big
+     * and stay.
+     */
+    static void fillPockets(float[] g, int W, int H, int maxArea) {
+        int n = W * H;
+        int[] label = new int[n];
+        int[] queue = new int[n];
+        int next = 1;
+        for (int s0 = 0; s0 < n; s0++) {
+            if (g[s0] > 0.5f || label[s0] != 0) continue;
+            int head = 0, tail = 0;
+            queue[tail++] = s0;
+            label[s0] = next;
+            boolean edge = false;
+            while (head < tail) {
+                int i = queue[head++];
+                int x = i % W, y = i / W;
+                if (x == 0 || y == 0 || x == W - 1 || y == H - 1) edge = true;
+                int[] nb = {x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1};
+                for (int j : nb) if (j >= 0 && label[j] == 0 && g[j] <= 0.5f) { label[j] = next; queue[tail++] = j; }
+            }
+            if (!edge && tail <= maxArea) for (int k = 0; k < tail; k++) g[queue[k]] = 1f;
+            next++;
+        }
     }
 
     private static float lerp4(float a, float b, float c, float d, float fx, float fy) {

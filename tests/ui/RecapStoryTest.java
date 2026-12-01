@@ -69,7 +69,7 @@ public class RecapStoryTest {
         idle(300);
         Bitmap plain = android.graphics.BitmapFactory.decodeResource(a.getResources(), R.drawable.snake_smooth);
         OUT.mkdirs();
-        for (String t : new String[]{"23", "07", "18", "00"}) {
+        for (String t : new String[]{"23", "07", "18", "00", "08", "16", "04", "19"}) {
             long t0 = System.currentTimeMillis();
             Bitmap b = RecapSnake.bulge(plain, t);
             System.out.println("snake " + t + " " + (System.currentTimeMillis() - t0) + " ms");
