@@ -60,8 +60,15 @@ public class RecapStoryTest {
         return null;
     }
 
-    @Test public void storyPages() throws Exception {
-        RuntimeEnvironment.setQualifiers("ko-w393dp-h852dp-xxhdpi");
+    @Test public void storyPages() throws Exception { story("ko-w393dp-h852dp-xxhdpi", "rs", true); }
+
+    /** Galaxy Tab S10+ class screens (about 1333 x 834 dp), lying down and standing up. */
+    @Test public void storyTabletLandscape() throws Exception { story("ko-w1333dp-h834dp-mdpi", "tabL_", false); }
+
+    @Test public void storyTabletPortrait() throws Exception { story("ko-w834dp-h1333dp-mdpi", "tabP_", false); }
+
+    private void story(String qualifiers, String pre, boolean all) throws Exception {
+        RuntimeEnvironment.setQualifiers(qualifiers);
         MainActivity a = Robolectric.buildActivity(MainActivity.class, new Intent(Intent.ACTION_MAIN)).setup().visible().get();
         idle(600);
         RecapStats.Report r = new RecapStats.Report();
@@ -109,16 +116,16 @@ public class RecapStoryTest {
         go.setAccessible(true);
         for (int i = 0; i < n; i++) {
             go.invoke(s, i);
-            if (i == 1) { idle(130); shot(a, "rs01_dive_a"); idle(130); shot(a, "rs01_dive_b"); }
+            if (i == 1) { idle(130); shot(a, pre + "01_dive_a"); idle(130); shot(a, pre + "01_dive_b"); }
             idle(i == 2 ? 5200 : 2400);
-            shot(a, String.format("rs%02d", i));
+            shot(a, pre + String.format("%02d", i));
             RecapHole hole = findHole(s);
             if (hole != null) {
                 // the blue hole, moment by moment
-                for (long at : new long[]{2700, 3300, 3800, 4100, 4500, 5000, 5900, 7200, hole.settles() + 1200}) {
+                for (long at : !all ? new long[]{3300, 4100, hole.settles() + 1200} : new long[]{2700, 3300, 3800, 4100, 4500, 5000, 5900, 7200, hole.settles() + 1200}) {
                     hole.at(at);
                     idle(40);
-                    shot(a, "rs_hole_" + at);
+                    shot(a, pre + "_hole_" + at);
                 }
                 hole.at(-1);
             }
@@ -128,7 +135,7 @@ public class RecapStoryTest {
                 assertTrue("quiz choice", pick != null);
                 pick.performClick();
                 idle(900);
-                shot(a, "rs03b_quiz_answered");
+                shot(a, pre + "03b_quiz_answered");
             }
         }
     }

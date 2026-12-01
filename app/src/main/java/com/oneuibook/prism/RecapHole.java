@@ -184,7 +184,7 @@ final class RecapHole extends FrameLayout {
     }
 
     @Override protected void dispatchDraw(Canvas cv) {
-        long now = System.currentTimeMillis();
+        long now = android.os.SystemClock.uptimeMillis();
         if (start < 0) start = now;
         long t = frozen >= 0 ? frozen : now - start;
         update(t);

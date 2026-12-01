@@ -75,7 +75,10 @@ final class RecapFx {
             cv.scale(zoom, zoom, w / 2f, h / 2f);
             p.setColor(0xFFFFFFFF);   // a shader still takes the paint's alpha: reset what the shapes left behind
             p.setStyle(Paint.Style.FILL);
-            p.setShader(new LinearGradient(0, 0, 0, h, GRAD[theme], new float[]{0f, 0.4f, 0.62f, 1f}, Shader.TileMode.CLAMP));
+            if (theme == GRID)   // the listener types' room, so it carries on past the page on wide screens
+                p.setShader(new LinearGradient(0, 0, 0, h, new int[]{0xFF050B26, 0xFF08113A, 0xFF0B1748, 0xFF1A2C78, 0xFF1A2C78, 0xFF101D55},
+                        new float[]{0f, 0.4f, 0.6f, 0.7f, 0.88f, 1f}, Shader.TileMode.CLAMP));
+            else p.setShader(new LinearGradient(0, 0, 0, h, GRAD[theme], new float[]{0f, 0.4f, 0.62f, 1f}, Shader.TileMode.CLAMP));
             cv.drawRect(-w * 0.1f, -h * 0.1f, w * 1.1f, h * 1.1f, p);
             p.setShader(null);
             switch (theme) {

@@ -209,10 +209,18 @@ final class RecapStory extends FrameLayout {
         if (bright && RecapFx.light(pg.theme)) RecapFx.inkify(content);
         FrameLayout layer = new FrameLayout(m);
         layer.addView(bd, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        layer.addView(new RecapFx.Sparkles(m, 14, i * 7919L + 3), new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (!(bright && pg.theme == RecapFx.GRID))
+            layer.addView(new RecapFx.Sparkles(m, 14, i * 7919L + 3), new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         LayoutParams cl = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         cl.topMargin = topInset + Ui.dp(40);
         cl.bottomMargin = bottomInset;
+        // tablets lying down (and other wide windows): the page keeps a phone's proportions in the middle, the
+        // background still fills the screen
+        int sw = getWidth() > 0 ? getWidth() : Ui.screenW, sh = getHeight() > 0 ? getHeight() : Ui.screenH;
+        if (sw > sh * 0.75f) {
+            cl.width = Math.round(sh * 0.58f);
+            cl.gravity = Gravity.CENTER_HORIZONTAL;
+        }
         layer.addView(content, cl);
         View old = stage.getChildCount() > 0 ? stage.getChildAt(stage.getChildCount() - 1) : null;
         diveOut(old, forward);
