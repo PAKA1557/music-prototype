@@ -15,7 +15,7 @@ import android.widget.TextView;
 
 /**
  * "Which one are you?": a grid floor in a dark digital space sinks into a funnel. The seven listener types stand round
- * its rim and say hello one by one, then hop in one after another (yours last) and are drawn down it in a spiral. A card comes up out of the hole flicking through all seven faster than the eye can
+ * its rim and greet one by one with a little hop, then hop in one after another (yours last) and are drawn down it in a spiral. A card comes up out of the hole flicking through all seven faster than the eye can
  * read, slows down and stops on yours, and the hole closes under it.
  *
  * Everything runs off one clock ({@link #at}), so the page can be stopped at any moment and looked at.
@@ -25,7 +25,7 @@ final class RecapHole extends FrameLayout {
     static final long PAGE_MS = 13500;
 
     // the clock (ms from the first frame)
-    private static final long HOLE_IN = 520, GREET0 = 320, GREET_STEP = 330, POP = 380, HOP = 360, BUBBLE = 760;
+    private static final long HOLE_IN = 520, GREET0 = 320, GREET_STEP = 330, POP = 380, HOP = 360;
     private static final long DIVE0 = 3500, DIVE_STEP = 240, DIVE = 900;
     private static final long CARD0 = DIVE0 + 5 * DIVE_STEP + DIVE + 120, RISE = 640, SPIN = 2300, CLOSE = 520;
 
@@ -38,7 +38,6 @@ final class RecapHole extends FrameLayout {
 
     private final int mine;
     private final ImageView[] chars = new ImageView[7];
-    private final TextView[] bubbles = new TextView[7];
     private final int[] spot = new int[7];      // type -> place on the rim
     private final Bitmap[] faces = new Bitmap[7];
     private final FrameLayout card;
@@ -65,7 +64,6 @@ final class RecapHole extends FrameLayout {
         setClipChildren(false);
         setWillNotDraw(false);
 
-        String[] hello = c.getResources().getStringArray(R.array.rc_type_hello);
         // back of the rim first, so the ones in front stand over them
         Integer[] byDepth = {3, 2, 4, 1, 5, 0, 6};
         java.util.Arrays.sort(byDepth, (a, b) -> Float.compare((float) Math.sin(Math.toRadians(ANGLES[a])), (float) Math.sin(Math.toRadians(ANGLES[b]))));
@@ -81,13 +79,6 @@ final class RecapHole extends FrameLayout {
             iv.setAlpha(0f);
             chars[k] = iv;
             addView(iv, new LayoutParams(0, 0));
-        }
-        for (int k = 0; k < 7; k++) {
-            TextView b = RecapFx.sticker(c, hello[k], 14f);
-            b.setTag("keep");
-            b.setAlpha(0f);
-            bubbles[k] = b;
-            addView(b, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
 
         card = new FrameLayout(c);
@@ -170,8 +161,10 @@ final class RecapHole extends FrameLayout {
 
     /** A point on the shaft's wall at angle {@code a}, {@code d} below the floor; the wall closes in a little with depth. */
     private void shaft(float a, float d, float open) {
-        float sc = open / (1f + 0.9f * d);
-        project(sc * R1 * (float) Math.cos(a), Z0 - sc * R1 * (float) Math.sin(a), d);
+        // the walls bend inwards faster the deeper they go, and turn a little, like a throat drawing things down
+        float sc = open / (1f + 0.55f * d + 1.6f * d * d);
+        a += 0.5f * d;
+        project(sc * R1 * (float) Math.cos(a), Z0 - sc * R1 * (float) Math.sin(a), d * (1f - 0.25f * d));
     }
 
     /** Puts on {@link #pt} where a floor point lands on screen (x across, z ahead of the camera, sunk by d). */
@@ -267,22 +260,6 @@ final class RecapHole extends FrameLayout {
             v.setRotation(rot);
             v.setAlpha(alpha);
             v.setVisibility(alpha <= 0.01f ? INVISIBLE : VISIBLE);
-
-            // hello
-            TextView b = bubbles[k];
-            float bt = (t - g - POP) / (float) BUBBLE;
-            float ba = bt < 0 || bt > 1 ? 0 : Math.min(smooth(bt * 8), 1 - smooth((bt - 0.82f) / 0.18f));
-            if (t >= d) ba = 0;
-            b.setAlpha(ba);
-            b.setVisibility(ba <= 0.01f ? INVISIBLE : VISIBLE);
-            if (ba > 0) {
-                float bw = b.getWidth(), bh = b.getHeight();
-                float bx = Math.max(4 * dp, Math.min(getWidth() - bw - 4 * dp, fx[k] - bw / 2f));
-                b.setTranslationX(bx);
-                b.setTranslationY(fy[k] - s * 0.95f - bh + (1 - smooth(bt * 6)) * 10 * dp);
-                float bs = 0.8f + 0.2f * outBack(bt * 5, 2f);
-                b.setScaleX(bs); b.setScaleY(bs);
-            }
         }
 
         // the card, up out of the bottom of the funnel
