@@ -26,7 +26,7 @@ final class RecapHole extends FrameLayout {
 
     // the clock (ms from the first frame)
     private static final long HOLE_IN = 520, GREET0 = 320, GREET_STEP = 330, POP = 380, HOP = 360, BUBBLE = 760;
-    private static final long DIVE0 = 3500, DIVE_STEP = 240, DIVE = 1250;
+    private static final long DIVE0 = 3500, DIVE_STEP = 240, DIVE = 900;
     private static final long CARD0 = DIVE0 + 6 * DIVE_STEP + DIVE + 120, RISE = 640, SPIN = 2300, CLOSE = 520;
 
     /** Where each type stands on the rim (degrees, 90 is nearest the viewer); listed left to right. */
@@ -143,12 +143,12 @@ final class RecapHole extends FrameLayout {
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
         super.onSizeChanged(w, h, ow, oh);
         cx = w / 2f;
-        cy = h * 0.56f;
-        rx = w * 0.40f;
-        hy = h * 0.17f;
+        cy = h * 0.79f;
+        rx = w * 0.34f;
+        hy = h * 0.30f;
         f = (cy - hy) * Z0;
         R1 = rx * Z0 / f;
-        base = w * 0.46f;
+        base = w * 0.30f;
         for (int k = 0; k < 7; k++) {
             double a = Math.toRadians(ANGLES[spot[k]]);
             float z = foot(RIM, (float) a, 1f);
@@ -166,11 +166,13 @@ final class RecapHole extends FrameLayout {
         post(this::requestLayout);
     }
 
-    /** How far below the floor the funnel is at {@code r} rims from its middle (floor units). */
-    private float dip(float r, float open) {
-        if (r >= 1f) return 0f;                      // the floor round it is flat; the funnel starts at the rim
-        float edge = A * A / (1 + A * A);
-        return 0.55f * R1 * open * (A * A / (r * r + A * A) - edge) / (1 - edge);
+    /** The floor is flat right up to the hole's edge; the hole is a shaft straight down (see {@link #shaft}). */
+    private float dip(float r, float open) { return 0f; }
+
+    /** A point on the shaft's wall at angle {@code a}, {@code d} below the floor; the wall closes in a little with depth. */
+    private void shaft(float a, float d, float open) {
+        float sc = open / (1f + 0.9f * d);
+        project(sc * R1 * (float) Math.cos(a), Z0 - sc * R1 * (float) Math.sin(a), d);
     }
 
     /** Puts on {@link #pt} where a floor point lands on screen (x across, z ahead of the camera, sunk by d). */
@@ -231,30 +233,33 @@ final class RecapHole extends FrameLayout {
                 float hop = (t - g - POP) / (float) HOP;
                 if (hop > 0 && hop < 1) y -= (float) Math.sin(hop * Math.PI) * 22 * dp;
             } else {
-                float u = (t - d) / (float) DIVE;
+                // a quick crouch, a pop up towards the viewer, and down into the hole: in it goes
+                float u = clamp((t - d) / (float) DIVE);
                 alpha = 1;
-                float dir = (float) Math.cos(a0) < 0 ? -1 : 1;
-                if (u < 0.12f) {                        // crouch
-                    float c = u / 0.12f;
-                    sy = 1 - 0.2f * c; sx = 1 + 0.12f * c;
-                } else if (u < 0.32f) {                 // hop off the rim, onto the slope
-                    float c = (u - 0.12f) / 0.2f;
-                    float z = foot(RIM - 0.2f * c, a0, open);
-                    x = pt[0]; y = pt[1] - (float) Math.sin(c * Math.PI) * 46 * dp;
-                    float st = 1 - c;
-                    sy = 1 + 0.14f * st; sx = 1 - 0.08f * st;
-                    float sc = (Z0 / z) / (fs[k] / (base * 0.86f));
-                    sx *= sc; sy *= sc;
-                } else {                                // drawn down the funnel round and round
-                    float b = clamp((u - 0.32f) / 0.68f);
-                    float r = (RIM - 0.2f) * (float) Math.pow(1 - b, 1.25f);
-                    float a = a0 + dir * (float) (2 * Math.PI * 1.3f * Math.pow(b, 1.15f));
-                    float z = foot(r, a, open);
-                    x = pt[0]; y = pt[1];
-                    float sc = (Z0 / z) / (fs[k] / (base * 0.86f)) * (1 - 0.75f * (float) Math.pow(b, 1.2f));
-                    sx = sy = sc;
-                    rot = -dir * 28 * (float) Math.sin(Math.min(1f, b * 1.4f) * Math.PI);
-                    alpha = 1 - smooth((b - 0.62f) / 0.3f);
+                float dir = (float) Math.cos(a0) < 0 ? 1 : -1;
+                float tx = cx + (fx[k] - cx) * 0.12f, ty = cy + Ui.dpf(6);
+                if (u < 0.14f) {                        // crouch
+                    float c = u / 0.14f;
+                    sy = 1 - 0.18f * c; sx = 1 + 0.1f * c;
+                } else if (u < 0.56f) {                 // up and a little towards the viewer
+                    float c = (u - 0.14f) / 0.42f;
+                    float e = 1 - (1 - c) * (1 - c);
+                    x = fx[k] + (tx - fx[k]) * 0.45f * e;
+                    y = fy[k] - e * 74 * dp;
+                    float st = 1 - smooth(c / 0.4f);
+                    float grow = 1 + 0.15f * e;
+                    sy = grow * (1 + 0.12f * st); sx = grow * (1 - 0.07f * st);
+                    rot = dir * 6 * e;
+                } else {                                // and down into it, quickly smaller
+                    float c = (u - 0.56f) / 0.44f;
+                    float e = c * c;
+                    float x1 = fx[k] + (tx - fx[k]) * 0.45f, y1 = fy[k] - 74 * dp;
+                    x = x1 + (tx - x1) * e;
+                    y = y1 + (ty - y1) * e;
+                    float sc = 1.15f * (1 - 0.92f * smooth(c));
+                    sx = sc; sy = sc * (1 + 0.1f * c);
+                    rot = dir * 6 * (1 - c);
+                    alpha = 1 - smooth((c - 0.7f) / 0.3f);
                 }
             }
             v.setTranslationX(x - s / 2f);
@@ -320,74 +325,99 @@ final class RecapHole extends FrameLayout {
     // ------------------------------------------------------------------ the space
 
     /**
-     * A plain dark room: the wall darker, the floor a little lighter, and only the hole in the floor shows the grid,
-     * cut into it like a slit, sinking into a funnel. The grid inside drifts slowly towards the viewer so it seems to
-     * pour down.
+     * A dark room seen from a little above: the wall deep navy, the floor a blue a step lighter (and lighter again
+     * round the hole), the two meeting in a soft blend rather than a line. The hole is a shaft straight down with a
+     * grid on its walls, the lines fading into the dark so its bottom can never be seen. The grid sinks slowly, as if
+     * everything is drawn down.
      */
     private void drawSpace(Canvas cv, long t) {
         float w = getWidth(), h = getHeight();
         if (f <= 0) return;
         float open = open(t);
         float sec = t / 1000f;
-        float wallFoot = hy + f / 7f;               // where the back wall meets the floor
+        float meet = h * 0.62f;                       // where wall turns into floor
         p.setStyle(Paint.Style.FILL);
         p.setColor(0xFFFFFFFF);
-        p.setShader(new android.graphics.LinearGradient(0, 0, 0, wallFoot, 0xFF080D18, 0xFF0D1524, Shader.TileMode.CLAMP));
-        cv.drawRect(-w, -h, w * 2, wallFoot, p);
-        p.setShader(new android.graphics.LinearGradient(0, wallFoot, 0, h, 0xFF1A2436, 0xFF283447, Shader.TileMode.CLAMP));
-        cv.drawRect(-w, wallFoot, w * 2, h * 2, p);
+        p.setShader(new android.graphics.LinearGradient(0, 0, 0, h, new int[]{0xFF050B26, 0xFF08113A, 0xFF0B1748, 0xFF1A2C78, 0xFF1A2C78, 0xFF101D55},
+                new float[]{0f, 0.4f, (meet - h * 0.05f) / h, (meet + h * 0.05f) / h, 0.86f, 1f}, Shader.TileMode.CLAMP));
+        cv.drawRect(-w, -h, w * 2, h * 2, p);
+        // the floor round the hole, a little lighter (about an eighth)
+        cv.save();
+        cv.scale(1f, 0.45f, cx, cy);
+        p.setShader(new RadialGradient(cx, cy, rx * 1.9f, new int[]{0xFF22368A, 0xFF22368A, 0x001A2C78}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+        cv.drawCircle(cx, cy, rx * 1.9f, p);
+        cv.restore();
         p.setShader(null);
-        p.setColor(0x33000000);                      // a soft shadow where they meet
-        cv.drawRect(-w, wallFoot, w * 2, wallFoot + Ui.dpf(3), p);
 
-        if (open <= 0.01f) { p.setStyle(Paint.Style.FILL); return; }
+        if (open <= 0.01f) return;
         // the opening
         path.reset();
-        for (int i = 0; i <= 64; i++) {
-            foot(1f, (float) (i * Math.PI * 2 / 64), 1f);
-            float px = cx + (pt[0] - cx) * open, py = cy + (pt[1] - cy) * open;
-            if (i == 0) path.moveTo(px, py); else path.lineTo(px, py);
+        for (int i = 0; i <= 72; i++) {
+            shaft((float) (i * Math.PI * 2 / 72), 0f, open);
+            if (i == 0) path.moveTo(pt[0], pt[1]); else path.lineTo(pt[0], pt[1]);
         }
         path.close();
         cv.save();
         cv.clipPath(path);
-        p.setColor(0xFFFFFFFF);
-        p.setShader(new RadialGradient(cx, cy, rx, new int[]{0xFF04070E, 0xFF0A111E, 0xFF121B2B}, new float[]{0f, 0.6f, 1f}, Shader.TileMode.CLAMP));
-        cv.drawRect(cx - rx * 1.2f, cy - rx, cx + rx * 1.2f, cy + rx, p);
+        shaft((float) (Math.PI / 2), 0f, open);
+        float near = pt[1];
+        shaft((float) (-Math.PI / 2), 0f, open);
+        float far = pt[1];
+        p.setShader(new android.graphics.LinearGradient(0, far, 0, near, new int[]{0xFF0E1A52, 0xFF040822, 0xFF000000}, new float[]{0f, 0.35f, 1f}, Shader.TileMode.CLAMP));
+        cv.drawRect(cx - rx * 1.3f, far - rx, cx + rx * 1.3f, near + rx, p);
         p.setShader(null);
-        // the grid down the funnel
-        android.graphics.Path grid = new android.graphics.Path();
-        float g = R1 / 5f, drift = (sec * 0.25f * g) % g, ext = R1 * 1.05f;
-        for (float x = -ext; x <= ext + 0.001f; x += g) {
-            boolean first = true;
-            for (float z = Z0 - ext; z <= Z0 + ext + 0.001f; z += g / 6f) {
-                point(x, z, open);
-                if (first) { grid.moveTo(pt[0], pt[1]); first = false; } else grid.lineTo(pt[0], pt[1]);
-            }
-        }
-        for (float z = Z0 - ext + drift; z <= Z0 + ext + 0.001f; z += g) {
-            boolean first = true;
-            for (float x = -ext; x <= ext + 0.001f; x += g / 6f) {
-                point(x, z, open);
-                if (first) { grid.moveTo(pt[0], pt[1]); first = false; } else grid.lineTo(pt[0], pt[1]);
-            }
-        }
+        // the grid on the shaft's walls: rings sinking slowly, lines straight down, both fading into the dark
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeJoin(Paint.Join.ROUND);
         p.setStrokeWidth(Ui.dpf(1.1f));
-        p.setColor(0x995B8FB8);
-        cv.drawPath(grid, p);
-        // rings of light down the funnel where each one went in
+        float step = 0.09f, sink = (sec * 0.05f) % step;
+        for (int k = 0; k < 14; k++) {
+            float d = k * step + sink;
+            float fade = (float) Math.pow(Math.max(0f, 1f - d / (14 * step)), 2.2);
+            if (fade <= 0.01f) continue;
+            path.reset();
+            for (int i = 0; i <= 72; i++) {
+                shaft((float) (i * Math.PI * 2 / 72), d, open);
+                if (i == 0) path.moveTo(pt[0], pt[1]); else path.lineTo(pt[0], pt[1]);
+            }
+            p.setColor(Ui.alpha(0xFF5C7FD0, 0.75f * fade));
+            cv.drawPath(path, p);
+        }
+        for (int i = 0; i < 36; i++) {
+            float a = (float) (i * Math.PI * 2 / 36);
+            for (int k = 0; k < 13; k++) {
+                float d0 = k * step, d1 = d0 + step;
+                float fade = (float) Math.pow(Math.max(0f, 1f - d1 / (14 * step)), 2.2);
+                shaft(a, d0, open);
+                float x0 = pt[0], y0 = pt[1];
+                shaft(a, d1, open);
+                p.setColor(Ui.alpha(0xFF5C7FD0, 0.6f * fade));
+                cv.drawLine(x0, y0, pt[0], pt[1], p);
+            }
+        }
+        // a ring of light down the shaft where each one went in
         for (int n = 0; n < 7; n++) {
-            float q = (t - (DIVE0 + n * DIVE_STEP + DIVE)) / 700f;
+            float q = (t - (DIVE0 + n * DIVE_STEP + DIVE)) / 800f;
             if (q <= 0 || q >= 1) continue;
-            ring(cv, 0.1f + 0.85f * q, open, Ui.alpha(0xFF9CC4E4, 0.7f * (1 - q)), Ui.dpf(2f));
+            path.reset();
+            for (int i = 0; i <= 72; i++) {
+                shaft((float) (i * Math.PI * 2 / 72), 0.05f + q * 0.9f, open);
+                if (i == 0) path.moveTo(pt[0], pt[1]); else path.lineTo(pt[0], pt[1]);
+            }
+            p.setStrokeWidth(Ui.dpf(2f));
+            p.setColor(Ui.alpha(0xFF9DB6F0, 0.65f * (1 - q)));
+            cv.drawPath(path, p);
+            p.setStrokeWidth(Ui.dpf(1.1f));
         }
         cv.restore();
-        // the cut edge: the far lip catches a little light, the near lip is a sharp dark line
-        p.setStyle(Paint.Style.STROKE);
+        // the cut edge: a fine lighter lip
+        path.reset();
+        for (int i = 0; i <= 72; i++) {
+            shaft((float) (i * Math.PI * 2 / 72), 0f, open);
+            if (i == 0) path.moveTo(pt[0], pt[1]); else path.lineTo(pt[0], pt[1]);
+        }
         p.setStrokeWidth(Ui.dpf(1.5f));
-        p.setColor(0x804E6480);
+        p.setColor(0xB3405AA8);
         cv.drawPath(path, p);
         p.setStyle(Paint.Style.FILL);
     }
@@ -399,15 +429,4 @@ final class RecapHole extends FrameLayout {
         project(x, z, dip(r, open));
     }
 
-    private void ring(Canvas cv, float r, float open, int color, float width) {
-        path.reset();
-        for (int i = 0; i <= 48; i++) {
-            foot(r, (float) (i * Math.PI * 2 / 48), open);
-            if (i == 0) path.moveTo(pt[0], pt[1]); else path.lineTo(pt[0], pt[1]);
-        }
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(width);
-        p.setColor(color);
-        cv.drawPath(path, p);
-    }
 }

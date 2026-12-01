@@ -64,7 +64,7 @@ final class RecapFx {
                 {0xFFFFB79A, 0xFFFFD6C0, 0xFFFFE9DA, 0xFFFFC4AA},    // peach
                 {0xFF5ED9B5, 0xFF9DEBD2, 0xFFC4F5E6, 0xFF6EDDBE},    // mint
                 {0xFF141238, 0xFF2A2366, 0xFF3A2F80, 0xFF1A1645},    // night
-                {0xFF080D18, 0xFF080D18, 0xFF080D18, 0xFF080D18}};   // the dark room (the listener types)
+                {0xFF050B26, 0xFF050B26, 0xFF050B26, 0xFF050B26}};   // the dark room (the listener types)
 
         @Override protected void onDraw(Canvas cv) {
             float w = getWidth(), h = getHeight();
