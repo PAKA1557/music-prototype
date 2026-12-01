@@ -63,7 +63,7 @@ final class RecapProps {
             case 4: return R.drawable.prop_type_5;
             case 5: return R.drawable.prop_type_6;
             case 6: return R.drawable.prop_type_7;
-            default: return R.drawable.prop_mascot;   // the trendsetter, until its own picture comes
+            default: return R.drawable.prop_type_8;
         }
     }
 

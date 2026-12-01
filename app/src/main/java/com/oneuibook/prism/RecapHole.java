@@ -23,12 +23,20 @@ import android.widget.TextView;
  */
 final class RecapHole extends FrameLayout {
     /** Page length the story should give this page. */
-    static final long PAGE_MS = 13500;
+    static final long PAGE_MS = 17800;
 
     // the clock (ms from the first frame)
     private static final long HOLE_IN = 520, GREET0 = 320, GREET_STEP = 330, POP = 380, HOP = 360;
     private static final long DIVE0 = 3500, DIVE_STEP = 240, DIVE = 900;
-    private static final long CARD0 = DIVE0 + 5 * DIVE_STEP + DIVE + 120, RISE = 640, SPIN = 2300, CLOSE = 520;
+    /**
+     * The trendsetter, this app's own character, is not one of the seven: once they have all gone in she walks in
+     * from the right looking at her phone, stops at the edge, takes a selfie with the hole (a flash), winks, and steps
+     * off into it.
+     */
+    private static final long OWN0 = DIVE0 + 5 * DIVE_STEP + DIVE + 250, WALK = 1500, LOOK = 400, SELFIE = 700, WINK = 600,
+            OSTEP = 260, ODROP = 620, OWN_END = OWN0 + WALK + LOOK + SELFIE + WINK + OSTEP + ODROP;
+    private static final long CARD0 = OWN_END + 150, RISE = 640, SPIN = 2300, CLOSE = 520;
+    private static final int O_WALK_A = 0, O_WALK_B = 1, O_STAND = 2, O_SELFIE = 3, O_WINK = 4, O_STEP = 5, O_DROP = 6;
 
     /** The places round the rim, left to right (degrees, 90 is nearest the viewer). */
     private static final float[] ANGLES = {160, 205, 235, 262, 290, 318, 20};
@@ -50,6 +58,11 @@ final class RecapHole extends FrameLayout {
     private final String status, note0;
     private final String[] notes;
     private final ImageView[] chars = new ImageView[7];
+    private final ImageView owner;
+    private final Bitmap[] ownPose = new Bitmap[7];
+    private int ownShowing = -1;
+    /** Where her feet are on her pictures' canvas, and her size and spot at the edge. */
+    private float ownFeet = 0.986f, os, ox, oy;
     private final int[] spot = new int[7];      // type -> place on the rim
     private final Bitmap[] faces = new Bitmap[RecapStory.TYPES];
     /** Each type's drawn sprites: standing, greeting face, in the air, tucked in for the drop (same canvas, feet at FEET). */
@@ -107,6 +120,14 @@ final class RecapHole extends FrameLayout {
             chars[k] = iv;
             addView(iv, new LayoutParams(0, 0));
         }
+        // her pictures: the drawn ones when they are there, else her figure for all of them
+        int[] ownRes = ownerRes(c);
+        Bitmap fig = RecapProps.bitmap(c, R.drawable.prop_type_8, Ui.dp(140));
+        for (int q = 0; q < 7; q++) ownPose[q] = ownRes[q] != 0 ? RecapProps.bitmap(c, ownRes[q], Ui.dp(140)) : fig;
+        if (ownRes[O_STAND] != 0) ownFeet = FEET;
+        owner = new ImageView(c);
+        owner.setAlpha(0f);
+        addView(owner, new LayoutParams(0, 0));
 
         card = new FrameLayout(c);
         android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(
@@ -201,6 +222,13 @@ final class RecapHole extends FrameLayout {
             LayoutParams lp = (LayoutParams) chars[k].getLayoutParams();
             lp.width = lp.height = Math.round(fs[k]);
         }
+        // her spot: on the right edge of the hole, a little to the front
+        foot(RIM * 1.05f, (float) Math.toRadians(14), 1f);
+        ox = pt[0]; oy = pt[1];
+        float ref = base * 0.86f;
+        os = ownFeet == FEET ? ref : ref * (684f / 1024f) / 0.97f;   // the figure fills its picture; sprites do not
+        LayoutParams ol = (LayoutParams) owner.getLayoutParams();
+        ol.width = ol.height = Math.round(os);
         int cw = Math.round(w * 0.66f);
         for (RecapIds.Card rc : runners) {
             LayoutParams rl = (LayoutParams) rc.getLayoutParams();
@@ -259,6 +287,14 @@ final class RecapHole extends FrameLayout {
         update(t);
         drawSpace(cv, t);
         super.dispatchDraw(cv);
+        // the selfie's flash
+        float fl = (t - (OWN0 + WALK + LOOK + SELFIE / 2)) / 380f;
+        if (fl > 0 && fl < 1) {
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(null);
+            p.setColor(Ui.alpha(0xFFFFFFFF, 0.85f * (1 - fl) * (1 - fl)));
+            cv.drawRect(0, 0, getWidth(), getHeight(), p);
+        }
         if (frozen < 0 && t < PAGE_MS) postInvalidateOnAnimation();
     }
 
@@ -339,6 +375,8 @@ final class RecapHole extends FrameLayout {
             v.setVisibility(alpha <= 0.01f ? INVISIBLE : VISIBLE);
         }
 
+        updateOwner(t, dp);
+
         // the card, up out of the bottom of the funnel
         float cw = card.getWidth(), ch = card.getHeight();
         float rise = (t - CARD0) / (float) RISE;
@@ -378,6 +416,63 @@ final class RecapHole extends FrameLayout {
             // brings the next one up and sends the large one down into the hole (down goes back)
             if (t >= end) layoutTop3(t, end, ty, dp);
         }
+    }
+
+    private void updateOwner(long t, float dp) {
+        ImageView v = owner;
+        float s = os;
+        if (s <= 0) return;
+        long u = t - OWN0;
+        if (u < 0 || u > WALK + LOOK + SELFIE + WINK + OSTEP + ODROP) { v.setAlpha(0f); v.setVisibility(INVISIBLE); return; }
+        v.setVisibility(VISIBLE);
+        float x = ox, y = oy, sc = 1f, alpha = 1f, rot = 0f;
+        int frame;
+        if (u < WALK) {
+            // in from off the right edge, unhurried, a small bob each step
+            float c = u / (float) WALK;
+            float e = 1 - (1 - c) * (1 - c);
+            x = getWidth() + s * 0.6f + (ox - getWidth() - s * 0.6f) * e;
+            y = oy - (float) Math.abs(Math.sin(u / 180.0 * Math.PI)) * 4 * dp * (1 - c);
+            frame = (u / 180) % 2 == 0 ? O_WALK_A : O_WALK_B;
+        } else if ((u -= WALK) < LOOK) {
+            frame = O_STAND;
+        } else if ((u -= LOOK) < SELFIE) {
+            frame = O_SELFIE;
+        } else if ((u -= SELFIE) < WINK) {
+            frame = O_WINK;
+        } else if ((u -= WINK) < OSTEP) {
+            float c = u / (float) OSTEP;
+            x = ox + (cx - ox) * 0.18f * c;
+            frame = O_STEP;
+        } else {
+            // straight down into it, quickly smaller
+            float c = Math.min(1f, (u - OSTEP) / (float) ODROP);
+            float e = c * c;
+            float x1 = ox + (cx - ox) * 0.18f, tx = cx + (ox - cx) * 0.12f, ty = cy + 6 * dp;
+            x = x1 + (tx - x1) * e;
+            y = oy - (float) Math.sin(Math.min(1f, c * 2f) * Math.PI) * 18 * dp * (1 - c) + (ty - oy) * e;
+            sc = 1 - 0.92f * smooth(c);
+            alpha = 1 - smooth((c - 0.7f) / 0.3f);
+            rot = -8 * c;
+            frame = O_DROP;
+        }
+        if (ownShowing != frame) { ownShowing = frame; v.setImageBitmap(ownPose[frame]); }
+        v.setPivotX(s / 2f);
+        v.setPivotY(s * ownFeet);
+        v.setTranslationX(x - s / 2f);
+        v.setTranslationY(y - s * ownFeet);
+        v.setScaleX(sc);
+        v.setScaleY(sc);
+        v.setRotation(rot);
+        v.setAlpha(alpha);
+    }
+
+    /** Her drawn pictures by name (hole_t8_walk_a ...), 0 where there is none yet. */
+    private static int[] ownerRes(Context c) {
+        String[] names = {"hole_t8_walk_a", "hole_t8_walk_b", "hole_t8_base", "hole_t8_selfie", "hole_t8_face", "hole_t8_step", "hole_t8_dive"};
+        int[] r = new int[names.length];
+        for (int i = 0; i < names.length; i++) r[i] = c.getResources().getIdentifier(names[i], "drawable", c.getPackageName());
+        return r;
     }
 
     /** The page clock now (what {@link #at} froze it at, or the time since the first frame). */
@@ -523,8 +618,8 @@ final class RecapHole extends FrameLayout {
             }
         }
         // a ring of light down the shaft where each one went in
-        for (int n = 0; n < 6; n++) {
-            float q = (t - (DIVE0 + n * DIVE_STEP + DIVE)) / 800f;
+        for (int n = 0; n < 7; n++) {
+            float q = (t - (n < 6 ? DIVE0 + n * DIVE_STEP + DIVE : OWN_END - 80)) / 800f;
             if (q <= 0 || q >= 1) continue;
             path.reset();
             for (int i = 0; i <= 72; i++) {
