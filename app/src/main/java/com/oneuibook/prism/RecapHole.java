@@ -159,11 +159,14 @@ final class RecapHole extends FrameLayout {
     /** The floor is flat right up to the hole's edge; the hole is a shaft straight down (see {@link #shaft}). */
     private float dip(float r, float open) { return 0f; }
 
+    /** How deep the {@code u}-th ring of the shaft's grid is: big steps at the top, smaller and smaller below. */
+    private static float ringDepth(float u) { return 0.34f * (1f - (float) Math.pow(0.72, u)); }
+
     /** A point on the shaft's wall at angle {@code a}, {@code d} below the floor; the wall closes in a little with depth. */
     private void shaft(float a, float d, float open) {
         // the mouth curves in sharply just under the edge, then the walls go straight down (only closing in a
         // little with distance), like falling into a pipe
-        float sc = open * (0.58f + 0.42f * (float) Math.exp(-d / 0.13f)) / (1f + 0.12f * d);
+        float sc = open * (0.5f + 0.5f * (float) Math.exp(-d / 0.07f)) / (1f + 0.3f * d);
         project(sc * R1 * (float) Math.cos(a), Z0 - sc * R1 * (float) Math.sin(a), d);
     }
 
@@ -345,10 +348,13 @@ final class RecapHole extends FrameLayout {
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeJoin(Paint.Join.ROUND);
         p.setStrokeWidth(Ui.dpf(1.1f));
-        float step = 0.16f, sink = (sec * 0.07f) % step;   // wide cells
-        for (int k = 0; k < 8; k++) {
-            float d = k * step + sink;
-            float fade = (float) Math.pow(Math.max(0f, 1f - d / (8 * step)), 2.2);
+        // rings: the first cell under the edge is the biggest, each one below a step smaller (they crowd towards a
+        // depth that is never reached); they sink slowly, so the grid keeps pouring down
+        float phase = (sec * 0.35f) % 1f;
+        for (int k = 0; k < 10; k++) {
+            float u = k + phase;
+            float d = ringDepth(u);
+            float fade = (float) Math.pow(Math.max(0f, 1f - u / 9f), 1.6) * smooth(u * 2f);
             if (fade <= 0.01f) continue;
             path.reset();
             for (int i = 0; i <= 72; i++) {
@@ -358,16 +364,18 @@ final class RecapHole extends FrameLayout {
             p.setColor(Ui.alpha(0xFF5C7FD0, 0.75f * fade));
             cv.drawPath(path, p);
         }
+        // lines down the walls, flaring out at the top
         for (int i = 0; i < 20; i++) {
             float a = (float) (i * Math.PI * 2 / 20);
-            for (int k = 0; k < 7; k++) {
-                float d0 = k * step, d1 = d0 + step;
-                float fade = (float) Math.pow(Math.max(0f, 1f - d1 / (8 * step)), 2.2);
-                shaft(a, d0, open);
-                float x0 = pt[0], y0 = pt[1];
-                shaft(a, d1, open);
+            shaft(a, 0f, open);
+            float x0 = pt[0], y0 = pt[1];
+            for (int k = 1; k <= 36; k++) {
+                float u = k / 4f;
+                shaft(a, ringDepth(u), open);
+                float fade = (float) Math.pow(Math.max(0f, 1f - u / 9f), 1.6);
                 p.setColor(Ui.alpha(0xFF5C7FD0, 0.6f * fade));
                 cv.drawLine(x0, y0, pt[0], pt[1], p);
+                x0 = pt[0]; y0 = pt[1];
             }
         }
         // a ring of light down the shaft where each one went in
@@ -376,7 +384,7 @@ final class RecapHole extends FrameLayout {
             if (q <= 0 || q >= 1) continue;
             path.reset();
             for (int i = 0; i <= 72; i++) {
-                shaft((float) (i * Math.PI * 2 / 72), 0.05f + q * 0.9f, open);
+                shaft((float) (i * Math.PI * 2 / 72), ringDepth(0.3f + q * 5f), open);
                 if (i == 0) path.moveTo(pt[0], pt[1]); else path.lineTo(pt[0], pt[1]);
             }
             p.setStrokeWidth(Ui.dpf(2f));
