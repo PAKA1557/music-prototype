@@ -259,6 +259,16 @@ final class UnifiedPlaylist {
         return false;
     }
 
+    /** Replaces every song of a playlist at once (a Recap playlist refreshed for its period). */
+    static synchronized boolean replaceTracks(Context c, String id, List<Entry> entries) {
+        Playlist p = get(c, id);
+        if (p == null) return false;
+        p.tracks.clear();
+        for (Entry e : entries) if (e != null && !e.uri.isEmpty()) p.tracks.add(e);
+        saveLocked(c);
+        return true;
+    }
+
     static synchronized boolean addEntry(Context c, String id, Entry e) {
         Playlist p = get(c, id);
         if (p == null || e == null || e.uri.isEmpty()) return false;

@@ -87,6 +87,8 @@ final class RecapStory extends FrameLayout {
     }
 
     private static void show(MainActivity m, RecapStats.Report rep, RecapArt.Look look) {
+        // the story plays to the period's own songs, most played first, saved as the period's playlist on the way
+        RecapUi.playPeriod(m, rep);
         RecapStory s = new RecapStory(m, rep, look);
         m.root.addView(s, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         s.setAlpha(0f);

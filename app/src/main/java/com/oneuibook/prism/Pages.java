@@ -3163,6 +3163,8 @@ final class Pages {
         private int kind = RecapStats.SEASON;
         private RecapStats.Period sel;
         private LinearLayout periodRow;
+        /** The period pickers are folded away: only this season's Recap shows, until "more periods" is tapped. */
+        private boolean expanded;
 
         RecapPage(MainActivity m, boolean localFirst) {
             this(m, localFirst || !Spotify.loggedIn() || MainActivity.ytmOnly(m) ? 1 : 0);
@@ -3196,13 +3198,31 @@ final class Pages {
                 pChips.set(periodIdx, false);
                 content.addView(pChips, pl);
             } else {
-                // month / season / year / all time, then which one (the archive of past Recaps)
-                Widgets.Chips kinds = new Widgets.Chips(m, m.getResources().getStringArray(R.array.rc_kinds), idx -> { kind = idx; sel = null; load(); });
-                kinds.set(kind, false);
-                content.addView(kinds, pl);
-                periodRow = new LinearLayout(m);
-                periodRow.setOrientation(LinearLayout.VERTICAL);
-                content.addView(periodRow, Widgets.MW);
+                // folded: just this season's Recap; unfolded: month / season / year / all time, then which one
+                TextView fold = Ui.text(m, m.getString(expanded ? R.string.rc_fewer_periods : R.string.rc_more_periods) + (expanded ? "  ⌃" : "  ⌄"),
+                        13.5f, Ui.semibold, Ui.ACCENT);
+                fold.setPadding(Ui.dp(14), Ui.dp(7), Ui.dp(14), Ui.dp(7));
+                fold.setBackground(Widgets.chipBg(Ui.chip()));
+                Ui.press(fold, 0.95f);
+                fold.setOnClickListener(v -> {
+                    expanded = !expanded;
+                    if (!expanded) { kind = RecapStats.SEASON; sel = null; }
+                    rebuild();
+                });
+                LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                fl.gravity = Gravity.END;
+                fl.rightMargin = Ui.dp(16);
+                fl.bottomMargin = Ui.dp(8);
+                content.addView(fold, fl);
+                periodRow = null;
+                if (expanded) {
+                    Widgets.Chips kinds = new Widgets.Chips(m, m.getResources().getStringArray(R.array.rc_kinds), idx -> { kind = idx; sel = null; load(); });
+                    kinds.set(kind, false);
+                    content.addView(kinds, pl);
+                    periodRow = new LinearLayout(m);
+                    periodRow.setOrientation(LinearLayout.VERTICAL);
+                    content.addView(periodRow, Widgets.MW);
+                } else { kind = RecapStats.SEASON; sel = null; }
             }
             body = new LinearLayout(m);
             body.setOrientation(LinearLayout.VERTICAL);
@@ -3256,8 +3276,8 @@ final class Pages {
                     Spotify.MAIN.post(() -> {
                         if (my != req) return;
                         sel = shown;
-                        periodRow.removeAllViews();
-                        if (list.size() > 1) {
+                        if (periodRow != null) periodRow.removeAllViews();
+                        if (periodRow != null && list.size() > 1) {
                             String[] labels = new String[list.size()];
                             int at = 0;
                             for (int i = 0; i < labels.length; i++) {

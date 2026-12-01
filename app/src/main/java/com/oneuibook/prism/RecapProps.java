@@ -254,8 +254,12 @@ final class RecapProps {
         private static final float LX = 227, LY = 575, RX = 608, RY = 563;
         /** Where the face patches (same face, other expressions) sit on the picture, and their size. */
         private static final float FX = 518, FY = 244, FW = 187;
-        /** The face on each beat of the 12-beat bar: 0 the picture's own, 1 eyes closed, 2 singing, 3 eyes open. */
-        private static final int[] FACES = {0, 0, 0, 0, 2, 2, 1, 1, 1, 3, 3, 2};
+        /**
+         * The face on each beat of a 24-beat cycle: 0 the picture's own, 1 eyes closed, 2 singing, 3 eyes open. Each is
+         * held for a while and they cross-fade, so the face never flickers.
+         */
+        private static final int[] FACES = {0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 1, 1, 1, 1, 3, 3, 3, 3};
+        private static final long FADE_MS = 260;
         private static final float LPX = 250, LPY = 655, RPX = 598, RPY = 605;
         /** Which hands press on each beat: 1 left, 2 right, 3 both. */
         private static final int[] BEATS = {1, 2, 1, 2, 3, 2, 1, 2, 1, 1, 2, 3};
@@ -308,11 +312,15 @@ final class RecapProps {
             cv.translate(ox, oy + nod * Ui.dpf(1.5f));
             cv.scale(s, s);
             cv.drawBitmap(base, 0, 0, p);
-            Bitmap face = faces[FACES[(int) ((ms / BEAT_MS) % FACES.length)]];
-            if (face != null) {
-                dst.set(FX * k, FY * k, (FX + FW) * k, (FY + FW * face.getHeight() / face.getWidth()) * k);
-                cv.drawBitmap(face, null, dst, p);
-            }
+            int beatNo = (int) (ms / BEAT_MS);
+            int fi = FACES[beatNo % FACES.length];
+            // the face held so far, and when this one began: fade from that to this
+            int start = beatNo;
+            while (start > 0 && FACES[(start - 1) % FACES.length] == fi && beatNo - start < FACES.length) start--;
+            int pf = start > 0 ? FACES[(start - 1) % FACES.length] : 0;
+            float a = Math.min(1f, (ms - start * BEAT_MS) / (float) FADE_MS);
+            if (pf != fi && pf != 0) drawFace(cv, faces[pf], fi == 0 ? 1f - a : 1f);
+            if (fi != 0) drawFace(cv, faces[fi], pf == fi ? 1f : a);
             drawArm(cv, left, LX, LY, 309, LPX, LPY, press(ms, 1));
             drawArm(cv, right, RX, RY, 297, RPX, RPY, press(ms, 2));
             cv.restore();
@@ -328,6 +336,14 @@ final class RecapProps {
         }
 
         private final android.graphics.RectF dst = new android.graphics.RectF();
+
+        private void drawFace(android.graphics.Canvas cv, Bitmap face, float alpha) {
+            if (face == null || alpha <= 0f) return;
+            dst.set(FX * k, FY * k, (FX + FW) * k, (FY + FW * face.getHeight() / face.getWidth()) * k);
+            p.setAlpha(Math.round(255 * alpha));
+            cv.drawBitmap(face, null, dst, p);
+            p.setAlpha(255);
+        }
 
         /** One forearm, turned down around the elbow and pushed onto the keys by {@code f} (0..1). */
         private void drawArm(android.graphics.Canvas cv, Bitmap arm, float x, float y, float w, float px, float py, float f) {

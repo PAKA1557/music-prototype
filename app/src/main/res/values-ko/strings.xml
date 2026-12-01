@@ -610,6 +610,8 @@
     <string name="rc_story_top_track">가장 많이 들은 곡</string>
     <string name="rc_bright_bg">스토리를 밝은 배경으로 보기</string>
     <string name="rc_hooked_kicker">푹 빠져 있던 음악을 정리해 볼까요?</string>
+    <string name="rc_more_periods">다른 기간 펼치기</string>
+    <string name="rc_fewer_periods">접기</string>
     <string name="rc_quiz_kicker">퀴즈</string>
     <string name="rc_quiz_artist">가장 많이 들은 아티스트는?</string>
     <string name="rc_quiz_right">정답이에요! 역시 잘 아시네요.</string>

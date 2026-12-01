@@ -83,6 +83,17 @@ public class RecapStoryTest {
         String[] ms = {"2026-09", "2026-10", "2026-11", "2026-12"};
         for (int i = 0; i < ms.length; i++) { java.util.List<RecapStats.Rank> l = new java.util.ArrayList<>(); l.add(rank(artists[(i * 3) % artists.length], null, 9, 3_600_000L)); r.monthlyArtists.put(ms[i], l); }
         r.discoveryShare = 0.42f; r.diversity = 0.7f; r.concentration = 0.5f;
+        // the period's playlist: made once, then refreshed in place, most played first
+        RecapStats.Report pr = new RecapStats.Report();
+        pr.period = r.period;
+        for (int i = 0; i < 3; i++) { RecapStats.Rank t = rank("Song " + i, "Artist", 10 - i, 60_000L); t.uri = "content://media/external/audio/media/" + (500 + i); t.id = "local:" + (500 + i); pr.topTracks.add(t); }
+        UnifiedPlaylist.Playlist p1 = RecapUi.periodPlaylist(a, pr);
+        pr.topTracks.remove(2);
+        UnifiedPlaylist.Playlist p2 = RecapUi.periodPlaylist(a, pr);
+        assertTrue("one playlist per period", p1 != null && p2 != null && p1.id.equals(p2.id));
+        assertTrue("refreshed in place", UnifiedPlaylist.get(a, p1.id).tracks.size() == 2);
+        assertTrue("most played first", UnifiedPlaylist.get(a, p1.id).tracks.get(0).title.equals("Song 0"));
+
         RecapArt.Look look = RecapArt.look(a, r, System.currentTimeMillis());
         Method show = RecapStory.class.getDeclaredMethod("show", MainActivity.class, RecapStats.Report.class, RecapArt.Look.class);
         show.setAccessible(true);

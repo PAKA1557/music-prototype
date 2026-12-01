@@ -583,7 +583,7 @@ final class RecapUi {
             LinearLayout row = new LinearLayout(m);
             row.setPadding(0, Ui.dp(10), 0, 0);
             TextView play = pill(m, "▶  " + m.getString(R.string.rc_play_all), Ui.ACCENT, 0xFFFFFFFF);
-            play.setOnClickListener(v -> m.playList(trackItems(m, rep.topTracks.subList(0, Math.min(50, rep.topTracks.size()))), 0, ctx));
+            play.setOnClickListener(v -> playPeriod(m, rep));
             row.addView(play, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(38)));
             TextView save = pill(m, m.getString(R.string.rc_save_playlist), Ui.chip(), Ui.text());
             save.setOnClickListener(v -> savePlaylist(m, rep, ctx));
@@ -625,12 +625,39 @@ final class RecapUi {
     }
 
     static void savePlaylist(MainActivity m, RecapStats.Report rep, String name) {
-        UnifiedPlaylist.Playlist pl = UnifiedPlaylist.create(m, name, m.getString(R.string.rc_playlist_desc));
+        UnifiedPlaylist.Playlist pl = periodPlaylist(m, rep);
         if (pl == null) { Toast.makeText(m, R.string.action_failed, Toast.LENGTH_SHORT).show(); return; }
-        for (int i = 0; i < Math.min(50, rep.topTracks.size()); i++)
-            UnifiedPlaylist.addEntry(m, pl.id, UnifiedPlaylist.Entry.fromTrack(track(rep.topTracks.get(i))));
-        Toast.makeText(m, m.getString(R.string.rc_playlist_saved, name), Toast.LENGTH_SHORT).show();
+        Toast.makeText(m, m.getString(R.string.rc_playlist_saved, pl.name), Toast.LENGTH_SHORT).show();
         m.push(new Pages.UnifiedPlaylistDetailPage(m, pl.id));
+    }
+
+    /**
+     * The period's playlist: its 50 most played songs, most played first. One per period: made the first time,
+     * refreshed after that (the songs of a period still running change), found again by the period's key.
+     */
+    static UnifiedPlaylist.Playlist periodPlaylist(Context c, RecapStats.Report rep) {
+        if (rep == null || rep.topTracks.isEmpty()) return null;
+        List<UnifiedPlaylist.Entry> entries = new ArrayList<>();
+        for (int i = 0; i < Math.min(50, rep.topTracks.size()); i++)
+            entries.add(UnifiedPlaylist.Entry.fromTrack(track(rep.topTracks.get(i))));
+        String key = "rc_pl_" + rep.period.key();
+        android.content.SharedPreferences sp = MainActivity.prefs(c);
+        UnifiedPlaylist.Playlist pl = UnifiedPlaylist.get(c, sp.getString(key, ""));
+        if (pl == null) {
+            pl = UnifiedPlaylist.create(c, c.getString(R.string.rc_recap_of, period(c, rep.period)), c.getString(R.string.rc_playlist_desc));
+            if (pl == null) return null;
+            sp.edit().putString(key, pl.id).apply();
+        }
+        UnifiedPlaylist.replaceTracks(c, pl.id, entries);
+        return pl;
+    }
+
+    /** Plays the period's 50 most played songs in order, from the most played (through its playlist). */
+    static void playPeriod(MainActivity m, RecapStats.Report rep) {
+        Spotify.IO.execute(() -> {
+            UnifiedPlaylist.Playlist pl = periodPlaylist(m, rep);
+            if (pl != null) Spotify.MAIN.post(() -> { if (!m.isFinishing()) UnifiedPlaylist.play(pl, 0, false); });
+        });
     }
 
     // ------------------------------------------------------------------ full lists
