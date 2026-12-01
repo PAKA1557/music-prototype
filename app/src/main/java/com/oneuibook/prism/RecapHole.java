@@ -167,7 +167,11 @@ final class RecapHole extends FrameLayout {
     }
 
     /** How far below the floor the funnel is at {@code r} rims from its middle (floor units). */
-    private float dip(float r, float open) { return 0.85f * R1 * open * A * A / (r * r + A * A); }
+    private float dip(float r, float open) {
+        if (r >= 1f) return 0f;                      // the floor round it is flat; the funnel starts at the rim
+        float edge = A * A / (1 + A * A);
+        return 0.55f * R1 * open * (A * A / (r * r + A * A) - edge) / (1 - edge);
+    }
 
     /** Puts on {@link #pt} where a floor point lands on screen (x across, z ahead of the camera, sunk by d). */
     private void project(float x, float z, float d) {
@@ -250,7 +254,7 @@ final class RecapHole extends FrameLayout {
                     float sc = (Z0 / z) / (fs[k] / (base * 0.86f)) * (1 - 0.75f * (float) Math.pow(b, 1.2f));
                     sx = sy = sc;
                     rot = -dir * 28 * (float) Math.sin(Math.min(1f, b * 1.4f) * Math.PI);
-                    alpha = 1 - smooth((b - 0.8f) / 0.2f);
+                    alpha = 1 - smooth((b - 0.62f) / 0.3f);
                 }
             }
             v.setTranslationX(x - s / 2f);
@@ -284,8 +288,7 @@ final class RecapHole extends FrameLayout {
         if (rise <= 0) { card.setAlpha(0); card.setVisibility(INVISIBLE); }
         else {
             card.setVisibility(VISIBLE);
-            project(0, Z0, dip(0, 1));
-            float from = pt[1];
+            float from = cy;
             float r = outBack(rise, 1.4f);
             float ty = getHeight() * 0.36f;
             card.setTranslationX(cx - cw / 2f);
@@ -316,74 +319,76 @@ final class RecapHole extends FrameLayout {
 
     // ------------------------------------------------------------------ the space
 
-    private static final int LINE = 0xFF38B6FF;
-
     /**
-     * A dark void with a glowing grid floor running off to the horizon. The floor drifts slowly towards the viewer
-     * and sinks into a funnel in the middle, so the grid seems to pour down into it.
+     * A plain dark room: the wall darker, the floor a little lighter, and only the hole in the floor shows the grid,
+     * cut into it like a slit, sinking into a funnel. The grid inside drifts slowly towards the viewer so it seems to
+     * pour down.
      */
     private void drawSpace(Canvas cv, long t) {
         float w = getWidth(), h = getHeight();
         if (f <= 0) return;
         float open = open(t);
         float sec = t / 1000f;
-        // the void, and a glow along the horizon
+        float wallFoot = hy + f / 7f;               // where the back wall meets the floor
         p.setStyle(Paint.Style.FILL);
         p.setColor(0xFFFFFFFF);
-        p.setShader(new android.graphics.LinearGradient(0, 0, 0, h, new int[]{0xFF01040C, 0xFF03122C, 0xFF041A3D, 0xFF020A1C},
-                new float[]{0f, hy / h, (hy / h + 1) / 2f, 1f}, Shader.TileMode.CLAMP));
-        cv.drawRect(-w, -h, w * 2, h * 2, p);
-        p.setShader(new RadialGradient(cx, hy, w * 0.9f, new int[]{0x6638B6FF, 0x1A38B6FF, 0x0038B6FF}, new float[]{0f, 0.4f, 1f}, Shader.TileMode.CLAMP));
-        cv.drawRect(-w, hy - w, w * 2, hy + w, p);
-        // light rising out of the funnel
-        project(0, Z0, dip(0, open));
-        float by = pt[1];
-        p.setShader(new RadialGradient(cx, by, rx * 0.9f, new int[]{Ui.alpha(0xFF6FD8FF, 0.55f * open), 0x0038B6FF}, null, Shader.TileMode.CLAMP));
-        cv.drawCircle(cx, by, rx * 0.9f, p);
+        p.setShader(new android.graphics.LinearGradient(0, 0, 0, wallFoot, 0xFF080D18, 0xFF0D1524, Shader.TileMode.CLAMP));
+        cv.drawRect(-w, -h, w * 2, wallFoot, p);
+        p.setShader(new android.graphics.LinearGradient(0, wallFoot, 0, h, 0xFF1A2436, 0xFF283447, Shader.TileMode.CLAMP));
+        cv.drawRect(-w, wallFoot, w * 2, h * 2, p);
         p.setShader(null);
+        p.setColor(0x33000000);                      // a soft shadow where they meet
+        cv.drawRect(-w, wallFoot, w * 2, wallFoot + Ui.dpf(3), p);
 
-        // the grid: fades out towards the horizon
-        float g = R1 / 3f, drift = (sec * 0.35f * g) % g;
-        float zFar = 16f, zNear = 0.55f;
-        float xMax = (cx + Ui.dpf(40)) * zFar / f;
+        if (open <= 0.01f) { p.setStyle(Paint.Style.FILL); return; }
+        // the opening
+        path.reset();
+        for (int i = 0; i <= 64; i++) {
+            foot(1f, (float) (i * Math.PI * 2 / 64), 1f);
+            float px = cx + (pt[0] - cx) * open, py = cy + (pt[1] - cy) * open;
+            if (i == 0) path.moveTo(px, py); else path.lineTo(px, py);
+        }
+        path.close();
+        cv.save();
+        cv.clipPath(path);
+        p.setColor(0xFFFFFFFF);
+        p.setShader(new RadialGradient(cx, cy, rx, new int[]{0xFF04070E, 0xFF0A111E, 0xFF121B2B}, new float[]{0f, 0.6f, 1f}, Shader.TileMode.CLAMP));
+        cv.drawRect(cx - rx * 1.2f, cy - rx, cx + rx * 1.2f, cy + rx, p);
+        p.setShader(null);
+        // the grid down the funnel
+        android.graphics.Path grid = new android.graphics.Path();
+        float g = R1 / 5f, drift = (sec * 0.25f * g) % g, ext = R1 * 1.05f;
+        for (float x = -ext; x <= ext + 0.001f; x += g) {
+            boolean first = true;
+            for (float z = Z0 - ext; z <= Z0 + ext + 0.001f; z += g / 6f) {
+                point(x, z, open);
+                if (first) { grid.moveTo(pt[0], pt[1]); first = false; } else grid.lineTo(pt[0], pt[1]);
+            }
+        }
+        for (float z = Z0 - ext + drift; z <= Z0 + ext + 0.001f; z += g) {
+            boolean first = true;
+            for (float x = -ext; x <= ext + 0.001f; x += g / 6f) {
+                point(x, z, open);
+                if (first) { grid.moveTo(pt[0], pt[1]); first = false; } else grid.lineTo(pt[0], pt[1]);
+            }
+        }
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeJoin(Paint.Join.ROUND);
-        p.setShader(new android.graphics.LinearGradient(0, hy, 0, h, new int[]{0x0038B6FF, LINE, LINE}, new float[]{0f, 0.35f, 1f}, Shader.TileMode.CLAMP));
-        path.reset();
-        // lines running away from the viewer
-        int nx = (int) (xMax / g) + 1;
-        for (int i = -nx; i <= nx; i++) {
-            float x = i * g;
-            boolean first = true;
-            for (float z = zNear; z <= zFar; z += z < 5 ? g / 4f : g) {
-                point(x, z, open);
-                if (first) { path.moveTo(pt[0], pt[1]); first = false; } else path.lineTo(pt[0], pt[1]);
-            }
-        }
-        // lines across, coming slowly closer
-        for (float z = zFar - ((zFar - zNear) % g) + drift; z >= zNear; z -= g) {
-            if (z > zFar) continue;
-            float half = (cx + Ui.dpf(40)) * z / f + g;
-            boolean first = true;
-            for (float x = -half; x <= half + 0.001f; x += Math.abs(z - Z0) < R1 * 1.6f ? g / 5f : g) {
-                point(x, z, open);
-                if (first) { path.moveTo(pt[0], pt[1]); first = false; } else path.lineTo(pt[0], pt[1]);
-            }
-        }
-        p.setStrokeWidth(Ui.dpf(5));
-        p.setAlpha(60);
-        cv.drawPath(path, p);
-        p.setStrokeWidth(Ui.dpf(1.3f));
-        p.setAlpha(230);
-        cv.drawPath(path, p);
-        p.setShader(null);
-
-        // a ring of light down the funnel where each one went in
+        p.setStrokeWidth(Ui.dpf(1.1f));
+        p.setColor(0x995B8FB8);
+        cv.drawPath(grid, p);
+        // rings of light down the funnel where each one went in
         for (int n = 0; n < 7; n++) {
             float q = (t - (DIVE0 + n * DIVE_STEP + DIVE)) / 700f;
             if (q <= 0 || q >= 1) continue;
-            ring(cv, 0.08f + 0.9f * q, open, Ui.alpha(0xFFBFF0FF, 0.9f * (1 - q)), Ui.dpf(2.5f));
+            ring(cv, 0.1f + 0.85f * q, open, Ui.alpha(0xFF9CC4E4, 0.7f * (1 - q)), Ui.dpf(2f));
         }
+        cv.restore();
+        // the cut edge: the far lip catches a little light, the near lip is a sharp dark line
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(Ui.dpf(1.5f));
+        p.setColor(0x804E6480);
+        cv.drawPath(path, p);
         p.setStyle(Paint.Style.FILL);
     }
 
