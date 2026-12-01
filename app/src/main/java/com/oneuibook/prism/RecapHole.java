@@ -161,10 +161,10 @@ final class RecapHole extends FrameLayout {
 
     /** A point on the shaft's wall at angle {@code a}, {@code d} below the floor; the wall closes in a little with depth. */
     private void shaft(float a, float d, float open) {
-        // the walls bend inwards faster the deeper they go, and turn a little, like a throat drawing things down
-        float sc = open / (1f + 0.55f * d + 1.6f * d * d);
-        a += 0.5f * d;
-        project(sc * R1 * (float) Math.cos(a), Z0 - sc * R1 * (float) Math.sin(a), d * (1f - 0.25f * d));
+        // the mouth curves in sharply just under the edge, then the walls go straight down (only closing in a
+        // little with distance), like falling into a pipe
+        float sc = open * (0.58f + 0.42f * (float) Math.exp(-d / 0.13f)) / (1f + 0.12f * d);
+        project(sc * R1 * (float) Math.cos(a), Z0 - sc * R1 * (float) Math.sin(a), d);
     }
 
     /** Puts on {@link #pt} where a floor point lands on screen (x across, z ahead of the camera, sunk by d). */
