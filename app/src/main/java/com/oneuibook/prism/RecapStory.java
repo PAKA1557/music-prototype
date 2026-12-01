@@ -497,7 +497,7 @@ final class RecapStory extends FrameLayout {
 
         final String[] persona = persona(m, r);
         // the seven types round a blue hole: they say hello, jump in, and a card comes up with yours
-        nextTheme = RecapFx.OCEAN;
+        nextTheme = RecapFx.GRID;
         add(null, c -> {
             FrameLayout f = new FrameLayout(c);
             f.setClipChildren(false);

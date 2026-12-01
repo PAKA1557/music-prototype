@@ -5,7 +5,6 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RadialGradient;
-import android.graphics.RectF;
 import android.graphics.Shader;
 import android.view.Gravity;
 import android.view.View;
@@ -15,19 +14,19 @@ import android.widget.ImageView;
 import android.widget.TextView;
 
 /**
- * "Which one are you?": the seven listener types stand round a blue hole and say hello one by one, then jump in, one
- * after another (yours last). A card comes up out of the hole flicking through all seven faster than the eye can
+ * "Which one are you?": a grid floor in a dark digital space sinks into a funnel. The seven listener types stand round
+ * its rim and say hello one by one, then hop in one after another (yours last) and are drawn down it in a spiral. A card comes up out of the hole flicking through all seven faster than the eye can
  * read, slows down and stops on yours, and the hole closes under it.
  *
  * Everything runs off one clock ({@link #at}), so the page can be stopped at any moment and looked at.
  */
 final class RecapHole extends FrameLayout {
     /** Page length the story should give this page. */
-    static final long PAGE_MS = 12500;
+    static final long PAGE_MS = 13500;
 
     // the clock (ms from the first frame)
     private static final long HOLE_IN = 520, GREET0 = 320, GREET_STEP = 330, POP = 380, HOP = 360, BUBBLE = 760;
-    private static final long DIVE0 = 3500, DIVE_STEP = 170, DIVE = 720;
+    private static final long DIVE0 = 3500, DIVE_STEP = 240, DIVE = 1250;
     private static final long CARD0 = DIVE0 + 6 * DIVE_STEP + DIVE + 120, RISE = 640, SPIN = 2300, CLOSE = 520;
 
     /** Where each type stands on the rim (degrees, 90 is nearest the viewer); listed left to right. */
@@ -46,10 +45,13 @@ final class RecapHole extends FrameLayout {
     private final View[] reveal;
     private final long[] flips;                 // when the card shows its next type
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF oval = new RectF();
+    private final android.graphics.Path path = new android.graphics.Path();
+    private final float[] pt = new float[2];
 
-    // layout
-    private float cx, cy, rx, ry, base;
+    // layout: a floor seen in perspective (camera 1 unit above it, horizon at hy, focal length f), the funnel's
+    // middle Z0 ahead, its rim R1 wide
+    private static final float Z0 = 2.2f, A = 0.38f, RIM = 1.1f;
+    private float cx, cy, rx, hy, f, R1, base;
     private final float[] fx = new float[7], fy = new float[7], fs = new float[7];
     private long start = -1, frozen = -1;
     private int shown = -1;
@@ -142,15 +144,17 @@ final class RecapHole extends FrameLayout {
         super.onSizeChanged(w, h, ow, oh);
         cx = w / 2f;
         cy = h * 0.56f;
-        rx = w * 0.41f;
-        ry = rx * 0.36f;
+        rx = w * 0.40f;
+        hy = h * 0.17f;
+        f = (cy - hy) * Z0;
+        R1 = rx * Z0 / f;
         base = w * 0.46f;
         for (int k = 0; k < 7; k++) {
             double a = Math.toRadians(ANGLES[spot[k]]);
-            float depth = (float) (Math.sin(a) + 1) / 2f;
-            fs[k] = base * (0.74f + 0.30f * depth);
-            fx[k] = cx + rx * 1.02f * (float) Math.cos(a);
-            fy[k] = cy + ry * 1.02f * (float) Math.sin(a);   // the feet
+            float z = foot(RIM, (float) a, 1f);
+            fs[k] = base * (Z0 / z) * 0.86f;
+            fx[k] = pt[0];
+            fy[k] = pt[1];
             LayoutParams lp = (LayoutParams) chars[k].getLayoutParams();
             lp.width = lp.height = Math.round(fs[k]);
         }
@@ -162,12 +166,28 @@ final class RecapHole extends FrameLayout {
         post(this::requestLayout);
     }
 
+    /** How far below the floor the funnel is at {@code r} rims from its middle (floor units). */
+    private float dip(float r, float open) { return 0.85f * R1 * open * A * A / (r * r + A * A); }
+
+    /** Puts on {@link #pt} where a floor point lands on screen (x across, z ahead of the camera, sunk by d). */
+    private void project(float x, float z, float d) {
+        pt[0] = cx + x * f / z;
+        pt[1] = hy + (1f + d) * f / z;
+    }
+
+    /** A point on the funnel, {@code r} rims out from its middle at angle {@code a} (90 degrees: nearest). Returns its z. */
+    private float foot(float r, float a, float open) {
+        float x = r * R1 * (float) Math.cos(a), z = Z0 - r * R1 * (float) Math.sin(a);
+        project(x, z, dip(r, open));
+        return z;
+    }
+
     @Override protected void dispatchDraw(Canvas cv) {
         long now = System.currentTimeMillis();
         if (start < 0) start = now;
         long t = frozen >= 0 ? frozen : now - start;
         update(t);
-        drawHole(cv, t);
+        drawSpace(cv, t);
         super.dispatchDraw(cv);
         if (frozen < 0 && t < PAGE_MS) postInvalidateOnAnimation();
     }
@@ -178,19 +198,27 @@ final class RecapHole extends FrameLayout {
     private static float smooth(float v) { v = clamp(v); return v * v * (3 - 2 * v); }
     private static float outBack(float v, float k) { v = clamp(v) - 1; return v * v * ((k + 1) * v + k) + 1; }
 
+    /** How deep the funnel is: it sinks open at the start and flattens out once the card has stopped. */
+    private float open(long t) {
+        return clamp(outBack(t / (float) HOLE_IN, 1.2f)) * (1 - smooth((t - settles() - 200) / (float) CLOSE));
+    }
+
     private void update(long t) {
+        if (f <= 0) return;   // not laid out yet
         question.setAlpha(smooth(t / 400f) * (1 - smooth((t - DIVE0 - 5 * DIVE_STEP) / 400f)));
         float dp = Ui.dpf(1);
+        float open = open(t);
         for (int k = 0; k < 7; k++) {
             ImageView v = chars[k];
             float s = fs[k];
             v.setPivotX(s / 2f);
-            v.setPivotY(s * 0.62f);
-            float x = fx[k] - s / 2f, y = fy[k] - s * 0.93f;
+            v.setPivotY(s * 0.93f);          // the feet: they stay on the floor while squashing and shrinking
+            float a0 = (float) Math.toRadians(ANGLES[spot[k]]);
             int n = 0;
             while (order[n] != k) n++;
             long g = GREET0 + (long) spot[k] * GREET_STEP;
             long d = DIVE0 + n * DIVE_STEP;
+            float x = fx[k], y = fy[k];
             float sx = 1, sy = 1, rot = 0, alpha;
             if (t < d) {
                 float pop = outBack((t - g) / (float) POP, 2.2f);
@@ -201,26 +229,32 @@ final class RecapHole extends FrameLayout {
             } else {
                 float u = (t - d) / (float) DIVE;
                 alpha = 1;
-                if (u < 0.18f) {                        // crouch
-                    float c = u / 0.18f;
+                float dir = (float) Math.cos(a0) < 0 ? -1 : 1;
+                if (u < 0.12f) {                        // crouch
+                    float c = u / 0.12f;
                     sy = 1 - 0.2f * c; sx = 1 + 0.12f * c;
-                    y += s * 0.3f * 0.2f * c;
-                } else {                                // up, over, and in
-                    float w = clamp((u - 0.18f) / 0.82f);
-                    float side = fx[k] < cx ? 1 : -1;
-                    float tx = cx - s / 2f + (fx[k] - cx) * 0.08f, ty = cy - s * 0.62f;
-                    x = x + (tx - x) * w;
-                    y = y + (ty - y) * w - 4 * w * (1 - w) * 80 * dp;
-                    float st = 1 - smooth(w / 0.22f);
-                    sy = 1 + 0.16f * st; sx = 1 - 0.1f * st;
-                    float shrink = 1 - 0.9f * smooth((w - 0.42f) / 0.58f);
-                    sx *= shrink; sy *= shrink;
-                    rot = side * 380 * (float) Math.pow(w, 1.6);
-                    alpha = 1 - smooth((w - 0.82f) / 0.18f);
+                } else if (u < 0.32f) {                 // hop off the rim, onto the slope
+                    float c = (u - 0.12f) / 0.2f;
+                    float z = foot(RIM - 0.2f * c, a0, open);
+                    x = pt[0]; y = pt[1] - (float) Math.sin(c * Math.PI) * 46 * dp;
+                    float st = 1 - c;
+                    sy = 1 + 0.14f * st; sx = 1 - 0.08f * st;
+                    float sc = (Z0 / z) / (fs[k] / (base * 0.86f));
+                    sx *= sc; sy *= sc;
+                } else {                                // drawn down the funnel round and round
+                    float b = clamp((u - 0.32f) / 0.68f);
+                    float r = (RIM - 0.2f) * (float) Math.pow(1 - b, 1.25f);
+                    float a = a0 + dir * (float) (2 * Math.PI * 1.3f * Math.pow(b, 1.15f));
+                    float z = foot(r, a, open);
+                    x = pt[0]; y = pt[1];
+                    float sc = (Z0 / z) / (fs[k] / (base * 0.86f)) * (1 - 0.75f * (float) Math.pow(b, 1.2f));
+                    sx = sy = sc;
+                    rot = -dir * 28 * (float) Math.sin(Math.min(1f, b * 1.4f) * Math.PI);
+                    alpha = 1 - smooth((b - 0.8f) / 0.2f);
                 }
             }
-            v.setTranslationX(x);
-            v.setTranslationY(y);
+            v.setTranslationX(x - s / 2f);
+            v.setTranslationY(y - s * 0.93f);
             v.setScaleX(sx);
             v.setScaleY(sy);
             v.setRotation(rot);
@@ -244,16 +278,18 @@ final class RecapHole extends FrameLayout {
             }
         }
 
-        // the card
+        // the card, up out of the bottom of the funnel
         float cw = card.getWidth(), ch = card.getHeight();
         float rise = (t - CARD0) / (float) RISE;
         if (rise <= 0) { card.setAlpha(0); card.setVisibility(INVISIBLE); }
         else {
             card.setVisibility(VISIBLE);
+            project(0, Z0, dip(0, 1));
+            float from = pt[1];
             float r = outBack(rise, 1.4f);
             float ty = getHeight() * 0.36f;
             card.setTranslationX(cx - cw / 2f);
-            card.setTranslationY(cy + (ty - cy) * r - ch / 2f);
+            card.setTranslationY(from + (ty - from) * r - ch / 2f);
             long end = settles();
             float land = (t - end) / 360f;
             float bump = land > 0 && land < 1 ? (float) Math.sin(land * Math.PI) * 0.1f : 0;
@@ -278,53 +314,95 @@ final class RecapHole extends FrameLayout {
         }
     }
 
-    // ------------------------------------------------------------------ the hole
+    // ------------------------------------------------------------------ the space
 
-    private void drawHole(Canvas cv, long t) {
-        if (rx <= 0) return;
-        float open = outBack(t / (float) HOLE_IN, 1.2f) * (1 - smooth((t - settles() - 200) / (float) CLOSE));
-        if (open <= 0.01f) return;
-        float k = Math.max(0f, open);
-        cv.save();
-        cv.translate(cx, cy);
-        cv.scale(k, k * ry / rx);
-        p.setStyle(Paint.Style.FILL);
-        // shallow sand and reef round it
-        p.setColor(0xFFFFFFFF);
-        p.setShader(new RadialGradient(0, 0, rx * 1.55f, new int[]{0xFF9FF3EC, 0xCC9FF3EC, 0x00B8F7F0}, new float[]{0.6f, 0.75f, 1f}, Shader.TileMode.CLAMP));
-        cv.drawCircle(0, 0, rx * 1.55f, p);
-        // the hole: bright rim down to almost black in the middle
-        p.setShader(new RadialGradient(0, -rx * 0.12f, rx, new int[]{0xFF020A2A, 0xFF06215E, 0xFF0C3F9A, 0xFF1E78D0, 0xFF52C8E6},
-                new float[]{0f, 0.4f, 0.7f, 0.9f, 1f}, Shader.TileMode.CLAMP));
-        cv.drawCircle(0, 0, rx, p);
-        p.setShader(null);
-        // the water turning slowly down into it
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeCap(Paint.Cap.ROUND);
+    private static final int LINE = 0xFF38B6FF;
+
+    /**
+     * A dark void with a glowing grid floor running off to the horizon. The floor drifts slowly towards the viewer
+     * and sinks into a funnel in the middle, so the grid seems to pour down into it.
+     */
+    private void drawSpace(Canvas cv, long t) {
+        float w = getWidth(), h = getHeight();
+        if (f <= 0) return;
+        float open = open(t);
         float sec = t / 1000f;
-        for (int i = 0; i < 5; i++) {
-            float f = ((sec * 0.22f + i / 5f) % 1f);
-            float r = rx * (0.95f - 0.8f * f);
-            p.setStrokeWidth(Ui.dpf(2.5f) * (1 - f) + Ui.dpf(0.5f));
-            p.setColor(Ui.alpha(0xFFFFFFFF, 0.28f * (float) Math.sin(f * Math.PI)));
-            oval.set(-r, -r, r, r);
-            cv.drawArc(oval, (sec * 40 + i * 72) % 360, 110, false, p);
-        }
-        // splashes where they went in
-        for (int n = 0; n < 7; n++) {
-            float f = (t - (DIVE0 + n * DIVE_STEP + DIVE)) / 650f;
-            if (f <= 0 || f >= 1) continue;
-            float r = rx * (0.1f + 0.75f * f);
-            p.setStrokeWidth(Ui.dpf(4) * (1 - f) + Ui.dpf(1));
-            p.setColor(Ui.alpha(0xFFFFFFFF, 0.75f * (1 - f)));
-            cv.drawCircle(0, 0, r, p);
-        }
-        // the rim catching the light
-        p.setStrokeWidth(Ui.dpf(3));
-        p.setColor(0xB3FFFFFF);
-        oval.set(-rx, -rx, rx, rx);
-        cv.drawArc(oval, 200, 140, false, p);
+        // the void, and a glow along the horizon
         p.setStyle(Paint.Style.FILL);
-        cv.restore();
+        p.setColor(0xFFFFFFFF);
+        p.setShader(new android.graphics.LinearGradient(0, 0, 0, h, new int[]{0xFF01040C, 0xFF03122C, 0xFF041A3D, 0xFF020A1C},
+                new float[]{0f, hy / h, (hy / h + 1) / 2f, 1f}, Shader.TileMode.CLAMP));
+        cv.drawRect(-w, -h, w * 2, h * 2, p);
+        p.setShader(new RadialGradient(cx, hy, w * 0.9f, new int[]{0x6638B6FF, 0x1A38B6FF, 0x0038B6FF}, new float[]{0f, 0.4f, 1f}, Shader.TileMode.CLAMP));
+        cv.drawRect(-w, hy - w, w * 2, hy + w, p);
+        // light rising out of the funnel
+        project(0, Z0, dip(0, open));
+        float by = pt[1];
+        p.setShader(new RadialGradient(cx, by, rx * 0.9f, new int[]{Ui.alpha(0xFF6FD8FF, 0.55f * open), 0x0038B6FF}, null, Shader.TileMode.CLAMP));
+        cv.drawCircle(cx, by, rx * 0.9f, p);
+        p.setShader(null);
+
+        // the grid: fades out towards the horizon
+        float g = R1 / 3f, drift = (sec * 0.35f * g) % g;
+        float zFar = 16f, zNear = 0.55f;
+        float xMax = (cx + Ui.dpf(40)) * zFar / f;
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeJoin(Paint.Join.ROUND);
+        p.setShader(new android.graphics.LinearGradient(0, hy, 0, h, new int[]{0x0038B6FF, LINE, LINE}, new float[]{0f, 0.35f, 1f}, Shader.TileMode.CLAMP));
+        path.reset();
+        // lines running away from the viewer
+        int nx = (int) (xMax / g) + 1;
+        for (int i = -nx; i <= nx; i++) {
+            float x = i * g;
+            boolean first = true;
+            for (float z = zNear; z <= zFar; z += z < 5 ? g / 4f : g) {
+                point(x, z, open);
+                if (first) { path.moveTo(pt[0], pt[1]); first = false; } else path.lineTo(pt[0], pt[1]);
+            }
+        }
+        // lines across, coming slowly closer
+        for (float z = zFar - ((zFar - zNear) % g) + drift; z >= zNear; z -= g) {
+            if (z > zFar) continue;
+            float half = (cx + Ui.dpf(40)) * z / f + g;
+            boolean first = true;
+            for (float x = -half; x <= half + 0.001f; x += Math.abs(z - Z0) < R1 * 1.6f ? g / 5f : g) {
+                point(x, z, open);
+                if (first) { path.moveTo(pt[0], pt[1]); first = false; } else path.lineTo(pt[0], pt[1]);
+            }
+        }
+        p.setStrokeWidth(Ui.dpf(5));
+        p.setAlpha(60);
+        cv.drawPath(path, p);
+        p.setStrokeWidth(Ui.dpf(1.3f));
+        p.setAlpha(230);
+        cv.drawPath(path, p);
+        p.setShader(null);
+
+        // a ring of light down the funnel where each one went in
+        for (int n = 0; n < 7; n++) {
+            float q = (t - (DIVE0 + n * DIVE_STEP + DIVE)) / 700f;
+            if (q <= 0 || q >= 1) continue;
+            ring(cv, 0.08f + 0.9f * q, open, Ui.alpha(0xFFBFF0FF, 0.9f * (1 - q)), Ui.dpf(2.5f));
+        }
+        p.setStyle(Paint.Style.FILL);
+    }
+
+    /** A grid point, sunk where the funnel is. */
+    private void point(float x, float z, float open) {
+        float dz = Z0 - z;
+        float r = (float) Math.sqrt(x * x + dz * dz) / R1;
+        project(x, z, dip(r, open));
+    }
+
+    private void ring(Canvas cv, float r, float open, int color, float width) {
+        path.reset();
+        for (int i = 0; i <= 48; i++) {
+            foot(r, (float) (i * Math.PI * 2 / 48), open);
+            if (i == 0) path.moveTo(pt[0], pt[1]); else path.lineTo(pt[0], pt[1]);
+        }
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(width);
+        p.setColor(color);
+        cv.drawPath(path, p);
     }
 }

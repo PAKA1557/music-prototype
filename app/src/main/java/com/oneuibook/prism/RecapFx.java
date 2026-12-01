@@ -32,10 +32,10 @@ final class RecapFx {
 
     // ------------------------------------------------------------------ painted-in-code backgrounds
 
-    static final int SKY = 0, CORAL = 1, LAVENDER = 2, PEACH = 3, MINT = 4, NIGHT = 5, OCEAN = 6;
+    static final int SKY = 0, CORAL = 1, LAVENDER = 2, PEACH = 3, MINT = 4, NIGHT = 5, GRID = 6;
 
     /** Whether text on this background should be dark. */
-    static boolean light(int theme) { return theme != NIGHT && theme != CORAL && theme != OCEAN; }
+    static boolean light(int theme) { return theme != NIGHT && theme != CORAL && theme != GRID; }
 
     /**
      * A bright background drawn every frame: a vertical gradient and soft shapes near the edges that keep moving
@@ -53,7 +53,7 @@ final class RecapFx {
             super(c);
             this.theme = theme;
             rnd = new Random(seed);
-            dots = new float[theme == NIGHT ? 46 : 9][4];
+            dots = new float[theme == NIGHT || theme == GRID ? 46 : 9][4];
             for (float[] d : dots) { d[0] = rnd.nextFloat(); d[1] = rnd.nextFloat(); d[2] = 0.5f + rnd.nextFloat(); d[3] = rnd.nextFloat(); }
         }
 
@@ -64,7 +64,7 @@ final class RecapFx {
                 {0xFFFFB79A, 0xFFFFD6C0, 0xFFFFE9DA, 0xFFFFC4AA},    // peach
                 {0xFF5ED9B5, 0xFF9DEBD2, 0xFFC4F5E6, 0xFF6EDDBE},    // mint
                 {0xFF141238, 0xFF2A2366, 0xFF3A2F80, 0xFF1A1645},    // night
-                {0xFF19B3CF, 0xFF4FD6DD, 0xFF7FE6E2, 0xFF22B8D2}};   // ocean (round the blue hole)
+                {0xFF01040C, 0xFF03122C, 0xFF041A3D, 0xFF020A1C}};   // the grid space (the listener types)
 
         @Override protected void onDraw(Canvas cv) {
             float w = getWidth(), h = getHeight();
@@ -83,7 +83,7 @@ final class RecapFx {
                 case CORAL: rays(cv, w, h, t); break;
                 case LAVENDER: bubbles(cv, w, h, t); break;
                 case PEACH: blobs(cv, w, h, t); break;
-                case MINT: case OCEAN: waves(cv, w, h, t); break;
+                case MINT: waves(cv, w, h, t); break;
                 default: stars(cv, w, h, t);
             }
             cv.restore();
