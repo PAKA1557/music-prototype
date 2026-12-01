@@ -115,7 +115,7 @@ public class RecapStoryTest {
             RecapHole hole = findHole(s);
             if (hole != null) {
                 // the blue hole, moment by moment
-                for (long at : new long[]{1600, 3300, 3650, 3800, 4000, 4300, 5900, 7200, hole.settles() + 1200}) {
+                for (long at : new long[]{2700, 3300, 3800, 4100, 4500, 5000, 5900, 7200, hole.settles() + 1200}) {
                     hole.at(at);
                     idle(40);
                     shot(a, "rs_hole_" + at);

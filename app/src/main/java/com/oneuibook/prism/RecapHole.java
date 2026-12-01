@@ -27,16 +27,19 @@ final class RecapHole extends FrameLayout {
     // the clock (ms from the first frame)
     private static final long HOLE_IN = 520, GREET0 = 320, GREET_STEP = 330, POP = 380, HOP = 360, BUBBLE = 760;
     private static final long DIVE0 = 3500, DIVE_STEP = 240, DIVE = 900;
-    private static final long CARD0 = DIVE0 + 6 * DIVE_STEP + DIVE + 120, RISE = 640, SPIN = 2300, CLOSE = 520;
+    private static final long CARD0 = DIVE0 + 5 * DIVE_STEP + DIVE + 120, RISE = 640, SPIN = 2300, CLOSE = 520;
 
-    /** Where each type stands on the rim (degrees, 90 is nearest the viewer); listed left to right. */
-    private static final float[] ANGLES = {150, 198, 236, 270, 304, 342, 30};
+    /** The places round the rim, left to right (degrees, 90 is nearest the viewer). */
+    private static final float[] ANGLES = {160, 205, 235, 262, 290, 318, 20};
+    /** Who stands where, left to right (type index): Deep, Amodei, Cl, Gem, GPi, Altman, Grok. */
+    private static final int[] PLACES = {2, 4, 6, 5, 1, 0, 3};
+    /** When each type jumps (slot by type index): Amodei and Altman together, then Gem, GPi, Cl, Deep, Grok. */
+    private static final int[] SLOT = {0, 2, 4, 5, 0, 1, 3};
 
     private final int mine;
     private final ImageView[] chars = new ImageView[7];
     private final TextView[] bubbles = new TextView[7];
     private final int[] spot = new int[7];      // type -> place on the rim
-    private final int[] order = new int[7];     // n-th to jump -> type
     private final Bitmap[] faces = new Bitmap[7];
     private final FrameLayout card;
     private final ImageView cardImg;
@@ -66,7 +69,7 @@ final class RecapHole extends FrameLayout {
         // back of the rim first, so the ones in front stand over them
         Integer[] byDepth = {3, 2, 4, 1, 5, 0, 6};
         java.util.Arrays.sort(byDepth, (a, b) -> Float.compare((float) Math.sin(Math.toRadians(ANGLES[a])), (float) Math.sin(Math.toRadians(ANGLES[b]))));
-        for (int k = 0; k < 7; k++) spot[k] = k;
+        for (int place = 0; place < 7; place++) spot[PLACES[place]] = place;
         int px = Ui.dp(150);
         for (int k = 0; k < 7; k++) faces[k] = RecapProps.bitmap(c, RecapProps.typeRes(k), px);
         int[] typeAt = new int[7];
@@ -86,10 +89,6 @@ final class RecapHole extends FrameLayout {
             bubbles[k] = b;
             addView(b, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
-        // jumping order: round the rim from the left, yours last
-        int n = 0;
-        for (int place = 0; place < 7; place++) if (typeAt[place] != mine) order[n++] = typeAt[place];
-        order[6] = mine;
 
         card = new FrameLayout(c);
         android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(
@@ -220,8 +219,7 @@ final class RecapHole extends FrameLayout {
             v.setPivotX(s / 2f);
             v.setPivotY(s * 0.93f);          // the feet: they stay on the floor while squashing and shrinking
             float a0 = (float) Math.toRadians(ANGLES[spot[k]]);
-            int n = 0;
-            while (order[n] != k) n++;
+            int n = SLOT[k];
             long g = GREET0 + (long) spot[k] * GREET_STEP;
             long d = DIVE0 + n * DIVE_STEP;
             float x = fx[k], y = fy[k];
@@ -396,7 +394,7 @@ final class RecapHole extends FrameLayout {
             }
         }
         // a ring of light down the shaft where each one went in
-        for (int n = 0; n < 7; n++) {
+        for (int n = 0; n < 6; n++) {
             float q = (t - (DIVE0 + n * DIVE_STEP + DIVE)) / 800f;
             if (q <= 0 || q >= 1) continue;
             path.reset();
