@@ -1,0 +1,382 @@
+package com.oneuibook.prism;
+
+import android.animation.ValueAnimator;
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RadialGradient;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.animation.LinearInterpolator;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+
+/**
+ * Screen-filling effects for the Recap story: a field of glass bubbles sized by listening time, sticker captions,
+ * twinkling sparkles, a period ticker that rolls between years, and growing comparison bars.
+ */
+final class RecapFx {
+    private RecapFx() {}
+
+    /** Glass tints behind the bubbles, picked in turn. */
+    private static final int[] TINTS = {0xFF4FD1C5, 0xFF7C5CFF, 0xFFFF5A7A, 0xFF4F8CFF, 0xFFFFB547, 0xFF56D364, 0xFFB57CFF, 0xFFFF7A45};
+
+    // ------------------------------------------------------------------ sticker caption
+
+    /** A white box with a dark outline and bold dark text, like a label stuck on the screen. */
+    static TextView sticker(Context c, String s, float sp) {
+        TextView t = Ui.text(c, s, sp, Ui.heavy, 0xFF111111);
+        t.setSingleLine(false);
+        t.setGravity(Gravity.CENTER);
+        t.setLineSpacing(0, 1.12f);
+        t.setPadding(Ui.dp(18), Ui.dp(12), Ui.dp(18), Ui.dp(12));
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(0xFFFFFFFF);
+        g.setStroke(Ui.dp(2), 0xFF111111);
+        g.setCornerRadius(Ui.dpf(4));
+        t.setBackground(g);
+        t.setElevation(Ui.dpf(6));
+        return t;
+    }
+
+    // ------------------------------------------------------------------ bubbles
+
+    /**
+     * Artists as glass bubbles, area by listening time, packed from the middle outwards; the outer ones run off the
+     * screen edges so the field fills it. Each pops in by rank, then drifts on its own.
+     */
+    static final class Bubbles extends FrameLayout {
+        private final List<RecapStats.Rank> list;
+        private final List<View> bubbles = new ArrayList<>();
+        private final List<ValueAnimator> running = new ArrayList<>();
+        private boolean placed;
+
+        Bubbles(Context c, List<RecapStats.Rank> artists, int max) {
+            super(c);
+            setClipChildren(false);
+            list = new ArrayList<>(artists.subList(0, Math.min(max, artists.size())));
+            for (int i = 0; i < list.size(); i++) {
+                FrameLayout b = new FrameLayout(c);
+                b.setClipChildren(false);
+                View back = new View(c);
+                back.setBackground(circle(TINTS[i % TINTS.length]));
+                b.addView(back);
+                Img.ArtView a = new Img.ArtView(c, 0);
+                a.circle = true;
+                b.addView(a);
+                b.addView(new Gloss(c));
+                b.setTag(a);
+                bubbles.add(b);
+                addView(b);
+            }
+        }
+
+        private static android.graphics.drawable.GradientDrawable circle(int color) {
+            android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+            g.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            g.setColors(new int[]{Ui.mix(color, 0xFFFFFFFF, 0.35f), color});
+            g.setGradientType(android.graphics.drawable.GradientDrawable.RADIAL_GRADIENT);
+            g.setGradientRadius(Ui.dpf(160));
+            return g;
+        }
+
+        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            int w = r - l, h = b - t;
+            if (w == 0 || h == 0) return;
+            if (!placed || changed) place(w, h);
+        }
+
+        /** Greedy packing: biggest first in the middle, each next one at the first free spot on a spiral. */
+        private void place(int w, int h) {
+            placed = true;
+            int n = list.size();
+            if (n == 0) return;
+            double total = 0;
+            for (RecapStats.Rank a : list) total += Math.max(1, a.ms);
+            // fill about 70 % of the field; the biggest is never wider than 62 % of the width
+            float[] rad = new float[n];
+            double area = w * (double) h * 0.70;
+            for (int i = 0; i < n; i++) rad[i] = (float) Math.sqrt(area * Math.max(1, list.get(i).ms) / total / Math.PI);
+            float cap = w * 0.31f;
+            if (rad[0] > cap) { float k = cap / rad[0]; for (int i = 0; i < n; i++) rad[i] *= k; }
+            float minR = Ui.dpf(26);
+            for (int i = 0; i < n; i++) rad[i] = Math.max(minR, rad[i]);
+            float gap = Ui.dpf(5);
+            float[] x = new float[n], y = new float[n];
+            Random rnd = new Random(n * 31L + w);
+            float cx = w / 2f, cy = h / 2f;
+            for (int i = 0; i < n; i++) {
+                if (i == 0) { x[0] = cx; y[0] = cy; continue; }
+                boolean ok = false;
+                double ang = rnd.nextDouble() * Math.PI * 2;
+                for (float d = 0; d < Math.max(w, h) * 1.2f && !ok; d += Ui.dpf(3)) {
+                    for (int k = 0; k < 12 && !ok; k++) {
+                        double a2 = ang + k * Math.PI / 6 + d * 0.02;
+                        float px = cx + (float) Math.cos(a2) * d, py = cy + (float) Math.sin(a2) * d * 1.15f;
+                        // may run off the edge by up to 40 % of its size, never further
+                        if (px < -rad[i] * 0.4f || px > w + rad[i] * 0.4f || py < rad[i] * 0.6f || py > h - rad[i] * 0.6f) continue;
+                        boolean free = true;
+                        for (int j = 0; j < i && free; j++) {
+                            float dx = px - x[j], dy = py - y[j];
+                            if (dx * dx + dy * dy < (rad[i] + rad[j] + gap) * (rad[i] + rad[j] + gap)) free = false;
+                        }
+                        if (free) { x[i] = px; y[i] = py; ok = true; }
+                    }
+                }
+                if (!ok) { x[i] = -9999; y[i] = -9999; }
+            }
+            for (int i = 0; i < n; i++) {
+                View b = bubbles.get(i);
+                int s = Math.round(rad[i] * 2);
+                if (x[i] < -9000) { b.setVisibility(GONE); continue; }
+                b.measure(MeasureSpec.makeMeasureSpec(s, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(s, MeasureSpec.EXACTLY));
+                int bx = Math.round(x[i] - rad[i]), by = Math.round(y[i] - rad[i]);
+                b.layout(bx, by, bx + s, by + s);
+                ViewGroup g = (ViewGroup) b;
+                int inset = Math.max(Ui.dp(3), Math.round(s * 0.045f));
+                g.getChildAt(0).layout(0, 0, s, s);
+                g.getChildAt(1).layout(inset, inset, s - inset, s - inset);
+                g.getChildAt(2).layout(0, 0, s, s);
+                Img.ArtView a = (Img.ArtView) b.getTag();
+                a.radius = (s - 2 * inset) / 2f;
+                a.setUrl(list.get(i).art);
+            }
+            animateIn();
+        }
+
+        @Override protected void onMeasure(int ws, int hs) {
+            setMeasuredDimension(MeasureSpec.getSize(ws), MeasureSpec.getSize(hs));
+        }
+
+        private void animateIn() {
+            for (ValueAnimator a : running) a.cancel();
+            running.clear();
+            for (int i = 0; i < bubbles.size(); i++) {
+                View b = bubbles.get(i);
+                b.setScaleX(0f); b.setScaleY(0f);
+                final int k = i;
+                b.animate().scaleX(1f).scaleY(1f).setStartDelay(150 + i * 70L).setDuration(560)
+                        .setInterpolator(new Ui.Overshoot(1.6f)).withEndAction(() -> drift(b, k)).start();
+            }
+        }
+
+        private void drift(View b, int k) {
+            if (!isAttachedToWindow()) return;
+            ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
+            a.setDuration(3600 + (k % 5) * 500L);
+            a.setRepeatCount(ValueAnimator.INFINITE);
+            a.setInterpolator(new LinearInterpolator());
+            final float amp = Ui.dpf(3 + (k % 3) * 2);
+            final double ph = k * 1.7;
+            a.addUpdateListener(v -> {
+                double t = (float) v.getAnimatedValue() * Math.PI * 2 + ph;
+                b.setTranslationX((float) Math.cos(t) * amp * 0.6f);
+                b.setTranslationY((float) Math.sin(t) * amp);
+            });
+            a.start();
+            running.add(a);
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            for (ValueAnimator a : running) a.cancel();
+            running.clear();
+            super.onDetachedFromWindow();
+        }
+    }
+
+    /** The glass: dark rim, soft inner shade, and a bright highlight at the top left. */
+    static final class Gloss extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF o = new RectF();
+
+        Gloss(Context c) { super(c); }
+
+        @Override protected void onDraw(Canvas cv) {
+            float s = getWidth(), r = s / 2f;
+            if (s <= 0) return;
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(new RadialGradient(r * 0.85f, r * 0.8f, r * 1.15f,
+                    new int[]{0x00000000, 0x00000000, 0x40000000}, new float[]{0f, 0.72f, 1f}, Shader.TileMode.CLAMP));
+            cv.drawCircle(r, r, r, p);
+            p.setShader(new LinearGradient(0, 0, 0, s * 0.5f, 0xB3FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+            o.set(s * 0.17f, s * 0.07f, s * 0.67f, s * 0.36f);
+            cv.save();
+            cv.rotate(-28, o.centerX(), o.centerY());
+            cv.drawOval(o, p);
+            cv.restore();
+            p.setShader(null);
+            p.setColor(0x99FFFFFF);
+            cv.drawCircle(s * 0.74f, s * 0.78f, s * 0.035f, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Math.max(1.5f, s * 0.012f));
+            p.setColor(0x66FFFFFF);
+            cv.drawCircle(r, r, r - p.getStrokeWidth() / 2, p);
+        }
+    }
+
+    // ------------------------------------------------------------------ sparkles
+
+    /** Four-pointed stars that twinkle in and out across the page. */
+    static final class Sparkles extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path star = new Path();
+        private final float[] sx, sy, ss, sp;
+        private final long born = System.currentTimeMillis();
+
+        Sparkles(Context c, int n, long seed) {
+            super(c);
+            Random r = new Random(seed);
+            sx = new float[n]; sy = new float[n]; ss = new float[n]; sp = new float[n];
+            for (int i = 0; i < n; i++) {
+                sx[i] = r.nextFloat(); sy[i] = 0.08f + r.nextFloat() * 0.86f;
+                ss[i] = 5 + r.nextFloat() * 9; sp[i] = r.nextFloat();
+            }
+            p.setColor(0xFFFFFFFF);
+        }
+
+        @Override protected void onDraw(Canvas cv) {
+            float w = getWidth(), h = getHeight();
+            float t = (System.currentTimeMillis() - born) / 1000f;
+            for (int i = 0; i < sx.length; i++) {
+                float phase = (t * 0.55f + sp[i]) % 1f;
+                float a = (float) Math.max(0, Math.sin(phase * Math.PI));
+                if (a <= 0.02f) continue;
+                float s = Ui.dpf(ss[i]) * (0.5f + 0.5f * a);
+                p.setAlpha(Math.round(220 * a));
+                drawStar(cv, sx[i] * w, sy[i] * h, s, phase * 40f);
+            }
+            postInvalidateOnAnimation();
+        }
+
+        private void drawStar(Canvas cv, float x, float y, float s, float rot) {
+            star.reset();
+            float k = s * 0.22f;
+            star.moveTo(0, -s);
+            star.quadTo(k * 0.3f, -k * 0.3f, s, 0);
+            star.quadTo(k * 0.3f, k * 0.3f, 0, s);
+            star.quadTo(-k * 0.3f, k * 0.3f, -s, 0);
+            star.quadTo(-k * 0.3f, -k * 0.3f, 0, -s);
+            cv.save();
+            cv.translate(x, y);
+            cv.rotate(rot);
+            cv.drawPath(star, p);
+            cv.restore();
+        }
+    }
+
+    // ------------------------------------------------------------------ period ticker
+
+    /**
+     * A lit sign showing a period label that rolls like a slot reel: through the given labels and back to the first,
+     * landing with a little bounce.
+     */
+    static final class Ticker extends FrameLayout {
+        private final TextView a, b;
+        private final String[] seq;
+
+        Ticker(Context c, String[] seq, float sp) {
+            super(c);
+            this.seq = seq;
+            setClipChildren(true);
+            setBackground(Ui.round(0xFFE8304A, 22));
+            setElevation(Ui.dpf(10));
+            setPadding(Ui.dp(22), Ui.dp(10), Ui.dp(22), Ui.dp(10));
+            a = Ui.text(c, seq[0], sp, Ui.heavy, 0xFFFFFFFF);
+            b = Ui.text(c, seq[0], sp, Ui.heavy, 0xFFFFFFFF);
+            for (TextView v : new TextView[]{a, b}) {
+                v.setGravity(Gravity.CENTER);
+                v.setLetterSpacing(-0.02f);
+                v.setShadowLayer(Ui.dpf(8), 0, 0, 0x99FFD0D6);
+                addView(v, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+            }
+            b.setVisibility(INVISIBLE);
+        }
+
+        /** Rolls through every label, then back to the first; {@code done} runs when it has landed. */
+        void roll(long startDelay, Runnable done) {
+            List<String> steps = new ArrayList<>();
+            for (int i = 1; i < seq.length; i++) steps.add(seq[i]);
+            for (int i = seq.length - 2; i >= 0; i--) steps.add(seq[i]);
+            postDelayed(() -> step(steps, 0, done), startDelay);
+        }
+
+        private void step(List<String> steps, int i, Runnable done) {
+            if (!isAttachedToWindow()) return;
+            if (i >= steps.size()) { if (done != null) done.run(); return; }
+            boolean last = i == steps.size() - 1;
+            float h = getHeight();
+            b.setText(steps.get(i));
+            b.setVisibility(VISIBLE);
+            b.setTranslationY(-h);
+            long ms = last ? 420 : 240;
+            a.animate().translationY(h).setDuration(ms).setInterpolator(Ui.STANDARD).start();
+            b.animate().translationY(0).setDuration(ms).setInterpolator(last ? new Ui.Overshoot(2f) : Ui.STANDARD).withEndAction(() -> {
+                a.setText(steps.get(i));
+                a.setTranslationY(0);
+                b.setVisibility(INVISIBLE);
+                postDelayed(() -> step(steps, i + 1, done), last ? 0 : 520);
+            }).start();
+        }
+    }
+
+    // ------------------------------------------------------------------ comparison bars
+
+    /** Two bars, the earlier period first; the current one grows after it, past it or short of it. */
+    static final class Bars extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final String[] labels, values;
+        private final long[] ms;
+        private float fPrev, fCur;
+
+        Bars(Context c, String prevLabel, long prevMs, String curLabel, long curMs) {
+            super(c);
+            labels = new String[]{prevLabel, curLabel};
+            ms = new long[]{prevMs, curMs};
+            values = new String[]{RecapUi.dur(c, prevMs), RecapUi.dur(c, curMs)};
+            tp.setTypeface(Ui.bold);
+        }
+
+        void play(long delay) {
+            postDelayed(() -> Ui.animate(0f, 1f, 700, Ui.DECEL, a -> { fPrev = (float) a.getAnimatedValue(); invalidate(); }), delay);
+            postDelayed(() -> Ui.animate(0f, 1f, 1000, new Ui.Overshoot(0.8f), a -> { fCur = (float) a.getAnimatedValue(); invalidate(); }), delay + 650);
+        }
+
+        @Override protected void onDraw(Canvas cv) {
+            float w = getWidth(), rowH = getHeight() / 2f;
+            long max = Math.max(1, Math.max(ms[0], ms[1]));
+            float labelW = Ui.dpf(0);
+            for (int i = 0; i < 2; i++) {
+                float f = i == 0 ? fPrev : fCur;
+                float top = i * rowH + Ui.dpf(26), bh = rowH - Ui.dpf(34);
+                tp.setColor(0xE6FFFFFF);
+                tp.setTextSize(Ui.dpf(14));
+                cv.drawText(labels[i], labelW, top - Ui.dpf(8), tp);
+                float full = (w - Ui.dpf(4)) * ms[i] / max;
+                float bw = Math.max(bh, full * f);
+                p.setShader(new LinearGradient(0, 0, w, 0, i == 0 ? 0xFF8F8AA8 : 0xFFFF5A7A, i == 0 ? 0xFFC4C0D8 : 0xFFFFB547, Shader.TileMode.CLAMP));
+                if (f > 0) cv.drawRoundRect(0, top, bw, top + bh, bh / 2, bh / 2, p);
+                p.setShader(null);
+                if (f > 0.2f) {
+                    tp.setTextSize(Ui.dpf(15));
+                    float tw = tp.measureText(values[i]);
+                    // inside the bar's end when it fits, else just after it
+                    boolean inside = tw + Ui.dpf(28) <= bw;
+                    tp.setColor(inside ? (i == 0 ? 0xFF22202E : 0xFF2A1010) : 0xFFFFFFFF);
+                    tp.setAlpha(Math.round(255 * Math.min(1f, (f - 0.2f) * 2)));
+                    float tx = inside ? bw - tw - Ui.dpf(14) : bw + Ui.dpf(10);
+                    cv.drawText(values[i], tx, top + bh / 2 + Ui.dpf(5), tp);
+                }
+            }
+        }
+    }
+}

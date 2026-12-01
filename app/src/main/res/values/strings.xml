@@ -612,6 +612,17 @@
     <string name="rc_quiz_artist">Who was your top artist?</string>
     <string name="rc_quiz_right">Right! You know yourself.</string>
     <string name="rc_quiz_wrong">It was %1$s</string>
+    <string name="rc_bubbles_title">You listened to %1$d artists</string>
+    <string name="rc_bubbles_foot">The biggest is %1$s · %2$s of your time</string>
+    <string name="rc_compare_kicker">Compared with %1$s?</string>
+    <string name="rc_compare_more">%2$d%% more than %1$s</string>
+    <string name="rc_compare_less">%2$d%% less than %1$s</string>
+    <string-array name="rc_prev_name">
+        <item>last month</item>
+        <item>last season</item>
+        <item>last year</item>
+        <item></item>
+    </string-array>
     <string name="rc_story_track_plays">Played %1$d times</string>
     <string name="rc_streak">Longest streak</string>
     <string name="rc_summary_kicker">My Recap</string>

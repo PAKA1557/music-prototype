@@ -612,6 +612,17 @@
     <string name="rc_quiz_artist">가장 많이 들은 아티스트는?</string>
     <string name="rc_quiz_right">정답이에요! 역시 잘 아시네요.</string>
     <string name="rc_quiz_wrong">정답은 %1$s였어요</string>
+    <string name="rc_bubbles_title">%1$d명의 아티스트를 들었어요</string>
+    <string name="rc_bubbles_foot">가장 큰 원은 %1$s · 전체의 %2$s</string>
+    <string name="rc_compare_kicker">%1$s과 비교해 볼까요?</string>
+    <string name="rc_compare_more">%1$s보다 %2$d%% 더 들었어요</string>
+    <string name="rc_compare_less">%1$s보다 %2$d%% 덜 들었어요</string>
+    <string-array name="rc_prev_name">
+        <item>지난달</item>
+        <item>지난 계절</item>
+        <item>작년</item>
+        <item></item>
+    </string-array>
     <string name="rc_story_track_plays">%1$d번 들었어요</string>
     <string name="rc_streak">최장 연속 청취 일수</string>
     <string name="rc_summary_kicker">나의 리캡</string>

@@ -605,6 +605,17 @@
     <string name="rc_quiz_artist">いちばん聴いたアーティストは？</string>
     <string name="rc_quiz_right">正解！さすがです。</string>
     <string name="rc_quiz_wrong">正解は%1$sでした</string>
+    <string name="rc_bubbles_title">%1$d組のアーティストを聴きました</string>
+    <string name="rc_bubbles_foot">いちばん大きいのは%1$s・全体の%2$s</string>
+    <string name="rc_compare_kicker">%1$sと比べてみましょう</string>
+    <string name="rc_compare_more">%1$sより%2$d%%多く聴きました</string>
+    <string name="rc_compare_less">%1$sより%2$d%%少なめでした</string>
+    <string-array name="rc_prev_name">
+        <item>先月</item>
+        <item>前の季節</item>
+        <item>去年</item>
+        <item></item>
+    </string-array>
     <string name="rc_story_track_plays">%1$d回再生</string>
     <string name="rc_streak">最長連続日数</string>
     <string name="rc_summary_kicker">わたしのリキャップ</string>

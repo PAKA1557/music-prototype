@@ -68,8 +68,10 @@ public class RecapStoryTest {
         java.util.Calendar cal = java.util.Calendar.getInstance();
         r.period = RecapStats.month(cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH) + 1);
         r.totalMs = 41 * 3_600_000L; r.plays = 620; r.uniqueTracks = 212; r.artists = 64;
-        String[] artists = {"MyGO!!!!!", "NewJeans", "aespa", "imase", "Bruno Mars"};
-        for (int i = 0; i < 5; i++) r.topArtists.add(rank(artists[i], null, 80 - i * 12, (9 - i) * 3_600_000L));
+        r.prev = r.period.previous();
+        r.prevTotalMs = 31 * 3_600_000L;
+        String[] artists = {"MyGO!!!!!", "NewJeans", "aespa", "imase", "Bruno Mars", "YOASOBI", "IU", "Ado", "LE SSERAFIM", "ILLIT", "Kenshi Yonezu", "Aimer", "QWER", "Official HIGE DANdism"};
+        for (int i = 0; i < artists.length; i++) r.topArtists.add(rank(artists[i], null, 80 - i * 5, (long) (9 * 3_600_000L / Math.pow(1.35, i))));
         String[] songs = {"春日影", "Ditto", "Supernova", "Night Dancer", "Locked out of Heaven"};
         for (int i = 0; i < 5; i++) r.topTracks.add(rank(songs[i], artists[i], 60 - i * 9, (6 - i) * 3_600_000L));
         r.exactEvents = 400; r.completedN = 300; r.skippedN = 40; r.exactMs = r.totalMs;
@@ -94,15 +96,16 @@ public class RecapStoryTest {
         go.setAccessible(true);
         for (int i = 0; i < n; i++) {
             go.invoke(s, i);
-            idle(2400);
+            if (i == 1) { idle(130); shot(a, "rs01_dive_a"); idle(130); shot(a, "rs01_dive_b"); }
+            idle(i == 2 ? 5200 : 2400);
             shot(a, String.format("rs%02d", i));
-            if (i == 2) {
+            if (i == 3) {
                 // the quiz: pick a wrong name
                 View pick = findText(s, artists[2]);
                 assertTrue("quiz choice", pick != null);
                 pick.performClick();
                 idle(900);
-                shot(a, "rs02b_quiz_answered");
+                shot(a, "rs03b_quiz_answered");
             }
         }
     }
