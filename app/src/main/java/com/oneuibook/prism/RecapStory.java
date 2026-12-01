@@ -441,14 +441,13 @@ final class RecapStory extends FrameLayout {
             add(null, c -> {
                 LinearLayout l = column(c, Gravity.CENTER);
                 l.addView(t(c, c.getString(R.string.rc_story_clock_kicker), 17f, Ui.medium, 0xE6FFFFFF));
-                View clock = new RecapCharts.Clock(c, r.hourMs, bright && !nightPeak(r) ? 0xFFE8304A : 0xFFFFD166);
-                FrameLayout cf = new FrameLayout(c);
-                cf.setClipChildren(false);
-                cf.addView(clock, new FrameLayout.LayoutParams(Ui.dp(250), Ui.dp(250), Gravity.CENTER));
-                boolean day = ph >= 6 && ph < 18;
-                FrameLayout.LayoutParams sl = new FrameLayout.LayoutParams(Ui.dp(96), Ui.dp(96), Gravity.TOP | Gravity.END);
-                cf.addView(prop(c, day ? R.drawable.prop_time_day : R.drawable.prop_time_night, 96, RecapProps.FLOAT).delay(380), sl);
-                l.addView(cf, sized(272));
+                // the hour as an elevator: the display counts up to it and a brass button is pressed in its place
+                RecapProps.Elevator lift = new RecapProps.Elevator(c, ph, 220);
+                lift.setElevation(Ui.dpf(14));
+                LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(Ui.dp(220), Ui.dp(330));
+                ll.gravity = Gravity.CENTER_HORIZONTAL;
+                ll.topMargin = Ui.dp(10);
+                l.addView(lift, ll);
                 l.addView(t(c, RecapUi.hourLabel(c, ph), 44f, Ui.heavy, 0xFFFFFFFF), gap(10));
                 String wd = c.getResources().getStringArray(R.array.rc_weekdays_long)[pw];
                 l.addView(t(c, c.getString(R.string.rc_story_clock, wd), 16f, Ui.medium, 0xE6FFFFFF), gap(8));

@@ -136,6 +136,11 @@ public class RecapStoryTest {
             if (i == 1) { idle(130); shot(a, pre + "01_dive_a"); idle(130); shot(a, pre + "01_dive_b"); }
             idle(i == 2 ? 5200 : 2400);
             shot(a, pre + String.format("%02d", i));
+            RecapProps.Elevator lift = find(s, RecapProps.Elevator.class);
+            if (lift != null) {
+                for (long at : new long[]{900, 1500, 2700}) { lift.at(at); idle(40); shot(a, pre + "_lift_" + at); }
+                lift.at(-1);
+            }
             RecapHole hole = findHole(s);
             if (hole != null) {
                 // the blue hole, moment by moment
@@ -162,6 +167,15 @@ public class RecapStoryTest {
         if (v instanceof android.view.ViewGroup) {
             android.view.ViewGroup g = (android.view.ViewGroup) v;
             for (int i = g.getChildCount() - 1; i >= 0; i--) { RecapHole h = findHole(g.getChildAt(i)); if (h != null) return h; }
+        }
+        return null;
+    }
+
+    private static <T extends View> T find(View v, Class<T> type) {
+        if (type.isInstance(v)) return type.cast(v);
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = g.getChildCount() - 1; i >= 0; i--) { T f = find(g.getChildAt(i), type); if (f != null) return f; }
         }
         return null;
     }
