@@ -27,4 +27,9 @@ KS="$ROOT/keystore.jks"
 [ -f "$KS" ] || keytool -genkeypair -keystore "$KS" -alias prism -keyalg RSA -keysize 2048 -validity 10000 \
   -storepass android -keypass android -dname "CN=Prism Music Mod" 2>/dev/null
 "$BT/apksigner" sign --ks "$KS" --ks-key-alias prism --ks-pass pass:android --key-pass pass:android --out "$ROOT/dist/PrismMusic_Android.apk" "$B/aligned.apk"
-echo "BUILD SUCCESSFUL: $ROOT/dist/PrismMusic_Android.apk ($(du -h "$ROOT/dist/PrismMusic_Android.apk" | cut -f1))"
+# NowAndThen-v<build number>.apk: the build number is the manifest's versionCode, shown in Settings as "v<number>"
+CODE="$(grep -o 'android:versionCode="[0-9]*"' "$APP/AndroidManifest.xml" | grep -o '[0-9]*')"
+grep -q "android:versionName=\"v$CODE\"" "$APP/AndroidManifest.xml" || { echo "versionName must be v$CODE (run bump_version.sh)"; exit 1; }
+grep -q "VERSION = \"v$CODE\"" "$APP/java/com/oneuibook/prism/MainActivity.java" || { echo "MainActivity.VERSION must be v$CODE (run bump_version.sh)"; exit 1; }
+cp "$ROOT/dist/PrismMusic_Android.apk" "$ROOT/dist/NowAndThen-v$CODE.apk"
+echo "BUILD SUCCESSFUL: $ROOT/dist/NowAndThen-v$CODE.apk ($(du -h "$ROOT/dist/PrismMusic_Android.apk" | cut -f1))"
