@@ -40,6 +40,12 @@ final class RecapHole extends FrameLayout {
     private final ImageView[] chars = new ImageView[7];
     private final int[] spot = new int[7];      // type -> place on the rim
     private final Bitmap[] faces = new Bitmap[7];
+    /** Each type's drawn sprites: standing, greeting face, in the air, tucked in for the drop (same canvas, feet at FEET). */
+    private final Bitmap[][] pose = new Bitmap[7][4];
+    private final int[] showing = {-1, -1, -1, -1, -1, -1, -1};
+    private static final int STAND = 0, GREET = 1, AIR = 2, DROP = 3;
+    /** Where the feet are on the sprites' square canvas. */
+    private static final float FEET = 862f / 1024f;
     private final FrameLayout card;
     private final ImageView cardImg;
     private final RecapFx.Sparkles burst;
@@ -70,12 +76,13 @@ final class RecapHole extends FrameLayout {
         for (int place = 0; place < 7; place++) spot[PLACES[place]] = place;
         int px = Ui.dp(150);
         for (int k = 0; k < 7; k++) faces[k] = RecapProps.bitmap(c, RecapProps.typeRes(k), px);
+        for (int k = 0; k < 7; k++) for (int q = 0; q < 4; q++) pose[k][q] = RecapProps.bitmap(c, poseRes(k, q), Ui.dp(140));
         int[] typeAt = new int[7];
         for (int k = 0; k < 7; k++) typeAt[spot[k]] = k;
         for (int place : byDepth) {
             int k = typeAt[place];
             ImageView iv = new ImageView(c);
-            iv.setImageBitmap(faces[k]);
+            iv.setImageBitmap(pose[k][STAND]);
             iv.setAlpha(0f);
             chars[k] = iv;
             addView(iv, new LayoutParams(0, 0));
@@ -138,7 +145,7 @@ final class RecapHole extends FrameLayout {
         hy = h * 0.30f;
         f = (cy - hy) * Z0;
         R1 = rx * Z0 / f;
-        base = w * 0.30f;
+        base = w * 0.36f;
         for (int k = 0; k < 7; k++) {
             double a = Math.toRadians(ANGLES[spot[k]]);
             float z = foot(RIM, (float) a, 1f);
@@ -158,6 +165,18 @@ final class RecapHole extends FrameLayout {
 
     /** The floor is flat right up to the hole's edge; the hole is a shaft straight down (see {@link #shaft}). */
     private float dip(float r, float open) { return 0f; }
+
+    private static int poseRes(int k, int q) {
+        int[][] r = {
+                {R.drawable.hole_t1_base, R.drawable.hole_t1_face, R.drawable.hole_t1_jump, R.drawable.hole_t1_dive},
+                {R.drawable.hole_t2_base, R.drawable.hole_t2_face, R.drawable.hole_t2_jump, R.drawable.hole_t2_dive},
+                {R.drawable.hole_t3_base, R.drawable.hole_t3_face, R.drawable.hole_t3_jump, R.drawable.hole_t3_dive},
+                {R.drawable.hole_t4_base, R.drawable.hole_t4_face, R.drawable.hole_t4_jump, R.drawable.hole_t4_dive},
+                {R.drawable.hole_t5_base, R.drawable.hole_t5_face, R.drawable.hole_t5_jump, R.drawable.hole_t5_dive},
+                {R.drawable.hole_t6_base, R.drawable.hole_t6_face, R.drawable.hole_t6_jump, R.drawable.hole_t6_dive},
+                {R.drawable.hole_t7_base, R.drawable.hole_t7_face, R.drawable.hole_t7_jump, R.drawable.hole_t7_dive}};
+        return r[k][q];
+    }
 
     /** How deep the {@code u}-th ring of the shaft's grid is: big steps at the top, smaller and smaller below. */
     private static float ringDepth(float u) { return 0.34f * (1f - (float) Math.pow(0.72, u)); }
@@ -213,25 +232,29 @@ final class RecapHole extends FrameLayout {
             ImageView v = chars[k];
             float s = fs[k];
             v.setPivotX(s / 2f);
-            v.setPivotY(s * 0.93f);          // the feet: they stay on the floor while squashing and shrinking
+            v.setPivotY(s * FEET);           // the feet: they stay on the floor while squashing and shrinking
             float a0 = (float) Math.toRadians(ANGLES[spot[k]]);
             int n = SLOT[k];
             long g = GREET0 + (long) spot[k] * GREET_STEP;
             long d = DIVE0 + n * DIVE_STEP;
             float x = fx[k], y = fy[k];
             float sx = 1, sy = 1, rot = 0, alpha;
+            int frame = STAND;
             if (t < d) {
                 float pop = outBack((t - g) / (float) POP, 2.2f);
                 alpha = clamp((t - g) / 120f);
                 sx = sy = Math.max(0f, pop);
                 float hop = (t - g - POP) / (float) HOP;
                 if (hop > 0 && hop < 1) y -= (float) Math.sin(hop * Math.PI) * 22 * dp;
+                // the greeting face from the hop until a while after landing
+                frame = t >= g + POP - 60 && t < g + POP + HOP + 700 ? GREET : STAND;
             } else {
                 // a quick crouch, a pop up towards the viewer, and down into the hole: in it goes
                 float u = clamp((t - d) / (float) DIVE);
                 alpha = 1;
                 float dir = (float) Math.cos(a0) < 0 ? 1 : -1;
                 float tx = cx + (fx[k] - cx) * 0.12f, ty = cy + Ui.dpf(6);
+                frame = u < 0.14f ? STAND : u < 0.56f ? AIR : DROP;
                 if (u < 0.14f) {                        // crouch
                     float c = u / 0.14f;
                     sy = 1 - 0.18f * c; sx = 1 + 0.1f * c;
@@ -256,8 +279,9 @@ final class RecapHole extends FrameLayout {
                     alpha = 1 - smooth((c - 0.7f) / 0.3f);
                 }
             }
+            if (showing[k] != frame) { showing[k] = frame; v.setImageBitmap(pose[k][frame]); }
             v.setTranslationX(x - s / 2f);
-            v.setTranslationY(y - s * 0.93f);
+            v.setTranslationY(y - s * FEET);
             v.setScaleX(sx);
             v.setScaleY(sy);
             v.setRotation(rot);
