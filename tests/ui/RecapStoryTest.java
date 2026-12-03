@@ -62,34 +62,44 @@ public class RecapStoryTest {
 
     @Test public void storyPages() throws Exception { RecapStory.clockObject = 0; story("ko-w393dp-h852dp-xxhdpi", "rs", true); }
 
-    /** The new backgrounds with a page's worth of text on them, to choose from. */
-    @Test public void backgroundSamples() throws Exception {
+    /** The art-coloured background for a few kinds of cover, with a page's worth of text on it. */
+    @Test public void auraSamples() throws Exception {
         RuntimeEnvironment.setQualifiers("ko-w393dp-h852dp-xxhdpi");
         MainActivity a = Robolectric.buildActivity(MainActivity.class, new Intent(Intent.ACTION_MAIN)).setup().visible().get();
         idle(300);
-        int[] themes = {RecapFx.NEON, RecapFx.POP, RecapFx.PAPER, RecapFx.GRAIN, RecapFx.RETRO, RecapFx.SKY};
-        String[] names = {"neon", "pop", "paper", "grain", "retro", "sky_now"};
+        // stand-in covers: warm, blue, green, black and white, very bright
+        int[][] covers = {{0xFFF08A4B, 0xFFF5C96A, 0xFF7A2E3B}, {0xFF3C6DF0, 0xFF7FD3E6, 0xFF14183A},
+                {0xFF7DBA5A, 0xFFE8E3B0, 0xFF1F3A2E}, {0xFF8E8E93, 0xFFE5E5EA, 0xFF1C1C1E}, {0xFFFFF4C2, 0xFFFFFFFF, 0xFFFFD6E0}};
+        String[] names = {"warm", "blue", "green", "mono", "bright"};
         int W = Ui.dp(393), H = Ui.dp(852);
         OUT.mkdirs();
-        for (int i = 0; i < themes.length; i++) {
+        for (int i = 0; i < covers.length; i++) {
+            Bitmap cover = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
+            Canvas cc = new Canvas(cover);
+            cc.drawColor(covers[i][2]);
+            android.graphics.Paint pp = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            pp.setColor(covers[i][0]); cc.drawCircle(20, 22, 20, pp);
+            pp.setColor(covers[i][1]); cc.drawRect(34, 34, 64, 64, pp);
+            int[] pal = RecapAura.palette(cover);
+            if (i == 3) assertTrue("a black and white cover gives no colours", pal == null);
             android.widget.FrameLayout f = new android.widget.FrameLayout(a);
-            f.addView(new RecapFx.Field(a, themes[i], 7L + i));
+            RecapAura aura = new RecapAura(a);
+            aura.at = 4000;
+            aura.jump(pal != null ? pal : RecapAura.NONE);
+            f.addView(aura);
             android.widget.LinearLayout l = new android.widget.LinearLayout(a);
             l.setOrientation(android.widget.LinearLayout.VERTICAL);
-            l.setGravity(android.view.Gravity.CENTER);
-            int ink = RecapFx.light(themes[i]) ? 0xFF1A1730 : 0xFFFFFFFF;
-            TextView k = Ui.text(a, "가장 많이 들은 곡", 17f, Ui.medium, ink);
-            TextView t = Ui.text(a, "春日影", 40f, Ui.heavy, ink);
-            TextView sub = Ui.text(a, "MyGO!!!!! · 60번 들었어요", 16f, Ui.medium, ink);
-            l.addView(k);
-            l.addView(t);
-            l.addView(sub);
+            l.setGravity(android.view.Gravity.BOTTOM);
+            l.setPadding(Ui.dp(24), 0, Ui.dp(24), Ui.dp(60));
+            l.addView(Ui.text(a, "1위 곡", 14f, Ui.bold, 0xCCFFFFFF));
+            l.addView(Ui.text(a, "春日影", 40f, Ui.heavy, 0xFFFFFFFF));
+            l.addView(Ui.text(a, "MyGO!!!!! · 212번 재생", 16f, Ui.medium, 0xE6FFFFFF));
             f.addView(l);
             f.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY));
             f.layout(0, 0, W, H);
             Bitmap b = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
             f.draw(new Canvas(b));
-            try (FileOutputStream o = new FileOutputStream(new File(OUT, "bg_" + names[i] + ".png"))) { assertTrue(b.compress(Bitmap.CompressFormat.PNG, 100, o)); }
+            try (FileOutputStream o = new FileOutputStream(new File(OUT, "aura_" + names[i] + ".png"))) { assertTrue(b.compress(Bitmap.CompressFormat.PNG, 100, o)); }
         }
     }
 
