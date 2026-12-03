@@ -669,7 +669,7 @@ final class RecapFx {
                 float full = (w - Ui.dpf(4)) * ms[i] / max;
                 float bw = Math.max(bh, full * f);
                 // flat: this period white, the one before faint
-                p.setColor(ink ? (i == 0 ? 0x59000000 | INK : 0xFF000000 | INK) : (i == 0 ? 0x59FFFFFF : 0xFFFFFFFF));
+                p.setColor(ink ? (i == 0 ? 0x59000000 | INK : 0xFF000000 | INK) : (i == 0 ? 0x47FFFFFF : RecapViews.tint(0)));
                 float rr = Ui.dpf(6);
                 if (f > 0) cv.drawRoundRect(0, top, bw, top + bh, rr, rr, p);
                 if (f > 0.2f) {

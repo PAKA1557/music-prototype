@@ -26,7 +26,7 @@ final class RecapHole extends FrameLayout {
     static final long PAGE_MS = 18300;
 
     // the clock (ms from the first frame)
-    private static final long HOLE_IN = 520, GREET0 = 320, GREET_STEP = 330, POP = 380, HOP = 360;
+    private static final long HOLE_IN = 520, GREET0 = 320, GREET_STEP = 330, POP = 380, HOP = 360, SUMMON = 420;
     private static final long DIVE0 = 3500, DIVE_STEP = 240, DIVE = 900;
     /**
      * The trendsetter, this app's own character, is not one of the seven: once they have all gone in she walks in
@@ -84,6 +84,8 @@ final class RecapHole extends FrameLayout {
     private final RecapFx.Sparkles burst;
     private final TextView question;
     private final View[] reveal;
+    /** The three best fits' shares of the whole, in percent. */
+    private final int[] share;
     private final long[] flips;                 // when the card shows its next type
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final android.graphics.Path path = new android.graphics.Path();
@@ -169,8 +171,15 @@ final class RecapHole extends FrameLayout {
             runners[i] = rc;
             addView(rc, new LayoutParams(0, 0));
         }
+        // how much of each type the period was: every type's fit as a share of all of them, so the three add up to
+        // less than 100 and the best fit is not simply "100 %"
+        float all = 0;
+        for (float v : scores) all += Math.max(0f, v);
+
+        share = new int[3];
+        for (int i = 0; i < 3; i++) share[i] = all > 0 ? Math.round(Math.max(0f, scores[top[i]]) / all * 100) : 0;
         for (int i = 0; i < 3; i++) {
-            TextView tag = Ui.text(c, c.getString(R.string.rc_rank_n, i + 1) + " " + typeNames[top[i]] + " · " + Math.round(scores[top[i]] * 100) + "%", 12f, Ui.medium, RecapViews.SOFT);
+            TextView tag = Ui.text(c, c.getString(R.string.rc_rank_n, i + 1) + " " + typeNames[top[i]] + " · " + share[i] + "%", 12f, Ui.medium, RecapViews.SOFT);
             tag.setTag("keep");
             tag.setShadowLayer(Ui.dpf(6), 0, Ui.dpf(1), 0x99000818);
             tag.setAlpha(0f);
@@ -186,8 +195,11 @@ final class RecapHole extends FrameLayout {
         // name large, what it means, and the figures behind it
         name = text(c, typeNames[mine], 40f, Ui.heavy);
         name.setLetterSpacing(-0.035f);
-        reveal = new View[]{text(c, status, 13.5f, Ui.medium), name, text(c, note, 16f, Ui.regular), text(c, extra, 13f, Ui.regular)};
-        ((TextView) reveal[0]).setTextColor(RecapViews.SOFT);
+        StringBuilder mix = new StringBuilder();
+        for (int i = 0; i < 3; i++) mix.append(i > 0 ? "  ·  " : "").append(typeNames[top[i]]).append(' ').append(share[i]).append('%');
+        this.extra = extra;
+        reveal = new View[]{name, text(c, mix.toString(), 14.5f, Ui.semibold), text(c, joinNote(note), 15f, Ui.regular), text(c, status, 12.5f, Ui.regular)};
+        ((TextView) reveal[2]).setTextColor(RecapViews.SOFT);
         ((TextView) reveal[3]).setTextColor(RecapViews.SOFT);
         for (View v : reveal) { v.setAlpha(0f); addView(v, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)); }
 
@@ -200,6 +212,11 @@ final class RecapHole extends FrameLayout {
         flips[0] = at;
         for (int i = 0; i < gaps.size(); i++) { at += gaps.get(i); flips[i + 1] = at; }
     }
+
+    private final String extra;
+
+    /** The type's line, then the figures behind it on the next line. */
+    private String joinNote(String note) { return extra == null || extra.isEmpty() ? note : note + "\n" + extra; }
 
     private static TextView text(Context c, String s, float sp, android.graphics.Typeface tf) {
         TextView t = Ui.text(c, s, sp, tf, 0xFFFFFFFF);
@@ -381,13 +398,11 @@ final class RecapHole extends FrameLayout {
             float sx = 1, sy = 1, rot = 0, alpha;
             int frame = STAND;
             if (t < d) {
-                float pop = outBack((t - g) / (float) POP, 2.2f);
-                alpha = clamp((t - g) / 120f);
-                sx = sy = Math.max(0f, pop);
-                float hop = (t - g - POP) / (float) HOP;
-                if (hop > 0 && hop < 1) y -= (float) Math.sin(hop * Math.PI) * 22 * dp;
-                // the greeting face from the hop until a while after landing
-                frame = t >= g + POP - 60 && t < g + POP + HOP + 700 ? GREET : STAND;
+                // summoned where they stand: a glow at the feet, and they fade in out of it (no pop, no hop)
+                alpha = smooth((t - g) / (float) SUMMON);
+                float k2 = smooth((t - g) / (float) SUMMON);
+                sx = sy = 0.97f + 0.03f * k2;
+                frame = t >= g + SUMMON && t < g + SUMMON + 900 ? GREET : STAND;
             } else {
                 // a quick crouch, a pop up towards the viewer, and down into the hole: in it goes
                 float u = clamp((t - d) / (float) DIVE);
@@ -463,7 +478,7 @@ final class RecapHole extends FrameLayout {
                 float a = smooth((t - end - 250 - j * 160) / 420f);
                 reveal[j].setAlpha(a);
                 reveal[j].setTranslationY(y - reveal[j].getTop() + (1 - a) * 16 * dp);
-                y += reveal[j].getHeight() + (j == 0 ? 2 : 8) * dp;
+                y += reveal[j].getHeight() + (j == 0 ? 4 : 8) * dp;
             }
             // after it stops: the three best fits, one large above, the other two turning in the hole; a swipe up
             // brings the next one up and sends the large one down into the hole (down goes back)
@@ -503,11 +518,11 @@ final class RecapHole extends FrameLayout {
             float e = c * c;
             float x1 = ox + (cx - ox) * 0.18f, tx = cx + (ox - cx) * 0.12f, ty = cy + 6 * dp;
             x = x1 + (tx - x1) * e;
-            y = oy - (float) Math.sin(Math.min(1f, c * 2f) * Math.PI) * 18 * dp * (1 - c) + (ty - oy) * e;
-            sc = 1 - 0.92f * smooth(c);
-            alpha = 1 - smooth((c - 0.7f) / 0.3f);
-            rot = -8 * c;
-            frame = O_DROP;
+            // no jump: she simply sinks, straight down and away, as if the floor gave way under her
+            y = oy + (ty - oy) * e;
+            sc = 1 - 0.85f * smooth(c);
+            alpha = 1 - smooth((c - 0.6f) / 0.4f);
+            frame = O_STEP;   // standing as she goes, not the diving picture
         }
         if (ownShowing != frame) { ownShowing = frame; v.setImageBitmap(ownPose[frame]); }
         v.setPivotX(s / 2f);
@@ -537,9 +552,8 @@ final class RecapHole extends FrameLayout {
         lastFocus = focus;
         focus = f;
         swipedAt = t;
-        ((TextView) reveal[0]).setText(f == 0 ? status : getContext().getString(R.string.rc_rank_n, f + 1));
         name.setText(typeNames[top[f]]);
-        ((TextView) reveal[2]).setText(f == 0 ? note0 : notes[top[f]]);
+        ((TextView) reveal[2]).setText(f == 0 ? joinNote(note0) : notes[top[f]]);
         invalidate();
         return true;
     }
@@ -613,6 +627,21 @@ final class RecapHole extends FrameLayout {
         cv.drawCircle(cx, cy, rx * 1.9f, p);
         cv.restore();
         p.setShader(null);
+
+        // where each one is summoned: a soft ring of light on the floor, flaring and fading
+        for (int k = 0; k < 7; k++) {
+            float q = (t - (GREET0 + (long) spot[k] * GREET_STEP)) / 900f;
+            if (q <= 0 || q >= 1) continue;
+            float a = (float) Math.sin(q * Math.PI) * (1 - q * 0.5f);
+            float r0 = fs[k] * (0.22f + 0.18f * q);
+            cv.save();
+            cv.scale(1f, 0.32f, fx[k], fy[k]);
+            p.setShader(new RadialGradient(fx[k], fy[k], r0, new int[]{Ui.alpha(0xFFBFD4FF, 0.75f * a), Ui.alpha(0xFF7FA2FF, 0.35f * a), 0x007FA2FF},
+                    new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+            cv.drawCircle(fx[k], fy[k], r0, p);
+            p.setShader(null);
+            cv.restore();
+        }
 
         if (open <= 0.01f) return;
         // the opening

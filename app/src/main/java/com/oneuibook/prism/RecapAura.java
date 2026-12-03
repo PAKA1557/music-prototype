@@ -51,6 +51,9 @@ final class RecapAura extends View {
 
     int[] colors() { return to.clone(); }
 
+    /** The colours on screen right now, for drawings on the page that follow the background. */
+    static volatile int[] live = NONE.clone();
+
     @Override protected void onDraw(Canvas cv) {
         float w = getWidth(), h = getHeight();
         if (w <= 0 || h <= 0) return;
@@ -58,6 +61,7 @@ final class RecapAura extends View {
         float b = blendStart == 0 ? 1f : Math.min(1f, (System.currentTimeMillis() - blendStart) / (float) BLEND_MS);
         b = b * b * (3 - 2 * b);
         for (int i = 0; i < 3; i++) now[i] = Ui.mix(from[i], to[i], b);
+        live = now.clone();
 
         cv.drawColor(now[2]);
         float s = t / 1000f, r = Math.max(w, h) * 0.78f;

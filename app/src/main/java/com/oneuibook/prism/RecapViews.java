@@ -19,6 +19,16 @@ final class RecapViews {
 
     static final int TEXT = 0xFFFFFFFF, SOFT = 0xD1FFFFFF;   // main text, and details at 82 %
 
+    /** A light of the page's own colours (0: the main one, 1: the second), for charts: text stays white, data takes colour. */
+    static int tint(int k) {
+        int c = RecapAura.live[k];
+        float[] hsv = new float[3];
+        android.graphics.Color.colorToHSV(c, hsv);
+        hsv[1] = Math.min(1f, hsv[1] * 0.9f);
+        hsv[2] = Math.max(0.92f, hsv[2]);
+        return android.graphics.Color.HSVToColor(hsv);
+    }
+
     /**
      * A cover filling the top of the screen and fading into the page below, slowly pushing in (Ken Burns).
      */
@@ -95,7 +105,7 @@ final class RecapViews {
                 grow = 1 - (1 - grow) * (1 - grow);
                 float bh = Math.max(Ui.dpf(3), h * (0.06f + 0.94f * ms[i] / (float) max)) * grow;
                 float x = i * (bw + gap);
-                p.setColor(i == peak ? TEXT : 0x59FFFFFF);
+                p.setColor(i == peak ? tint(0) : Ui.alpha(tint(1), 0.42f));
                 cv.drawRoundRect(x, h - bh, x + bw, h, r, r, p);
             }
             p.setColor(SOFT);
@@ -105,7 +115,7 @@ final class RecapViews {
                 float tw = p.measureText(axis[k]);
                 cv.drawText(axis[k], Math.max(0, Math.min(w - tw, x)), getHeight() - Ui.dpf(4), p);
             }
-            if (this.at < 0 && t < 2000) postInvalidateOnAnimation();
+            if (this.at < 0 && t < 2600) postInvalidateOnAnimation();   // also follows the colours blending in
         }
     }
 
@@ -160,11 +170,11 @@ final class RecapViews {
                 p.setColor(0x24FFFFFF);
                 cv.drawCircle(x, y, d / 2, p);
                 if (on[i] || run[i]) {
-                    p.setColor(Ui.alpha(run[i] ? TEXT : 0x80FFFFFF, lit));
+                    p.setColor(Ui.alpha(run[i] ? tint(0) : Ui.alpha(tint(1), 0.5f), lit));
                     cv.drawCircle(x, y, d / 2 * (0.6f + 0.4f * lit), p);
                 }
             }
-            if (at < 0 && t < 300 + days * 28 + 400) postInvalidateOnAnimation();
+            if (at < 0 && t < Math.max(2600, 300 + days * 28 + 400)) postInvalidateOnAnimation();
         }
     }
 
@@ -222,11 +232,11 @@ final class RecapViews {
             String[] r = rows.get(i);   // label, name, art
             android.widget.LinearLayout row = new android.widget.LinearLayout(c);
             row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            row.setPadding(0, Ui.dp(7), 0, Ui.dp(7));
+            row.setPadding(0, Ui.dp(10), 0, Ui.dp(10));
             View dot = new View(c);
             android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
             g.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-            g.setColor(TEXT);
+            g.setColor(tint(0));
             g.setStroke(Ui.dp(3), 0x33FFFFFF);
             dot.setBackground(g);
             row.addView(dot, new android.widget.LinearLayout.LayoutParams(Ui.dp(11), Ui.dp(11)));
@@ -234,11 +244,11 @@ final class RecapViews {
             k.setMinWidth(Ui.dp(52));
             k.setPadding(Ui.dp(12), 0, 0, 0);
             row.addView(k);
-            Img.ArtView a = new Img.ArtView(c, round ? 22 : 6);
+            Img.ArtView a = new Img.ArtView(c, round ? 28 : 7);
             a.circle = round;
             a.setUrl(r[2]);
-            row.addView(a, new android.widget.LinearLayout.LayoutParams(Ui.dp(44), Ui.dp(44)));
-            android.widget.TextView n = Ui.text(c, r[1], 16f, Ui.semibold, TEXT);
+            row.addView(a, new android.widget.LinearLayout.LayoutParams(Ui.dp(56), Ui.dp(56)));
+            android.widget.TextView n = Ui.text(c, r[1], 18f, Ui.semibold, TEXT);
             n.setPadding(Ui.dp(12), 0, 0, 0);
             row.addView(n, new android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             l.addView(row);
