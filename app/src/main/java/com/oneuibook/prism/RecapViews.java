@@ -59,7 +59,10 @@ final class RecapViews {
         }
     }
 
-    /** Listening across the 24 hours: thin bars, the busiest hour white, the rest faint; they rise in from the left. */
+    /**
+     * Listening across a row of slots (the 24 hours, or the days of the period): thin bars, the busiest white, the rest
+     * faint; they rise in from the left. Axis labels are spread evenly under them.
+     */
     static final class Hours extends View {
         private final long[] ms;
         private final int peak;
@@ -68,9 +71,9 @@ final class RecapViews {
         private final long born = android.os.SystemClock.uptimeMillis();
         long at = -1;
 
-        Hours(Context c, long[] hourMs, int peak, String[] axisLabels) {
+        Hours(Context c, long[] values, int peak, String[] axisLabels) {
             super(c);
-            ms = hourMs;
+            ms = values;
             this.peak = peak;
             axis = axisLabels;
             p.setTextSize(Ui.dpf(11));
@@ -78,14 +81,17 @@ final class RecapViews {
         }
 
         @Override protected void onDraw(Canvas cv) {
+            int n = ms.length;
             float w = getWidth(), h = getHeight() - Ui.dpf(20);
-            if (w <= 0 || h <= 0) return;
+            if (w <= 0 || h <= 0 || n == 0) return;
             long max = 1;
             for (long v : ms) max = Math.max(max, v);
             long t = at >= 0 ? at : android.os.SystemClock.uptimeMillis() - born;
-            float gap = Ui.dpf(3), bw = (w - gap * 23) / 24f, r = Math.min(Ui.dpf(2), bw / 2);
-            for (int i = 0; i < 24; i++) {
-                float grow = Math.max(0f, Math.min(1f, (t - 150 - i * 30) / 500f));
+            float gap = n > 40 ? Ui.dpf(1) : n > 24 ? Ui.dpf(2) : Ui.dpf(3);
+            float bw = Math.max(Ui.dpf(1), (w - gap * (n - 1)) / n), r = Math.min(Ui.dpf(2), bw / 2);
+            float step = Math.min(30f, 720f / n);
+            for (int i = 0; i < n; i++) {
+                float grow = Math.max(0f, Math.min(1f, (t - 150 - i * step) / 500f));
                 grow = 1 - (1 - grow) * (1 - grow);
                 float bh = Math.max(Ui.dpf(3), h * (0.06f + 0.94f * ms[i] / (float) max)) * grow;
                 float x = i * (bw + gap);
@@ -94,13 +100,104 @@ final class RecapViews {
             }
             p.setColor(SOFT);
             for (int k = 0; k < axis.length; k++) {
-                int hour = k * 6 == 24 ? 23 : k * 6;
-                float x = hour * (bw + gap);
+                int at = n == 24 ? (k * 6 == 24 ? 23 : k * 6) : Math.round(k * (n - 1) / (float) Math.max(1, axis.length - 1));
+                float x = at * (bw + gap);
                 float tw = p.measureText(axis[k]);
-                cv.drawText(axis[k], Math.min(w - tw, x), getHeight() - Ui.dpf(4), p);
+                cv.drawText(axis[k], Math.max(0, Math.min(w - tw, x)), getHeight() - Ui.dpf(4), p);
             }
-            if (at < 0 && t < 1500) postInvalidateOnAnimation();
+            if (this.at < 0 && t < 2000) postInvalidateOnAnimation();
         }
+    }
+
+    /**
+     * One month as a calendar of dots: days with listening light up, the longest run of days in a row white, lighting
+     * up one day after another.
+     */
+    static final class Calendar extends View {
+        private final int lead, days;
+        private final boolean[] on, run;
+        private final String[] heads;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final long born = android.os.SystemClock.uptimeMillis();
+        long at = -1;
+
+        /** {@code lead}: empty places before the 1st (0 = it is a Monday). */
+        Calendar(Context c, int lead, boolean[] on, boolean[] run, String[] weekdayHeads) {
+            super(c);
+            this.lead = lead;
+            this.on = on;
+            this.run = run;
+            days = on.length;
+            heads = weekdayHeads;
+            p.setTextSize(Ui.dpf(11));
+            p.setTypeface(Ui.medium);
+            p.setTextAlign(Paint.Align.CENTER);
+        }
+
+        @Override protected void onMeasure(int ws, int hs) {
+            int w = MeasureSpec.getSize(ws);
+            int want = Math.round(Ui.dpf(22) + w / 7f * rows(lead, days));
+            int h = MeasureSpec.getMode(hs) == MeasureSpec.UNSPECIFIED ? want : Math.min(want, MeasureSpec.getSize(hs));
+            setMeasuredDimension(w, h);
+        }
+
+        /** Rows the month needs (for the view's height). */
+        static int rows(int lead, int days) { return (lead + days + 6) / 7; }
+
+        @Override protected void onDraw(Canvas cv) {
+            float w = getWidth();
+            if (w <= 0) return;
+            long t = at >= 0 ? at : android.os.SystemClock.uptimeMillis() - born;
+            float head = Ui.dpf(22);
+            float cell = Math.min(w / 7f, (getHeight() - head) / rows(lead, days)), d = Math.min(cell * 0.72f, Ui.dpf(30));
+            float x0 = (w - cell * 7) / 2f;
+            p.setColor(SOFT);
+            for (int i = 0; i < 7; i++) cv.drawText(heads[i], x0 + cell * (i + 0.5f), Ui.dpf(13), p);
+            for (int i = 0; i < days; i++) {
+                int k = lead + i;
+                float x = x0 + cell * (k % 7 + 0.5f), y = head + cell * (k / 7 + 0.5f);
+                float lit = Math.max(0f, Math.min(1f, (t - 300 - i * 28) / 260f));
+                p.setColor(0x24FFFFFF);
+                cv.drawCircle(x, y, d / 2, p);
+                if (on[i] || run[i]) {
+                    p.setColor(Ui.alpha(run[i] ? TEXT : 0x80FFFFFF, lit));
+                    cv.drawCircle(x, y, d / 2 * (0.6f + 0.4f * lit), p);
+                }
+            }
+            if (at < 0 && t < 300 + days * 28 + 400) postInvalidateOnAnimation();
+        }
+    }
+
+    /** A few covers in a grid, falling into place one after another, the lower rows fading out. */
+    static android.widget.LinearLayout mosaic(Context c, List<String> urls, int cols) {
+        android.widget.LinearLayout g = new android.widget.LinearLayout(c);
+        g.setOrientation(android.widget.LinearLayout.VERTICAL);
+        int rows = (urls.size() + cols - 1) / cols;
+        for (int r = 0; r < rows; r++) {
+            android.widget.LinearLayout row = new android.widget.LinearLayout(c);
+            for (int k = 0; k < cols; k++) {
+                int i = r * cols + k;
+                android.widget.FrameLayout cellF = new android.widget.FrameLayout(c);
+                android.widget.LinearLayout.LayoutParams cl = new android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (k > 0) cl.leftMargin = Ui.dp(8);
+                row.addView(cellF, cl);
+                if (i >= urls.size()) continue;
+                Img.ArtView a = new Img.ArtView(c, 6) {
+                    @Override protected void onMeasure(int ws, int hs) { super.onMeasure(ws, ws); }
+                };
+                a.setUrl(urls.get(i));
+                a.setElevation(Ui.dpf(6));
+                cellF.addView(a, new android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
+                float fade = rows <= 1 ? 1f : 1f - 0.6f * r / (rows - 1f);
+                a.setAlpha(0f);
+                a.setTranslationY(-Ui.dpf(18));
+                a.animate().alpha(fade).translationY(0).setStartDelay(500 + i * 90L).setDuration(460).setInterpolator(Ui.DECEL).start();
+            }
+            android.widget.LinearLayout.LayoutParams rl = new android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (r > 0) rl.topMargin = Ui.dp(8);
+            g.addView(row, rl);
+        }
+        return g;
     }
 
     /**

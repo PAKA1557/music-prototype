@@ -23,7 +23,7 @@ import android.widget.TextView;
  */
 final class RecapHole extends FrameLayout {
     /** Page length the story should give this page. */
-    static final long PAGE_MS = 17800;
+    static final long PAGE_MS = 18300;
 
     // the clock (ms from the first frame)
     private static final long HOLE_IN = 520, GREET0 = 320, GREET_STEP = 330, POP = 380, HOP = 360;
@@ -35,7 +35,7 @@ final class RecapHole extends FrameLayout {
      */
     private static final long OWN0 = DIVE0 + 5 * DIVE_STEP + DIVE + 250, WALK = 1500, LOOK = 400, SELFIE = 700, WINK = 600,
             OSTEP = 260, ODROP = 620, OWN_END = OWN0 + WALK + LOOK + SELFIE + WINK + OSTEP + ODROP;
-    private static final long CARD0 = OWN_END + 150, RISE = 640, SPIN = 2300, CLOSE = 520;
+    private static final long CARD0 = OWN_END + 650, RISE = 640, SPIN = 2300, CLOSE = 520;
     private static final int O_WALK_A = 0, O_WALK_B = 1, O_STAND = 2, O_SELFIE = 3, O_WINK = 4, O_STEP = 5, O_DROP = 6;
 
     /** The places round the rim, left to right (degrees, 90 is nearest the viewer). */
@@ -46,8 +46,14 @@ final class RecapHole extends FrameLayout {
     private static final int[] SLOT = {0, 2, 4, 5, 0, 1, 3};
 
     private final int mine;
-    /** The runners-up (second and third best fit), spinning in the hole once yours has stopped. */
-    private final RecapIds.Card[] runners = new RecapIds.Card[2];
+    /** The runners-up (second and third best fit), small in the mouth of the hole once yours has stopped. */
+    private final ImageView[] runners = new ImageView[2];
+    /** The three best fits' figures, sharp enough to fill half the screen. */
+    private final Bitmap[] big = new Bitmap[3];
+    private final TextView name;
+    private final String[] typeNames;
+    /** The camera: zoom Z about P, P landing on T (Z, Px, Py, Tx, Ty). */
+    private final float[] cam = {1, 0, 0, 0, 0};
     /** "1st", "2nd", "3rd" over each card once there are three. */
     private final TextView[] rankTags = new TextView[3];
     private final int[] top;
@@ -89,7 +95,7 @@ final class RecapHole extends FrameLayout {
     private float cx, cy, rx, hy, f, R1, base;
     private final float[] fx = new float[7], fy = new float[7], fs = new float[7];
     private long start = -1, frozen = -1;
-    private int shown = -1;
+    private int shown = -2;   // -1: the one it stopped on, sharp
 
     RecapHole(Context c, int[] top, float[] scores, boolean gold, String status, String note, String extra) {
         super(c);
@@ -109,7 +115,10 @@ final class RecapHole extends FrameLayout {
         for (int place = 0; place < 7; place++) spot[PLACES[place]] = place;
         int px = Ui.dp(150);
         for (int k = 0; k < RecapStory.TYPES; k++) faces[k] = RecapProps.bitmap(c, RecapProps.typeRes(k), px);
-        for (int k = 0; k < 7; k++) for (int q = 0; q < 4; q++) pose[k][q] = RecapProps.bitmap(c, poseRes(k, q), Ui.dp(140));
+        // the camera comes in close, so the figures are loaded a little larger than they first stand
+        for (int k = 0; k < 7; k++) for (int q = 0; q < 4; q++) pose[k][q] = RecapProps.bitmap(c, poseRes(k, q), Ui.dp(170));
+        for (int i = 0; i < 3; i++) big[i] = RecapProps.bitmap(c, RecapProps.typeRes(top[i]), Ui.dp(380));
+        typeNames = c.getResources().getStringArray(R.array.rc_personas);
         int[] typeAt = new int[7];
         for (int k = 0; k < 7; k++) typeAt[spot[k]] = k;
         for (int place : byDepth) {
@@ -122,8 +131,8 @@ final class RecapHole extends FrameLayout {
         }
         // her pictures: the drawn ones when they are there, else her figure for all of them
         int[] ownRes = ownerRes(c);
-        Bitmap fig = RecapProps.bitmap(c, R.drawable.prop_type_8, Ui.dp(140));
-        for (int q = 0; q < 7; q++) ownPose[q] = ownRes[q] != 0 ? RecapProps.bitmap(c, ownRes[q], Ui.dp(140)) : fig;
+        Bitmap fig = RecapProps.bitmap(c, R.drawable.prop_type_8, Ui.dp(320));
+        for (int q = 0; q < 7; q++) ownPose[q] = ownRes[q] != 0 ? RecapProps.bitmap(c, ownRes[q], Ui.dp(320)) : fig;
         if (ownRes[O_STAND] != 0) ownFeet = FEET;
         owner = new ImageView(c);
         owner.setAlpha(0f);
@@ -140,9 +149,11 @@ final class RecapHole extends FrameLayout {
         cardImg.setScaleType(ImageView.ScaleType.FIT_CENTER);
         card.addView(cardImg, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         card.setBackground(null);
-        cardImg.setVisibility(GONE);
+        card.setElevation(0f);
+        // the figure itself comes up out of the hole, not a card with a small picture of it
         face = new RecapIds.Card(c);
         face.setTag(gold);
+        face.setVisibility(GONE);
         card.addView(face, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         card.setAlpha(0f);
         card.setTag("keep");
@@ -151,32 +162,33 @@ final class RecapHole extends FrameLayout {
         burst.setAlpha(0f);
         addView(burst, new LayoutParams(0, 0));
         for (int i = 0; i < 2; i++) {
-            RecapIds.Card rc = new RecapIds.Card(c).set(top[i + 1], false, false);
+            ImageView rc = new ImageView(c);
+            rc.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            rc.setImageBitmap(big[i + 1]);
             rc.setAlpha(0f);
-            rc.setElevation(Ui.dpf(8));
             runners[i] = rc;
             addView(rc, new LayoutParams(0, 0));
         }
         for (int i = 0; i < 3; i++) {
-            TextView tag = Ui.text(c, c.getString(R.string.rc_rank_n, i + 1) + "  " + Math.round(scores[top[i]] * 100) + "%", 12.5f, Ui.heavy, 0xFFFFFFFF);
+            TextView tag = Ui.text(c, c.getString(R.string.rc_rank_n, i + 1) + " " + typeNames[top[i]] + " · " + Math.round(scores[top[i]] * 100) + "%", 12f, Ui.medium, RecapViews.SOFT);
             tag.setTag("keep");
-            tag.setPadding(Ui.dp(9), Ui.dp(3), Ui.dp(9), Ui.dp(3));
-            tag.setBackground(Ui.round(0x40FFFFFF, 12));
+            tag.setShadowLayer(Ui.dpf(6), 0, Ui.dpf(1), 0x99000818);
             tag.setAlpha(0f);
             rankTags[i] = tag;
             addView(tag, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
 
-        question = text(c, c.getString(R.string.rc_type_q), 24f, Ui.heavy);
+        question = text(c, c.getString(R.string.rc_type_q), 30f, Ui.heavy);
+        question.setLetterSpacing(-0.035f);
+        question.setPadding(Ui.dp(26), Ui.dp(12), Ui.dp(26), 0);
         addView(question, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
-        // the type's name is on the card; under it whether the ID went into the collection, and what it means
-        TextView st = Ui.text(c, status, 13.5f, Ui.semibold, 0xFFFFFFFF);
-        st.setGravity(Gravity.CENTER);
-        st.setPadding(Ui.dp(14), Ui.dp(6), Ui.dp(14), Ui.dp(6));
-        st.setBackground(Ui.round(0x33FFFFFF, 16));
-        FrameLayout stWrap = new FrameLayout(c);
-        stWrap.addView(st, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
-        reveal = new View[]{stWrap, text(c, note, 17f, Ui.medium), text(c, extra, 14f, Ui.regular)};
+        // under the figure, left-aligned as on the other pages: whether the ID went into the collection, the type's
+        // name large, what it means, and the figures behind it
+        name = text(c, typeNames[mine], 40f, Ui.heavy);
+        name.setLetterSpacing(-0.035f);
+        reveal = new View[]{text(c, status, 13.5f, Ui.medium), name, text(c, note, 16f, Ui.regular), text(c, extra, 13f, Ui.regular)};
+        ((TextView) reveal[0]).setTextColor(RecapViews.SOFT);
+        ((TextView) reveal[3]).setTextColor(RecapViews.SOFT);
         for (View v : reveal) { v.setAlpha(0f); addView(v, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)); }
 
         // the card's flicks: quick at first, slower and slower, landing on yours
@@ -192,9 +204,9 @@ final class RecapHole extends FrameLayout {
     private static TextView text(Context c, String s, float sp, android.graphics.Typeface tf) {
         TextView t = Ui.text(c, s, sp, tf, 0xFFFFFFFF);
         t.setSingleLine(false);
-        t.setGravity(Gravity.CENTER);
-        t.setShadowLayer(Ui.dpf(8), 0, Ui.dpf(2), 0x55003355);
-        t.setPadding(Ui.dp(24), 0, Ui.dp(24), 0);
+        t.setGravity(Gravity.START);
+        t.setShadowLayer(Ui.dpf(10), 0, Ui.dpf(2), 0x88000818);
+        t.setPadding(Ui.dp(26), 0, Ui.dp(26), 0);
         return t;
     }
 
@@ -229,15 +241,16 @@ final class RecapHole extends FrameLayout {
         os = ownFeet == FEET ? ref : ref * (684f / 1024f) / 0.97f;   // the figure fills its picture; sprites do not
         LayoutParams ol = (LayoutParams) owner.getLayoutParams();
         ol.width = ol.height = Math.round(os);
-        int cw = Math.round(w * 0.66f);
-        for (RecapIds.Card rc : runners) {
+        // the figure that comes up fills close to half the screen
+        int cw = Math.round(w * 0.9f), chh = Math.round(h * 0.44f);
+        for (ImageView rc : runners) {
             LayoutParams rl = (LayoutParams) rc.getLayoutParams();
-            rl.width = cw; rl.height = Math.round(cw * 1.08f);   // full size, scaled down in the hole
+            rl.width = cw; rl.height = chh;   // full size, scaled down in the hole
         }
         LayoutParams cl = (LayoutParams) card.getLayoutParams();
-        cl.width = cw; cl.height = Math.round(cw * 1.08f);
+        cl.width = cw; cl.height = chh;
         LayoutParams bl = (LayoutParams) burst.getLayoutParams();
-        bl.width = Math.round(w * 0.9f); bl.height = Math.round(cw * 1.5f);
+        bl.width = Math.round(w * 0.9f); bl.height = Math.round(chh * 1.1f);
         post(this::requestLayout);
     }
 
@@ -284,8 +297,14 @@ final class RecapHole extends FrameLayout {
         long now = android.os.SystemClock.uptimeMillis();
         if (start < 0) start = now;
         long t = frozen >= 0 ? frozen : now - start;
+        camera(t);
         update(t);
+        cv.save();
+        cv.translate(cam[3], cam[4]);
+        cv.scale(cam[0], cam[0]);
+        cv.translate(-cam[1], -cam[2]);
         drawSpace(cv, t);
+        cv.restore();
         super.dispatchDraw(cv);
         // the selfie's flash
         float fl = (t - (OWN0 + WALK + LOOK + SELFIE / 2)) / 380f;
@@ -307,6 +326,41 @@ final class RecapHole extends FrameLayout {
     /** How deep the funnel is: it sinks open at the start and flattens out once the card has stopped. */
     private float open(long t) {
         return clamp(outBack(t / (float) HOLE_IN, 1.2f));   // it stays open: the runners-up spin in it
+    }
+
+    // ------------------------------------------------------------------ the camera
+
+    /**
+     * Where the camera is: it moves in on the hole as they start to jump (so they are seen large going in), closer
+     * still on her when she is the last one at the edge, back to the hole as she drops, and out again for the result.
+     */
+    private void camera(long t) {
+        float w = getWidth(), h = getHeight();
+        float[] s0 = {1, cx, cy, cx, cy};
+        float[] s1 = {1.5f, cx, cy - rx * 0.25f, cx, h * 0.62f};
+        float[] s2 = {3.4f, ox, oy - os * 0.42f, w * 0.5f, h * 0.48f};
+        long a0 = DIVE0 - 200, a1 = DIVE0 + 1600;
+        long b0 = OWN0 + WALK / 2, b1 = OWN0 + WALK + LOOK;
+        long c0 = OWN0 + WALK + LOOK + SELFIE + WINK, c1 = OWN_END;
+        long d0 = OWN_END, d1 = OWN_END + 900;
+        float[] from, to;
+        float k;
+        if (t < a0) { from = s0; to = s0; k = 0; }
+        else if (t < b0) { from = s0; to = s1; k = smooth((t - a0) / (float) (a1 - a0)); }
+        else if (t < c0) { from = s1; to = s2; k = smooth((t - b0) / (float) (b1 - b0)); }
+        else if (t < d0) { from = s2; to = s1; k = smooth((t - c0) / (float) (c1 - c0)); }
+        else { from = s1; to = s0; k = smooth((t - d0) / (float) (d1 - d0)); }
+        for (int i = 0; i < 5; i++) cam[i] = from[i] + (to[i] - from[i]) * k;
+    }
+
+    /** Puts a figure standing (feet) at x, y in the room where the camera shows it, as large as it shows it. */
+    private void place(View v, float s, float feet, float x, float y, float sx, float sy) {
+        float z = cam[0];
+        float X = cam[3] + (x - cam[1]) * z, Y = cam[4] + (y - cam[2]) * z;
+        v.setTranslationX(X - s / 2f);
+        v.setTranslationY(Y - s * feet);
+        v.setScaleX(sx * z);
+        v.setScaleY(sy * z);
     }
 
     private void update(long t) {
@@ -366,10 +420,7 @@ final class RecapHole extends FrameLayout {
                 }
             }
             if (showing[k] != frame) { showing[k] = frame; v.setImageBitmap(pose[k][frame]); }
-            v.setTranslationX(x - s / 2f);
-            v.setTranslationY(y - s * FEET);
-            v.setScaleX(sx);
-            v.setScaleY(sy);
+            place(v, s, FEET, x, y, sx, sy);
             v.setRotation(rot);
             v.setAlpha(alpha);
             v.setVisibility(alpha <= 0.01f ? INVISIBLE : VISIBLE);
@@ -387,7 +438,7 @@ final class RecapHole extends FrameLayout {
             card.setVisibility(VISIBLE);
             float from = cy;
             float r = outBack(rise, 1.4f);
-            float ty = getHeight() * 0.31f;
+            float ty = getHeight() * 0.29f;
             card.setTranslationX(cx - cw / 2f);
             card.setTranslationY(from + (ty - from) * r - ch / 2f);
             long end = settles();
@@ -401,16 +452,18 @@ final class RecapHole extends FrameLayout {
             while (i + 1 < flips.length && flips[i + 1] <= t) i++;
             int n = RecapStory.TYPES;
             int k = (mine - (flips.length - 1 - i) % n + n * 100) % n;
-            if (k != shown) { shown = k; cardImg.setImageBitmap(faces[k]); face.set(k, (Boolean) face.getTag(), false); }
+            // flicking through them small and fast, then the one it stops on sharp
+            if (t >= settles()) k = -1;
+            if (k != shown) { shown = k; cardImg.setImageBitmap(k < 0 ? big[0] : faces[k]); }
             burst.setTranslationX(cx - burst.getWidth() / 2f);
             burst.setTranslationY(ty - burst.getHeight() / 2f);
             burst.setAlpha(smooth((t - end) / 300f));
-            float y = ty + ch / 2f + 16 * dp;
+            float y = ty + ch / 2f + 10 * dp;
             for (int j = 0; j < reveal.length; j++) {
                 float a = smooth((t - end - 250 - j * 160) / 420f);
                 reveal[j].setAlpha(a);
                 reveal[j].setTranslationY(y - reveal[j].getTop() + (1 - a) * 16 * dp);
-                y += reveal[j].getHeight() + 10 * dp;
+                y += reveal[j].getHeight() + (j == 0 ? 2 : 8) * dp;
             }
             // after it stops: the three best fits, one large above, the other two turning in the hole; a swipe up
             // brings the next one up and sends the large one down into the hole (down goes back)
@@ -459,10 +512,7 @@ final class RecapHole extends FrameLayout {
         if (ownShowing != frame) { ownShowing = frame; v.setImageBitmap(ownPose[frame]); }
         v.setPivotX(s / 2f);
         v.setPivotY(s * ownFeet);
-        v.setTranslationX(x - s / 2f);
-        v.setTranslationY(y - s * ownFeet);
-        v.setScaleX(sc);
-        v.setScaleY(sc);
+        place(v, s, ownFeet, x, y, sc, sc);
         v.setRotation(rot);
         v.setAlpha(alpha);
     }
@@ -487,9 +537,9 @@ final class RecapHole extends FrameLayout {
         lastFocus = focus;
         focus = f;
         swipedAt = t;
-        TextView st = (TextView) ((FrameLayout) reveal[0]).getChildAt(0);
-        st.setText(f == 0 ? status : getContext().getString(R.string.rc_rank_n, f + 1) + " · " + getContext().getResources().getStringArray(R.array.rc_personas)[top[f]]);
-        ((TextView) reveal[1]).setText(f == 0 ? note0 : notes[top[f]]);
+        ((TextView) reveal[0]).setText(f == 0 ? status : getContext().getString(R.string.rc_rank_n, f + 1));
+        name.setText(typeNames[top[f]]);
+        ((TextView) reveal[2]).setText(f == 0 ? note0 : notes[top[f]]);
         invalidate();
         return true;
     }
@@ -499,8 +549,8 @@ final class RecapHole extends FrameLayout {
         if (rank == f) return new float[]{cx, ty, 1f, 0f};
         int slot = 0;
         for (int i = 0; i < rank; i++) if (i != f) slot++;
-        float sc = 0.32f;
-        return new float[]{cx + (slot == 0 ? -1 : 1) * rx * 0.42f, cy - bigH * sc * 0.36f, sc, 1f};
+        float sc = 0.26f;
+        return new float[]{cx + (slot == 0 ? -1 : 1) * rx * 0.5f, cy - bigH * sc * 0.3f, sc, 1f};
     }
 
     private void layoutTop3(long t, long end, float ty, float dp) {
@@ -516,8 +566,7 @@ final class RecapHole extends FrameLayout {
             float sc = a[2] + (b[2] - a[2]) * p, spinW = a[3] + (b[3] - a[3]) * p;
             float appear = rank == 0 ? 1f : smooth((t - end - 700 - (rank - 1) * 220) / 500f);
             if (spinW > 0) y += (float) Math.sin((t + rank * 700) / 520.0) * 3 * dp * spinW + (1 - appear) * bigH * sc * 0.4f;
-            double turn = (t - end) / 2400.0 * Math.PI * 2 + rank * 1.3;
-            float spin = 1f - spinW * (1f - (0.08f + 0.92f * Math.abs((float) Math.cos(turn))));
+            float spin = 1f;   // figures don't turn like cards; they only bob
             float bump = 0f;
             if (rank == 0 && swipedAt < 0) { float land = (t - end) / 360f; bump = land > 0 && land < 1 ? (float) Math.sin(land * Math.PI) * 0.1f : 0; }
             v.setVisibility(appear <= 0.01f ? INVISIBLE : VISIBLE);
@@ -527,13 +576,12 @@ final class RecapHole extends FrameLayout {
             v.setScaleX((sc + bump) * spin);
             v.setScaleY(sc + bump);
             v.setRotation(0);
-            v.setElevation(Ui.dpf(sc > 0.6f ? 18 : 8));
             v.setZ(sc > 0.6f ? Ui.dpf(4) : 0);
             TextView tag = rankTags[rank];
-            float ta = (rank == 0 && focus == 0 && swipedAt < 0) ? 0f : appear;
+            float ta = sc > 0.6f ? 0f : appear;   // only the small ones are labelled; the large one has its name below
             tag.setAlpha(ta);
             tag.setTranslationX(x - tag.getWidth() / 2f);
-            tag.setTranslationY(y - v.getHeight() * sc / 2f - tag.getHeight() - 6 * dp);
+            tag.setTranslationY(y + v.getHeight() * sc / 2f + 2 * dp);
         }
         // the large card's sparkles follow only the best one
         burst.setAlpha(burst.getAlpha() * (focus == 0 ? 1f : 0f));

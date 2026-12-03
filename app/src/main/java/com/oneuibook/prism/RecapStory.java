@@ -365,6 +365,87 @@ final class RecapStory extends FrameLayout {
         f.addView(art, lp);
     }
 
+    /**
+     * A page in three parts: the fact at the top, its picture in the middle of what is left over, the details at the
+     * foot. Without a picture the details still sit at the foot, so the page is never one lump at the bottom.
+     */
+    private static LinearLayout stage(Context c) {
+        LinearLayout l = new LinearLayout(c);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setGravity(Gravity.TOP | Gravity.START);
+        l.setPadding(Ui.dp(26), Ui.dp(16), Ui.dp(26), Ui.dp(34));
+        l.setClipChildren(false);
+        return l;
+    }
+
+    /** The middle of a {@link #stage}: {@code vis} centred in the room left (heightDp 0: its own height), or room only. */
+    private static void middle(LinearLayout l, View vis, int heightDp) {
+        Context c = l.getContext();
+        FrameLayout f = new FrameLayout(c);
+        f.setClipChildren(false);
+        if (vis != null) f.addView(vis, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                heightDp > 0 ? Ui.dp(heightDp) : ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        lp.topMargin = lp.bottomMargin = Ui.dp(20);
+        l.addView(f, lp);
+    }
+
+    /** Listening per day across the period (by week when it is longer than two months); null when there is nothing. */
+    private static View daysChart(Context c, RecapStats.Report r) {
+        if (r.period.kind == RecapStats.ALL || r.dayMs.isEmpty()) return null;
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.setTimeInMillis(r.period.start);
+        long stop = Math.min(r.period.end, System.currentTimeMillis());
+        List<Long> v = new ArrayList<>();
+        List<Long> when = new ArrayList<>();
+        while (cal.getTimeInMillis() < stop && v.size() < 400) {
+            Long ms = r.dayMs.get(RecapStats.dayOf(cal.getTimeInMillis()));
+            when.add(cal.getTimeInMillis());
+            v.add(ms == null ? 0L : ms);
+            cal.add(java.util.Calendar.DAY_OF_MONTH, 1);
+        }
+        if (v.size() < 2) return null;
+        int per = v.size() > 62 ? 7 : 1;
+        int n = (v.size() + per - 1) / per, peak = 0;
+        long[] vals = new long[n];
+        for (int i = 0; i < v.size(); i++) vals[i / per] += v.get(i);
+        for (int i = 0; i < n; i++) if (vals[i] > vals[peak]) peak = i;
+        String pat = android.text.format.DateFormat.getBestDateTimePattern(Locale.getDefault(), "Md");
+        java.text.SimpleDateFormat df = new java.text.SimpleDateFormat(pat, Locale.getDefault());
+        String[] ax = {df.format(new java.util.Date(when.get(0))), df.format(new java.util.Date(when.get(when.size() / 2))),
+                df.format(new java.util.Date(when.get(when.size() - 1)))};
+        return new RecapViews.Hours(c, vals, peak, ax);
+    }
+
+    /** A month as a calendar, the longest run of days in a row lit; null for longer periods. */
+    private static View streakCalendar(Context c, RecapStats.Report r) {
+        if (r.period.kind != RecapStats.MONTH) return null;
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        cal.setTimeInMillis(r.period.start);
+        int lead = (cal.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7;   // Monday first
+        int days = cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH);
+        boolean[] on = new boolean[days], run = new boolean[days];
+        long r0 = r.longestStreak > 0 ? RecapStats.dayOf(r.streakStart) : Long.MAX_VALUE;
+        int inRun = 0;
+        for (int i = 0; i < days; i++) {
+            long d = RecapStats.dayOf(cal.getTimeInMillis());
+            Long ms = r.dayMs.get(d);
+            on[i] = ms != null && ms > 0;
+            if (d == r0) inRun = r.longestStreak;
+            if (inRun > 0) { run[i] = true; inRun--; }
+            cal.add(java.util.Calendar.DAY_OF_MONTH, 1);
+        }
+        return new RecapViews.Calendar(c, lead, on, run, c.getResources().getStringArray(R.array.rc_weekdays));
+    }
+
+    /** The covers of the period's most played songs, for the first page. */
+    private static View coverMosaic(Context c, RecapStats.Report r) {
+        List<String> u = new ArrayList<>();
+        for (RecapStats.Rank s : r.topTracks) if (s.art != null && !u.contains(s.art) && u.size() < 9) u.add(s.art);
+        if (u.size() < 3) return null;
+        return RecapViews.mosaic(c, u.subList(0, u.size() / 3 * 3), 3);
+    }
+
     private static LinearLayout.LayoutParams gap(int dp) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = Ui.dp(dp);
@@ -396,21 +477,22 @@ final class RecapStory extends FrameLayout {
 
         nextArt = r.topTracks.isEmpty() ? null : r.topTracks.get(0).art;
         add(null, c -> {
-            LinearLayout l = column(c, Gravity.CENTER);
+            LinearLayout l = stage(c);
             l.addView(kicker(c, c.getString(R.string.rc_story_intro_kicker)));
-            l.addView(head(c, per, 52f), gap(6));
             String range = RecapUi.range(r.period);
-            if (!range.isEmpty()) l.addView(body(c, range), gap(8));
-            l.addView(body(c, c.getString(R.string.rc_story_intro)), gap(2));
+            if (!range.isEmpty()) l.addView(body(c, range), gap(2));
+            l.addView(head(c, per, 60f), gap(10));
+            middle(l, coverMosaic(c, r), 0);
+            l.addView(body(c, c.getString(R.string.rc_story_intro)));
             return l;
         });
 
         add(null, c -> {
-            LinearLayout l = column(c, Gravity.CENTER);
+            LinearLayout l = stage(c);
             l.addView(kicker(c, c.getString(R.string.rc_story_time_kicker)));
             LinearLayout num = new LinearLayout(c);
             num.setGravity(Gravity.BOTTOM);
-            num.addView(counter(c, Math.round(r.totalMs / 60_000.0), 64f));
+            num.addView(counter(c, Math.round(r.totalMs / 60_000.0), 72f));
             TextView unit = head(c, c.getString(R.string.rc_minutes_word), 28f);
             unit.setPadding(Ui.dp(6), 0, 0, Ui.dp(8));
             num.addView(unit);
@@ -419,8 +501,9 @@ final class RecapStory extends FrameLayout {
             l.addView(body(c, hours >= 24 ? c.getString(R.string.rc_story_days, hours / 24, hours % 24) : RecapUi.dur(c, r.totalMs)), gap(8));
             String d = RecapUi.delta(c, r.deltaMs(), r.period);
             if (!d.isEmpty()) l.addView(body(c, d), gap(2));
+            middle(l, daysChart(c, r), 140);
             l.addView(rows(c, new String[][]{{c.getString(R.string.rc_plays), String.format(Locale.getDefault(), "%,d", r.plays)},
-                    {c.getString(R.string.rc_story_unique), String.format(Locale.getDefault(), "%,d", r.uniqueTracks)}}), wide(20));
+                    {c.getString(R.string.rc_story_unique), String.format(Locale.getDefault(), "%,d", r.uniqueTracks)}}), wide(0));
             return l;
         });
 
@@ -469,15 +552,14 @@ final class RecapStory extends FrameLayout {
             for (int i = 0; i < 7; i++) if (r.weekdayMs[i] > r.weekdayMs[wpk]) wpk = i;
             final int ph = peak, pw = wpk;
             add(null, c -> {
-                LinearLayout l = column(c, Gravity.CENTER);
+                LinearLayout l = stage(c);
                 l.addView(kicker(c, c.getString(R.string.rc_story_clock_kicker)));
-                l.addView(head(c, RecapUi.hourLabel(c, ph), 52f), gap(4));
+                l.addView(head(c, RecapUi.hourLabel(c, ph), 60f), gap(4));
                 String wd = c.getResources().getStringArray(R.array.rc_weekdays_long)[pw];
                 l.addView(body(c, c.getString(R.string.rc_story_clock, wd)), gap(8));
                 String[] ax = new String[5];
                 for (int k = 0; k < 5; k++) ax[k] = RecapUi.hourLabel(c, k == 4 ? 23 : k * 6);
-                l.addView(new RecapViews.Hours(c, r.hourMs, ph, ax), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(150)));
-                ((LinearLayout.LayoutParams) l.getChildAt(l.getChildCount() - 1).getLayoutParams()).topMargin = Ui.dp(22);
+                middle(l, new RecapViews.Hours(c, r.hourMs, ph, ax), 190);
                 return l;
             });
         }
@@ -486,13 +568,14 @@ final class RecapStory extends FrameLayout {
             RecapStats.Rank nt = r.newTracks.isEmpty() ? null : r.newTracks.get(0);
             nextArt = nt != null ? nt.art : null;
             add(null, c -> {
-                LinearLayout l = column(c, Gravity.CENTER);
+                LinearLayout l = stage(c);
                 l.addView(kicker(c, c.getString(R.string.rc_story_discovery_kicker)));
-                l.addView(counter(c, r.newArtists.size(), 64f), gap(4));
+                l.addView(counter(c, r.newArtists.size(), 72f), gap(4));
                 l.addView(head(c, c.getString(R.string.rc_story_new_artists), 20f));
                 l.addView(body(c, c.getString(R.string.rc_story_new_tracks, r.newTracks.size(), RecapUi.pct(r.discoveryShare))), gap(8));
+                middle(l, null, 0);
                 if (nt != null) {
-                    l.addView(kicker(c, c.getString(R.string.rc_story_best_new)), gap(24));
+                    l.addView(kicker(c, c.getString(R.string.rc_story_best_new)));
                     l.addView(miniRow(c, nt), wide(8));
                 }
                 return l;
@@ -501,10 +584,10 @@ final class RecapStory extends FrameLayout {
 
         if (r.exactEvents > 0) {
             add(null, c -> {
-                LinearLayout l = column(c, Gravity.CENTER);
+                LinearLayout l = stage(c);
                 l.addView(kicker(c, c.getString(R.string.rc_story_habits)));
                 if (r.longestStreak > 0) {
-                    l.addView(counter(c, r.longestStreak, 64f), gap(4));
+                    l.addView(counter(c, r.longestStreak, 72f), gap(4));
                     l.addView(head(c, c.getString(R.string.rc_story_streak), 20f));
                 }
                 List<String[]> st = new ArrayList<>();
@@ -513,7 +596,8 @@ final class RecapStory extends FrameLayout {
                 st.add(new String[]{c.getString(R.string.rc_skip_rate), RecapUi.pct(r.skipRate())});
                 if (r.mostRepeated != null && r.mostRepeatedRun >= 2)
                     st.add(new String[]{c.getString(R.string.rc_most_repeated), r.mostRepeated.name + " ×" + r.mostRepeatedRun});
-                l.addView(rows(c, st.toArray(new String[0][])), wide(22));
+                middle(l, streakCalendar(c, r), 0);
+                l.addView(rows(c, st.toArray(new String[0][])), wide(0));
                 return l;
             });
         }
