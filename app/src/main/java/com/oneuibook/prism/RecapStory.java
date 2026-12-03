@@ -257,10 +257,13 @@ final class RecapStory extends FrameLayout {
         stage.addView(layer);
         // diving in: the new page comes up from deep inside (or, going back, from in front)
         layer.setAlpha(0f);
-        layer.setScaleX(forward ? 0.78f : 1.25f);
-        layer.setScaleY(forward ? 0.78f : 1.25f);
-        layer.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(560).setStartDelay(old == null ? 0 : 90)
-                .setInterpolator(Ui.DECEL).start();
+        // the hole brings its own room: it fades in where it is (a scaled full-screen room reads as a box growing),
+        // slowly, while the backdrop turns to its blue underneath
+        float from = pg.bare ? 1f : forward ? 0.78f : 1.25f;
+        layer.setScaleX(from);
+        layer.setScaleY(from);
+        layer.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(pg.bare ? 1100 : 560)
+                .setStartDelay(old == null ? 0 : pg.bare ? 200 : 90).setInterpolator(Ui.DECEL).start();
         if (old != null && forward && index == 1) flash();
         // children rise in one after another
         if (content instanceof ViewGroup) {
@@ -279,7 +282,10 @@ final class RecapStory extends FrameLayout {
      * The background takes the page's song colours: its own cover, or the song playing now. A cover with almost no
      * colour borrows the period's top song instead, so a black and white sleeve never leaves the page grey.
      */
+    private static final int[] HOLE_BLUE = {0xFF1A2C78, 0xFF0B1748, 0xFF050B26};
+
     private void colour(int i, boolean first) {
+        if (pages.get(i).bare) { aura.set(HOLE_BLUE); return; }   // the hole's room, so the change is a blend
         String url = pages.get(i).art;
         if (url == null) {
             // a page without a cover of its own borrows one of the top songs', a different one each page, so the
@@ -314,8 +320,10 @@ final class RecapStory extends FrameLayout {
     private void diveOut(View old, boolean forward) {
         if (old == null) return;
         old.animate().cancel();
-        float to = forward ? 1.7f : 0.7f;
-        old.animate().alpha(0f).scaleX(to).scaleY(to).setStartDelay(0).setDuration(forward ? 420 : 360).setInterpolator(Ui.ACCEL)
+        boolean room = findHole(old) != null;   // the hole's room fades away where it is, like it came
+        float to = room ? 1f : forward ? 1.7f : 0.7f;
+        old.animate().alpha(0f).scaleX(to).scaleY(to).setStartDelay(0).setDuration(room ? 700 : forward ? 420 : 360)
+                .setInterpolator(room ? Ui.DECEL : Ui.ACCEL)
                 .withEndAction(() -> stage.removeView(old)).start();
     }
 
@@ -872,7 +880,7 @@ final class RecapStory extends FrameLayout {
 
     /** The three types that fit best, best first. */
     static int[] topTypes(RecapStats.Report r) {
-        float[] s = typeScores(r);
+        float[] s = typeWeights(r);   // uncapped, so the order matches the shares shown
         Integer[] idx = new Integer[TYPES];
         for (int i = 0; i < TYPES; i++) idx[i] = i;
         // ties go to the earlier type
