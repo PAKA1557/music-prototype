@@ -259,7 +259,7 @@ final class RecapHole extends FrameLayout {
         LayoutParams ol = (LayoutParams) owner.getLayoutParams();
         ol.width = ol.height = Math.round(os);
         // the figure that comes up fills close to half the screen
-        int cw = Math.round(w * 0.9f), chh = Math.round(h * 0.44f);
+        int cw = Math.round(w * 0.9f), chh = Math.round(h * 0.40f);
         for (ImageView rc : runners) {
             LayoutParams rl = (LayoutParams) rc.getLayoutParams();
             rl.width = cw; rl.height = chh;   // full size, scaled down in the hole
@@ -453,7 +453,7 @@ final class RecapHole extends FrameLayout {
             card.setVisibility(VISIBLE);
             float from = cy;
             float r = outBack(rise, 1.4f);
-            float ty = getHeight() * 0.29f;
+            float ty = getHeight() * 0.265f;
             card.setTranslationX(cx - cw / 2f);
             card.setTranslationY(from + (ty - from) * r - ch / 2f);
             long end = settles();
@@ -564,7 +564,7 @@ final class RecapHole extends FrameLayout {
         int slot = 0;
         for (int i = 0; i < rank; i++) if (i != f) slot++;
         float sc = 0.26f;
-        return new float[]{cx + (slot == 0 ? -1 : 1) * rx * 0.5f, cy - bigH * sc * 0.3f, sc, 1f};
+        return new float[]{cx + (slot == 0 ? -1 : 1) * rx * 0.5f, cy - bigH * sc * 0.12f, sc, 1f};
     }
 
     private void layoutTop3(long t, long end, float ty, float dp) {

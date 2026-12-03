@@ -923,7 +923,7 @@ final class RecapStory extends FrameLayout {
         add(null, c -> {
             LinearLayout l = stage(c);
             l.addView(kicker(c, c.getString(R.string.rc_quiz_kicker)));
-            l.addView(head(c, c.getString(R.string.rc_quiz_artist), 32f), gap(6));
+            l.addView(head(c, c.getString(R.string.rc_quiz_artist), 30f), gap(6));
             RecapSprites.Gacha gacha = new RecapSprites.Gacha(c, 200);
             middle(l, gacha, 0);
             TextView verdict = t(c, " ", 16f, Ui.regular, RecapViews.SOFT);

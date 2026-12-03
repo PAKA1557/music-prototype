@@ -197,7 +197,7 @@ final class RecapSprites {
     // ------------------------------------------------------------------ the telescope (discovery)
 
     /** The telescope's eyepiece end: where the stars twinkle beyond (fractions of the picture). */
-    static float[] SCOPE_TIP = {0.86f, 0.16f};
+    static float[] SCOPE_TIP = {0.84f, 0.14f};
 
     /** The telescope, bobbing slightly, a few stars twinkling where it points. */
     static View telescope(Context c, int sizeDp) {
@@ -207,7 +207,7 @@ final class RecapSprites {
         View stars = new View(c) {
             private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             private final long born = android.os.SystemClock.uptimeMillis();
-            private final float[][] at = {{0.12f, -0.10f, 1f}, {0.22f, 0.02f, 0.7f}, {0.02f, -0.2f, 0.55f}, {0.18f, -0.24f, 0.8f}, {0.3f, -0.12f, 0.5f}};
+            private final float[][] at = {{0.07f, -0.08f, 1f}, {0.12f, 0.05f, 0.7f}, {-0.07f, -0.11f, 0.55f}, {0.11f, -0.12f, 0.8f}, {-0.17f, -0.07f, 0.5f}};
             @Override protected void onDraw(Canvas cv) {
                 long t = android.os.SystemClock.uptimeMillis() - born;
                 float cx = getWidth() / 2f + S * (SCOPE_TIP[0] - 0.5f), cy = getHeight() / 2f + S * (SCOPE_TIP[1] - 0.5f);
