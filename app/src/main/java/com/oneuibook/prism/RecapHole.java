@@ -396,20 +396,19 @@ final class RecapHole extends FrameLayout {
                 break;
             case DEEP:     // simple and friendly: bounces up happily at Amodei next to her...
                 if (u < 1100) { r[0] = 9 * Math.abs((float) Math.sin(u / 550f * Math.PI * 2)); r[4] = 1; r[1] = 5 * toward(k, AMODEI); }
-                // ...who does not like her one bit: she shrinks back, puzzled
-                else { float c = smooth((u - 1100) / 300f); r[3] = 1 - 0.06f * c; r[2] = 1 + 0.03f * c; r[1] = -6 * toward(k, AMODEI) * c; }
-                if (!mark(k, u, 0, 1050, "\u266A")) mark(k, u, 1250, 2200, "?");
+                // ...who acts as if she were not there (nor does Cl): no answer at all, so she tilts her head, puzzled
+                else { float c = smooth((u - 1100) / 300f); r[1] = 5 * toward(k, AMODEI) * (1 - c) - 7 * toward(k, AMODEI) * c; }
+                if (!mark(k, u, 0, 1050, "\u266A")) mark(k, u, 1250, 2300, "?");
                 break;
             case GROK:     // acts as if she has seen it all... then it sinks in, late: a real jump
                 if (u >= 1000 && u < 1450) { r[0] = 26 * (float) Math.sin((u - 1000) / 450f * Math.PI); r[4] = 1; }
                 else if (u >= 1450) r[1] = 5 * toward(k, CL) * smooth((u - 1450) / 400f);   // and back to cool, leaning
                 mark(k, u, 1000, 2000, "!?");
                 break;
-            case AMODEI:   // wary: leans in and studies them all...
-                if (u < 900) r[1] = 7 * toward(k, GEM) * smooth(u / 400f);
-                // ...then sees Deep beside him: stiff, leaning away
-                else { float c = smooth((u - 900) / 250f); r[1] = 7 * toward(k, GEM) * (1 - c) - 10 * toward(k, DEEP) * c; r[2] = 1 - 0.04f * c; r[3] = 1 + 0.04f * c; }
-                if (!mark(k, u, 0, 850, "?")) mark(k, u, 950, 2200, "!");
+            case AMODEI:   // wary: leans in and studies the others, and only them. Deep, right beside him, he ignores
+                // completely: not one glance her way, whatever she does
+                r[1] = 7 * toward(k, CL) * smooth(u / 400f);
+                mark(k, u, 0, 1600, "?");
                 break;
             case GEM:      // jumps out of her skin first (all bluff)...
                 if (u < 380) { r[0] = 16 * (float) Math.sin(u / 380f * Math.PI); r[1] = -8 * toward(k, CL); }
@@ -417,11 +416,10 @@ final class RecapHole extends FrameLayout {
                 else { float c = smooth((u - 450) / 300f); r[2] = 1 + 0.05f * c; r[3] = 1 + 0.06f * c; r[1] = 6 * toward(k, CL) * c; r[4] = 1; }
                 if (!mark(k, u, 0, 450, "!")) mark(k, u, 550, 2000, "\u266A");
                 break;
-            default:       // Cl: composed, a graceful little sway towards Amodei...
-                if (u < 900) r[1] = 6 * toward(k, AMODEI) * (float) Math.sin(u / 900f * Math.PI);
-                // ...then Deep comes into view: a cold, sharp turn away
-                else { float c = smooth((u - 900) / 200f); r[1] = -9 * toward(k, DEEP) * c; r[3] = 1 - 0.02f * c; }
-                if (!mark(k, u, 0, 850, "\u2661")) mark(k, u, 950, 2200, "\u2026");
+            default:       // Cl: composed, a graceful sway towards Amodei, and stays turned to him. Deep does not exist
+                // for her: no look, no reaction
+                r[1] = 6 * toward(k, AMODEI) * smooth(u / 500f);
+                mark(k, u, 0, 1600, "\u2661");
                 break;
         }
         r[0] *= fade; r[1] *= fade;
