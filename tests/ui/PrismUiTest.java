@@ -2089,7 +2089,7 @@ public class PrismUiTest {
         MainActivity.prefs(a).edit().putBoolean(Lyrics.providerPrefKey(Lyrics.SRC_NAMU), true)
                 .putString(Lyrics.PREF_PRIORITY, Lyrics.SRC_NAMU).putString(LyricsTranslate.PREF_ENGINE, LyricsTranslate.DEEPL).commit();
         assertEquals(Lyrics.SRC_NAMU, Lyrics.priority(a));
-        assertTrue(LyricsTranslate.enabled(a));
+        assertEquals(LyricsTranslate.DEEPL, LyricsTranslate.engine(a));
         a.push(new Settings.LyricsPage(a)); idle(600);
         shot(a, "9531d_lyrics_settings");
         android.widget.ScrollView lsv = findScroll(a.getWindow().getDecorView());
