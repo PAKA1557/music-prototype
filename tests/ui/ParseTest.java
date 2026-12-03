@@ -368,4 +368,15 @@ public class ParseTest {
         assertSame(line, Lyrics.preferWordTimed(line, other));
         assertSame(line, Lyrics.preferWordTimed(line, null));
     }
+
+    @Test public void lyricOffsetsLearnedPerSource() throws Exception {
+        assertEquals("lrclib", Lyrics.sourceKey("LRCLIB"));
+        assertEquals("lrclib", Lyrics.sourceKey("Namuwiki · LRCLIB"));
+        assertEquals("musixmatch", Lyrics.sourceKey("Musixmatch (일부)"));
+        assertEquals("qq_music", Lyrics.sourceKey("QQ Music"));
+        android.content.Context c = org.robolectric.RuntimeEnvironment.getApplication();
+        MainActivity.prefs(c).edit().putString("lyr_off_src", "{\"netease\":{\"a\":-500,\"b\":-250,\"c\":-750}}").apply();
+        assertEquals(-500L, Lyrics.sourceOffsetMs(c, "netease"));
+        assertEquals(0L, Lyrics.sourceOffsetMs(c, "lrclib"));
+    }
 }

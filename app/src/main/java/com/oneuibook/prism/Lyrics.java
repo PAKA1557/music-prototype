@@ -177,10 +177,67 @@ final class Lyrics {
         } catch (Throwable t) { return false; }
     }
 
-    /** Per-track fine sync offset in ms (negative = earlier, positive = later). */
+    /**
+     * Per-track fine sync offset in ms (negative = earlier, positive = later). A song never adjusted takes what its
+     * lyric source usually needs: each source times its lines its own way (some mark a line as the singing starts,
+     * some a beat before), so the offsets set on other songs from the same source are its starting point.
+     */
     static long syncOffsetMs(Context c, String trackId) {
         if (c == null || trackId == null) return 0L;
-        return MainActivity.prefs(c).getLong("lyr_off_" + trackId, 0L);
+        android.content.SharedPreferences p = MainActivity.prefs(c);
+        String k = "lyr_off_" + trackId;
+        if (p.contains(k)) return p.getLong(k, 0L);
+        return sourceOffsetMs(c, sourceOf(trackId));
+    }
+
+    /** The lyric source of a song whose lyrics are loaded ("lrclib", "netease" ...), null when not known. */
+    static String sourceOf(String trackId) {
+        Result r;
+        synchronized (CACHE) { r = CACHE.get(trackId); }
+        return r == null || !r.synced ? null : sourceKey(r.source);
+    }
+
+    /** The main source of a result's label ("NetEase", "Namuwiki · LRCLIB" -> "lrclib", "Musixmatch (일부)" -> "musixmatch"). */
+    static String sourceKey(String label) {
+        if (label == null || label.isEmpty()) return null;
+        String s = label;
+        int dot = s.lastIndexOf(" · ");
+        if (dot >= 0) s = s.substring(dot + 3);   // Namuwiki only adds translations; the timing is the other source's
+        int par = s.indexOf(" (");
+        if (par > 0) s = s.substring(0, par);
+        s = s.trim().toLowerCase(Locale.ROOT).replace(' ', '_');
+        return s.isEmpty() ? null : s;
+    }
+
+    /** What a source's songs were set to (the median), once two or more songs from it have been adjusted. */
+    static long sourceOffsetMs(Context c, String src) {
+        if (c == null || src == null) return 0L;
+        try {
+            JSONObject all = new JSONObject(MainActivity.prefs(c).getString("lyr_off_src", "{}"));
+            JSONObject o = all.optJSONObject(src);
+            if (o == null || o.length() < 2) return 0L;
+            List<Long> v = new ArrayList<>();
+            for (java.util.Iterator<String> it = o.keys(); it.hasNext(); ) v.add(o.getLong(it.next()));
+            java.util.Collections.sort(v);
+            int n = v.size();
+            return n % 2 == 1 ? v.get(n / 2) : (v.get(n / 2 - 1) + v.get(n / 2)) / 2;
+        } catch (Exception e) { return 0L; }
+    }
+
+    private static void learnSourceOffset(Context c, String trackId, long ms) {
+        String src = sourceOf(trackId);
+        if (src == null) return;
+        try {
+            android.content.SharedPreferences p = MainActivity.prefs(c);
+            JSONObject all = new JSONObject(p.getString("lyr_off_src", "{}"));
+            JSONObject o = all.optJSONObject(src);
+            if (o == null) { o = new JSONObject(); all.put(src, o); }
+            o.remove(trackId);
+            o.put(trackId, ms);
+            // the 40 most recent songs per source
+            while (o.length() > 40) o.remove(o.keys().next());
+            p.edit().putString("lyr_off_src", all.toString()).apply();
+        } catch (Exception ignored) {}
     }
 
     /**
@@ -239,7 +296,9 @@ final class Lyrics {
 
     static void setSyncOffsetMs(Context c, String trackId, long ms) {
         if (c == null || trackId == null) return;
-        MainActivity.prefs(c).edit().putLong("lyr_off_" + trackId, Math.max(-5000L, Math.min(5000L, ms))).apply();
+        long v = Math.max(-5000L, Math.min(5000L, ms));
+        MainActivity.prefs(c).edit().putLong("lyr_off_" + trackId, v).apply();
+        learnSourceOffset(c, trackId, v);
     }
 
     private static boolean missingNow(String id) {
