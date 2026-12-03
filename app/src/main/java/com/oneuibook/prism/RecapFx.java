@@ -32,10 +32,11 @@ final class RecapFx {
 
     // ------------------------------------------------------------------ painted-in-code backgrounds
 
-    static final int SKY = 0, CORAL = 1, LAVENDER = 2, PEACH = 3, MINT = 4, NIGHT = 5, GRID = 6;
+    static final int SKY = 0, CORAL = 1, LAVENDER = 2, PEACH = 3, MINT = 4, NIGHT = 5, GRID = 6,
+            NEON = 7, POP = 8, PAPER = 9, GRAIN = 10, RETRO = 11;
 
     /** Whether text on this background should be dark. */
-    static boolean light(int theme) { return theme != NIGHT && theme != CORAL && theme != GRID; }
+    static boolean light(int theme) { return theme == SKY || theme == LAVENDER || theme == PEACH || theme == MINT || theme == PAPER; }
 
     /**
      * A bright background drawn every frame: a vertical gradient and soft shapes near the edges that keep moving
@@ -64,7 +65,12 @@ final class RecapFx {
                 {0xFFFFB79A, 0xFFFFD6C0, 0xFFFFE9DA, 0xFFFFC4AA},    // peach
                 {0xFF5ED9B5, 0xFF9DEBD2, 0xFFC4F5E6, 0xFF6EDDBE},    // mint
                 {0xFF141238, 0xFF2A2366, 0xFF3A2F80, 0xFF1A1645},    // night
-                {0xFF050B26, 0xFF050B26, 0xFF050B26, 0xFF050B26}};   // the dark room (the listener types)
+                {0xFF050B26, 0xFF050B26, 0xFF050B26, 0xFF050B26},    // the dark room (the listener types)
+                {0xFF07060F, 0xFF0E0B22, 0xFF120C2A, 0xFF07060F},    // neon: near black
+                {0xFFFF5A1F, 0xFFFF3D6E, 0xFFFF2E8B, 0xFFFF6A2A},    // pop: hot orange to pink
+                {0xFFF4EFE4, 0xFFF1EBDD, 0xFFEFE8D8, 0xFFF3EEE2},    // paper: warm off-white
+                {0xFF16161A, 0xFF1D1C22, 0xFF222128, 0xFF121215},    // grain: charcoal
+                {0xFF2B1055, 0xFF7A1E6E, 0xFFE0475B, 0xFFFF9A3C}};   // retro: dusk bands
 
         @Override protected void onDraw(Canvas cv) {
             float w = getWidth(), h = getHeight();
@@ -88,6 +94,11 @@ final class RecapFx {
                 case PEACH: blobs(cv, w, h, t); break;
                 case MINT: waves(cv, w, h, t); break;
                 case GRID: break;
+                case NEON: neon(cv, w, h, t); break;
+                case POP: pop(cv, w, h, t); break;
+                case PAPER: paper(cv, w, h, t); break;
+                case GRAIN: grain(cv, w, h, t); break;
+                case RETRO: retro(cv, w, h, t); break;
                 default: stars(cv, w, h, t);
             }
             cv.restore();
@@ -181,6 +192,108 @@ final class RecapFx {
                 path.close();
                 p.setColor(band % 2 == 0 ? 0x40FFFFFF : 0x2EFFFFFF);
                 cv.drawPath(path, p);
+            }
+        }
+
+        // ---- the darker, louder and textured ones
+
+        /** Near black with big blurred neon glows (magenta, cyan, violet) drifting slowly, and faint scan lines. */
+        private void neon(Canvas cv, float w, float h, float t) {
+            int[] cols = {0xCCFF2BD6, 0xCC00E5FF, 0xAA7C4DFF};
+            for (int i = 0; i < 3; i++) {
+                float x = w * (0.2f + 0.6f * (float) (0.5 + 0.5 * Math.sin(t * 0.21 + i * 2.1)));
+                float y = h * (0.15f + 0.7f * (float) (0.5 + 0.5 * Math.cos(t * 0.17 + i * 1.7)));
+                soft(cv, x, y, w * 0.75f, Ui.alpha(cols[i], 0.42f));
+            }
+            p.setShader(null);
+            p.setColor(0x10FFFFFF);
+            float step = Ui.dpf(3);
+            for (float y = (t * Ui.dpf(6)) % step; y < h; y += step) cv.drawRect(0, y, w, y + 1, p);
+        }
+
+        /** Hot orange to pink with comic halftone dots growing into two corners. */
+        private void pop(Canvas cv, float w, float h, float t) {
+            p.setShader(null);
+            p.setColor(0x33FFF2B0);
+            float g = Ui.dpf(14);
+            float off = (t * Ui.dpf(4)) % g;
+            for (float y = -g; y < h + g; y += g) {
+                for (float x = -g; x < w + g; x += g) {
+                    float px = x + ((int) (y / g) % 2 == 0 ? 0 : g / 2) + off, py = y;
+                    float d1 = (float) Math.hypot(px, py) / (w * 1.1f), d2 = (float) Math.hypot(w - px, h - py) / (w * 1.1f);
+                    float r = Math.max(0, 1 - Math.min(d1, d2)) * g * 0.46f;
+                    if (r > 0.6f) cv.drawCircle(px, py, r, p);
+                }
+            }
+            // a bold stripe across
+            p.setColor(0x22FFFFFF);
+            path.reset();
+            float y0 = h * 0.62f + (float) Math.sin(t * 0.5) * h * 0.01f;
+            path.moveTo(-10, y0); path.lineTo(w + 10, y0 - h * 0.18f); path.lineTo(w + 10, y0 - h * 0.1f); path.lineTo(-10, y0 + h * 0.08f); path.close();
+            cv.drawPath(path, p);
+        }
+
+        private android.graphics.Bitmap noise;
+
+        /** A tile of random grain, made once. */
+        private android.graphics.BitmapShader grainShader(int dark) {
+            if (noise == null) {
+                int n = 192;
+                int[] px = new int[n * n];
+                Random r = new Random(11);
+                for (int i = 0; i < px.length; i++) {
+                    int v = r.nextInt(256);
+                    px[i] = dark != 0 ? ((r.nextInt(100) < 50 ? 0xFFFFFFFF : 0xFF000000) & 0x00FFFFFF) | ((v * 40 / 255) << 24)
+                            : (0x00000000) | ((v * 30 / 255) << 24);
+                }
+                noise = android.graphics.Bitmap.createBitmap(px, n, n, android.graphics.Bitmap.Config.ARGB_8888);
+            }
+            return new android.graphics.BitmapShader(noise, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
+        }
+
+        /** Warm paper with grain, and risograph shapes in two inks printed slightly out of register. */
+        private void paper(Canvas cv, float w, float h, float t) {
+            float wob = (float) Math.sin(t * 0.6) * Ui.dpf(2);
+            p.setShader(null);
+            p.setColor(0x55FF5A5F);   // red ink
+            cv.drawCircle(w * 0.86f + wob, h * 0.12f, w * 0.34f, p);
+            cv.drawRect(-w * 0.1f, h * 0.8f, w * 0.42f + wob, h * 1.1f, p);
+            p.setColor(0x553B5BDB);   // blue ink, a little off
+            cv.drawCircle(w * 0.86f - Ui.dpf(7), h * 0.12f + Ui.dpf(5) - wob, w * 0.3f, p);
+            path.reset();
+            path.moveTo(w * 0.55f, h * 1.05f); path.lineTo(w * 1.1f, h * 0.7f + wob); path.lineTo(w * 1.1f, h * 1.05f); path.close();
+            cv.drawPath(path, p);
+            p.setShader(grainShader(0));
+            cv.drawRect(0, 0, w, h, p);
+            p.setShader(null);
+        }
+
+        /** Charcoal with moving film grain, a slow spotlight and a vignette. */
+        private void grain(Canvas cv, float w, float h, float t) {
+            float sx = w * (0.5f + 0.35f * (float) Math.sin(t * 0.35)), sy = h * 0.38f;
+            soft(cv, sx, sy, w * 0.9f, 0x30FFE9C7);
+            cv.save();
+            cv.translate((t * 977) % 192, (t * 613) % 192);   // the grain dances
+            p.setShader(grainShader(1));
+            cv.drawRect(-192, -192, w + 192, h + 192, p);
+            cv.restore();
+            p.setShader(new android.graphics.RadialGradient(w / 2, h / 2, Math.max(w, h) * 0.75f, new int[]{0x00000000, 0x00000000, 0xAA000000},
+                    new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+            cv.drawRect(-w * 0.1f, -h * 0.1f, w * 1.1f, h * 1.1f, p);
+            p.setShader(null);
+        }
+
+        /** Dusk in hard bands, a half sun sinking behind them, the bands rippling a little. */
+        private void retro(Canvas cv, float w, float h, float t) {
+            int[] band = {0xFF3A1466, 0xFF5E1A72, 0xFF8E2170, 0xFFC13466, 0xFFE8505B, 0xFFFF7A45, 0xFFFFA63D};
+            float top = h * 0.5f, bh = (h - top) / band.length;
+            p.setShader(null);
+            p.setColor(0xFFFFC24A);
+            cv.drawCircle(w / 2, top + bh * 0.4f, w * 0.3f, p);
+            for (int i = 0; i < band.length; i++) {
+                float y = top + i * bh + (float) Math.sin(t * 0.8 + i) * Ui.dpf(2);
+                p.setColor(band[i]);
+                cv.drawRect(-10, y, w + 10, y + bh * (0.55f + 0.45f * i / band.length) , p);
             }
         }
 

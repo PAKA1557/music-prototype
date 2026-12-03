@@ -62,6 +62,40 @@ public class RecapStoryTest {
 
     @Test public void storyPages() throws Exception { RecapStory.clockObject = 0; story("ko-w393dp-h852dp-xxhdpi", "rs", true); }
 
+    /** The new backgrounds with a page's worth of text on them, to choose from. */
+    @Test public void backgroundSamples() throws Exception {
+        RuntimeEnvironment.setQualifiers("ko-w393dp-h852dp-xxhdpi");
+        MainActivity a = Robolectric.buildActivity(MainActivity.class, new Intent(Intent.ACTION_MAIN)).setup().visible().get();
+        idle(300);
+        int[] themes = {RecapFx.NEON, RecapFx.POP, RecapFx.PAPER, RecapFx.GRAIN, RecapFx.RETRO, RecapFx.SKY};
+        String[] names = {"neon", "pop", "paper", "grain", "retro", "sky_now"};
+        int W = Ui.dp(393), H = Ui.dp(852);
+        OUT.mkdirs();
+        for (int i = 0; i < themes.length; i++) {
+            android.widget.FrameLayout f = new android.widget.FrameLayout(a);
+            f.addView(new RecapFx.Field(a, themes[i], 7L + i));
+            android.widget.LinearLayout l = new android.widget.LinearLayout(a);
+            l.setOrientation(android.widget.LinearLayout.VERTICAL);
+            l.setGravity(android.view.Gravity.CENTER);
+            int ink = RecapFx.light(themes[i]) ? 0xFF1A1730 : 0xFFFFFFFF;
+            TextView k = Ui.text(a, "가장 많이 들은 곡", 17f, Ui.medium, ink);
+            TextView t = Ui.text(a, "春日影", 40f, Ui.heavy, ink);
+            TextView sub = Ui.text(a, "MyGO!!!!! · 60번 들었어요", 16f, Ui.medium, ink);
+            android.widget.ImageView prop = new android.widget.ImageView(a);
+            prop.setImageResource(R.drawable.prop_songs);
+            l.addView(k);
+            l.addView(prop, new android.widget.LinearLayout.LayoutParams(Ui.dp(240), Ui.dp(240)));
+            l.addView(t);
+            l.addView(sub);
+            f.addView(l);
+            f.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY));
+            f.layout(0, 0, W, H);
+            Bitmap b = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
+            f.draw(new Canvas(b));
+            try (FileOutputStream o = new FileOutputStream(new File(OUT, "bg_" + names[i] + ".png"))) { assertTrue(b.compress(Bitmap.CompressFormat.PNG, 100, o)); }
+        }
+    }
+
     /** The hour pushed up from inside the snake's belly, for a few hours. */
     @Test public void snakeBulge() throws Exception {
         RuntimeEnvironment.setQualifiers("ko-w393dp-h852dp-xxhdpi");
