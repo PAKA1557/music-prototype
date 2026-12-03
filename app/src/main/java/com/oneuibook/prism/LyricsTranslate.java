@@ -35,6 +35,8 @@ import java.util.concurrent.TimeUnit;
  * own are translated, into the app's language, and they are labelled as machine translation.
  *  • device — Android's on-device translation (android.view.translation, Android 12+). Whether a phone has a
  *             translation service, and for which languages, depends on the phone; nothing leaves the device.
+ *  • mlkit  — Google ML Kit inside the app (mod, MlKitTranslate): works without the phone's service or a key;
+ *             each language's model is downloaded once, then the lyrics stay on the phone.
  *  • deepl / google / papago — the official APIs with the user's own key (stored encrypted, sent only to that service).
  * YouTube Music's in-app lyrics translation has no public API, so it isn't one of the engines.
  */
@@ -42,8 +44,8 @@ final class LyricsTranslate {
     private LyricsTranslate() {}
 
     static final String PREF_ENGINE = "lyr_mt_engine";
-    static final String OFF = "off", DEVICE = "device", DEEPL = "deepl", GOOGLE = "google", PAPAGO = "papago";
-    static final String[] ENGINES = {OFF, DEVICE, DEEPL, GOOGLE, PAPAGO};
+    static final String OFF = "off", DEVICE = "device", MLKIT = "mlkit", DEEPL = "deepl", GOOGLE = "google", PAPAGO = "papago";
+    static final String[] ENGINES = {OFF, DEVICE, MLKIT, DEEPL, GOOGLE, PAPAGO};
     static final String KEY_DEEPL = "mt_deepl_key", KEY_GOOGLE = "mt_google_key", KEY_PAPAGO_ID = "mt_papago_id", KEY_PAPAGO_SECRET = "mt_papago_secret";
 
     static String engine(Context c) {
@@ -57,6 +59,7 @@ final class LyricsTranslate {
     static String engineName(Context c, String e) {
         switch (e) {
             case DEVICE: return c.getString(R.string.mt_engine_device);
+            case MLKIT: return c.getString(R.string.mt_engine_mlkit);
             case DEEPL: return "DeepL";
             case GOOGLE: return "Google Cloud Translation";
             case PAPAGO: return "Papago (NAVER Cloud)";
@@ -89,6 +92,7 @@ final class LyricsTranslate {
         try {
             switch (e) {
                 case DEVICE: out = device(c, src, target); break;
+                case MLKIT: out = MlKitTranslate.translate(c, src, target); break;
                 case DEEPL: out = deepl(c, src, target); break;
                 case GOOGLE: out = google(c, src, target); break;
                 case PAPAGO: out = papago(c, src, target); break;

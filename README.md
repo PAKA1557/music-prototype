@@ -8,7 +8,7 @@
 
 ## 다운로드
 
-**[📥 NowAndThen APK 바로 받기](https://github.com/PAKA1557/music-prototype/raw/main/apk/music-prototype.apk)** (9.5.31-mod.2)
+**[📥 NowAndThen APK 바로 받기](https://github.com/PAKA1557/music-prototype/raw/main/apk/music-prototype.apk)** (9.5.31-mod.3)
 
 휴대폰에서 위 링크를 누르면 바로 받아집니다. 원본 Prism 앱 옆에 따로 설치되며(패키지 `com.oneuibook.prism.mod`), 설치할 때 '출처를 알 수 없는 앱' 허용이 필요합니다.
 
@@ -24,6 +24,7 @@
 | 검색 | '노래' 제목 옆 '>'를 누르면 노래 전체 목록이 열리고, 스크롤하면 계속 불러옵니다. 노래가 아닌 항목이 '노래' 목록에 섞이지 않게 했습니다. |
 | 버벅임 | 목록 썸네일을 표시 크기에 맞춰 디코딩하고 GPU 업로드를 미리 합니다. 화면 전환은 미리 그린 레이어로 움직입니다. 유리 효과 셰이더를 미리 컴파일하고, 가사 스크롤에 관성을 넣었습니다. |
 | 진단 | 설정 → 정보 → 진단: 프레임 측정(화면별 끊김 기록)과 진단 정보 내보내기(리캡·탐색·장르 응답 저장)가 있습니다. |
+| 가사 번역 | 설정 → 가사 → 번역 엔진에 **기기 내 번역 (ML Kit)** 을 추가했습니다. API 키도, 휴대폰의 번역 서비스도 없이 앱 안에서 번역합니다. 언어마다 처음 한 번 번역 모델(약 30MB)을 받고(기본은 Wi-Fi에서만), 그 뒤엔 가사가 휴대폰 밖으로 나가지 않습니다. 받은 모델은 같은 화면에서 지울 수 있습니다. 이 때문에 APK가 약 12MB로 커졌고 arm64 휴대폰 전용입니다. |
 | 따로 설치 | 패키지 ID를 `com.oneuibook.prism.mod`로 바꿔 빌드하면 원본 앱 옆에 따로 설치됩니다. 원작자 앱의 자동 업데이트는 이 빌드에서 꺼집니다. |
 
 ## 빌드 (Linux)
@@ -34,8 +35,11 @@ JDK 21과 Android SDK(build-tools 35.0.0, platforms;android-35)가 필요합니�
 ANDROID_SDK=$HOME/android-sdk PRISM_PACKAGE=com.oneuibook.prism.mod ./build.sh
 ```
 
-결과물은 `dist/PrismMusic_Android.apk`입니다. 서명 키 `keystore.jks`는 첫 빌드 때 만들어지며 저장소에 올라가지 않습니다.
-**같은 키로 서명해야 업데이트 설치가 되니 키 파일을 따로 보관하세요.** Windows에서는 원본의 `build.ps1`을 사용할 수 있습니다.
+결과물은 `dist/PrismMusic_Android.apk`입니다. ML Kit 번역 라이브러리(와 그것이 쓰는 AndroidX·Play 서비스 등 57개)는
+`deps/mlkit.lock`에 버전과 SHA-256이 고정되어 있고, `deps.sh`가 빌드 때 Google Maven·Maven Central에서 받아 확인한 뒤
+`~/.cache/prism-deps`에 보관합니다(Gradle 불필요). 서명 키 `keystore.jks`는 첫 빌드 때 만들어지며 저장소에 올라가지 않습니다.
+**같은 키로 서명해야 업데이트 설치가 되니 키 파일을 따로 보관하세요.** 다른 위치의 키는 `PRISM_KEYSTORE=/경로/키.jks`로 지정합니다.
+원본의 `build.ps1`(Windows)은 ML Kit 라이브러리를 넣지 않아 이 버전을 빌드하지 못합니다. Windows에서는 WSL에서 `build.sh`를 쓰세요.
 
 ## 테스트 (Linux)
 

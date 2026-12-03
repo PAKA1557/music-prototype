@@ -492,6 +492,12 @@
     <string name="mt_engine">Translation engine</string>
     <string name="mt_engine_off">Off</string>
     <string name="mt_engine_device">On-device translation</string>
+    <string name="mt_engine_mlkit">On-device translation (ML Kit)</string>
+    <string name="mt_mlkit_wifi">Download models on Wi-Fi only</string>
+    <string name="mt_mlkit_models">Downloaded models</string>
+    <string name="mt_mlkit_delete">Delete</string>
+    <string name="mt_mlkit_delete_msg">Delete the downloaded translation models? They are downloaded again the next time lyrics need them.</string>
+    <string name="mt_mlkit_note">Google ML Kit translates inside the app, with no key and no translation service of the phone\'s own. The first time a language is needed, its model (about 30 MB) is downloaded once; after that the lyrics never leave the phone. Languages other than English are translated through English, so the wording can be stiff.</string>
     <string name="mt_key">API key</string>
     <string name="mt_key_help_deepl">Your own DeepL API key (free keys end with \":fx\"). Stored encrypted and sent only to DeepL.</string>
     <string name="mt_key_help_google">Your own Google Cloud Translation API key. Stored encrypted and sent only to Google.</string>

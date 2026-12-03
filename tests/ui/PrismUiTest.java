@@ -104,6 +104,20 @@ public class PrismUiTest {
             a.push(new Pages.RecapPage(a, 1)); idle(1500);
             shot(a, "m4_recap_ytm");
             a.pop(); idle(600);
+            // 3b) lyrics translation with ML Kit: engine in the list, its Wi-Fi switch and model row on the lyrics page
+            assertTrue("ML Kit engine offered", java.util.Arrays.asList(LyricsTranslate.ENGINES).contains(LyricsTranslate.MLKIT));
+            assertEquals("기기 내 번역 (ML Kit)", LyricsTranslate.engineName(a, LyricsTranslate.MLKIT));
+            assertTrue("ML Kit needs no key", LyricsTranslate.ready(a, LyricsTranslate.MLKIT));
+            MainActivity.prefs(a).edit().putString(LyricsTranslate.PREF_ENGINE, LyricsTranslate.MLKIT).commit();
+            a.push(new Settings.LyricsPage(a)); idle(1000);
+            a.currentPage().scroll.scrollTo(0, 100000); idle(400);
+            assertTrue("model download Wi-Fi switch", hasText(a.root, a.getString(R.string.mt_mlkit_wifi)));
+            assertNotNull("downloaded models row", findClickableWithText(a.root, a.getString(R.string.mt_mlkit_models)));
+            assertTrue("ML Kit note", hasText(a.root, a.getString(R.string.mt_mlkit_note)));
+            shot(a, "m4b_lyrics_mlkit");
+            a.pop(); idle(600);
+            MainActivity.prefs(a).edit().putString(LyricsTranslate.PREF_ENGINE, LyricsTranslate.OFF).commit();
+
             a.push(new Settings.AboutPage(a)); idle(1000);
             assertNotNull("frame measurement row", findClickableWithText(a.root, a.getString(R.string.frame_report)));
             assertNotNull("diagnostics export row", findClickableWithText(a.root, a.getString(R.string.diag_export)));

@@ -1174,7 +1174,17 @@ final class Settings {
                 mg.row(Icons.LINK, Ui.ACCENT, "Papago Client Secret", keyState(LyricsTranslate.KEY_PAPAGO_SECRET), true,
                         v -> editSecret("Papago Client Secret", m.getString(R.string.mt_key_help_papago), LyricsTranslate.KEY_PAPAGO_SECRET));
             }
+            if (LyricsTranslate.MLKIT.equals(eng)) {
+                toggleRow(mg, Icons.DOWNLOAD, m.getString(R.string.mt_mlkit_wifi), MlKitTranslate.PREF_WIFI_ONLY, true, null);
+                View modelsRow = mg.row(Icons.CLOSE, Ui.ACCENT, m.getString(R.string.mt_mlkit_models), m.getString(R.string.loading), true, v -> deleteModels());
+                MlKitTranslate.downloaded(m, langs -> {
+                    Object tv = modelsRow.getTag();
+                    if (tv instanceof TextView) ((TextView) tv).setText(langs.isEmpty() ? m.getString(R.string.not_set) : MlKitTranslate.names(m, langs));
+                });
+            }
             content.addView(mg, Widgets.MW);
+            if (LyricsTranslate.MLKIT.equals(eng))
+                content.addView(Widgets.caption(m, m.getString(R.string.mt_mlkit_note)));
             if (LyricsTranslate.DEVICE.equals(eng) && !LyricsTranslate.deviceAvailable(m))
                 content.addView(Widgets.caption(m, m.getString(R.string.mt_device_unavailable)));
             content.addView(Widgets.caption(m, m.getString(R.string.mt_note)));
@@ -1226,6 +1236,20 @@ final class Settings {
                         Lyrics.clearCache(m);
                         rebuild();
                     })
+                    .setNegativeButton(R.string.cancel, null)
+                    .show();
+        }
+
+        /** ML Kit translation models: delete the downloaded ones (they come back on the next translation). */
+        private void deleteModels() {
+            MainActivity m = main;
+            new AlertDialog.Builder(m)
+                    .setTitle(R.string.mt_mlkit_models)
+                    .setMessage(R.string.mt_mlkit_delete_msg)
+                    .setPositiveButton(R.string.mt_mlkit_delete, (d, w) -> MlKitTranslate.deleteAll(m, () -> {
+                        Toast.makeText(m, R.string.cleared, Toast.LENGTH_SHORT).show();
+                        rebuild();
+                    }))
                     .setNegativeButton(R.string.cancel, null)
                     .show();
         }

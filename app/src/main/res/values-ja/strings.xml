@@ -485,6 +485,12 @@
     <string name="mt_engine">翻訳エンジン</string>
     <string name="mt_engine_off">オフ</string>
     <string name="mt_engine_device">端末内翻訳</string>
+    <string name="mt_engine_mlkit">端末内翻訳 (ML Kit)</string>
+    <string name="mt_mlkit_wifi">Wi-Fi のときだけモデルをダウンロード</string>
+    <string name="mt_mlkit_models">ダウンロード済みモデル</string>
+    <string name="mt_mlkit_delete">削除</string>
+    <string name="mt_mlkit_delete_msg">ダウンロードした翻訳モデルを削除しますか？次に歌詞を翻訳するときに再度ダウンロードします。</string>
+    <string name="mt_mlkit_note">Google ML Kit がアプリ内で翻訳します。キーも端末の翻訳サービスも不要です。言語ごとに最初の一度だけ翻訳モデル（約 30 MB）をダウンロードし、その後は歌詞が端末の外に出ることはありません。英語以外の言語同士は英語を経由して翻訳するため、表現が不自然になることがあります。</string>
     <string name="mt_key">API キー</string>
     <string name="mt_key_help_deepl">ご自身の DeepL API キーを入力してください（無料キーは「:fx」で終わります）。暗号化して保存し、DeepL にだけ送信します。</string>
     <string name="mt_key_help_google">ご自身の Google Cloud Translation API キーを入力してください。暗号化して保存し、Google にだけ送信します。</string>

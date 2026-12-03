@@ -492,6 +492,12 @@
     <string name="mt_engine">번역 엔진</string>
     <string name="mt_engine_off">끄기</string>
     <string name="mt_engine_device">기기 내 번역</string>
+    <string name="mt_engine_mlkit">기기 내 번역 (ML Kit)</string>
+    <string name="mt_mlkit_wifi">Wi-Fi에서만 모델 받기</string>
+    <string name="mt_mlkit_models">받은 번역 모델</string>
+    <string name="mt_mlkit_delete">삭제</string>
+    <string name="mt_mlkit_delete_msg">받은 번역 모델을 지울까요? 다음에 가사를 번역할 때 다시 받아요.</string>
+    <string name="mt_mlkit_note">Google ML Kit가 앱 안에서 번역해요. 키도, 휴대폰의 번역 서비스도 필요 없어요. 언어마다 처음 한 번 번역 모델(약 30MB)을 받고, 그다음부터 가사는 휴대폰 밖으로 나가지 않아요. 영어가 아닌 언어끼리는 영어를 거쳐 번역해서 표현이 어색할 수 있어요.</string>
     <string name="mt_key">API 키</string>
     <string name="mt_key_help_deepl">본인 DeepL API 키를 넣어 주세요(무료 키는 \":fx\"로 끝나요). 암호화해 저장하고 DeepL에만 보내요.</string>
     <string name="mt_key_help_google">본인 Google Cloud Translation API 키를 넣어 주세요. 암호화해 저장하고 Google에만 보내요.</string>
