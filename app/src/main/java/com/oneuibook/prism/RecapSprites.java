@@ -100,7 +100,7 @@ final class RecapSprites {
     // ------------------------------------------------------------------ the capsule machine (quiz)
 
     /** Where the exit chute is on the picture: centre x, y (fractions). */
-    static float[] GACHA_OUT = {0.5f, 0.86f};
+    static float[] GACHA_OUT = {0.5f, 0.87f};
 
     /** The capsule machine: it rocks while you think, then a capsule rolls out; {@link Gacha#open} pops it. */
     static final class Gacha extends FrameLayout {
