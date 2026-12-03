@@ -1747,6 +1747,49 @@ final class Lyrics {
         return Math.max(2000L, Math.min(6800L, est));
     }
 
+    /** Rough syllable count: one per Hangul / kana / Han character, one per vowel group in other words. */
+    static int syllables(String text) {
+        if (text == null) return 0;
+        int n = 0, groups = 0;
+        boolean inVowel = false, inWord = false;
+        for (int i = 0; i <= text.length(); i++) {
+            char ch = i < text.length() ? Character.toLowerCase(text.charAt(i)) : ' ';
+            boolean cjk = (ch >= 0xAC00 && ch <= 0xD7A3) || (ch >= 0x3040 && ch <= 0x30FF) || (ch >= 0x4E00 && ch <= 0x9FFF);
+            if (Character.isLetter(ch) && !cjk) {
+                boolean v = "aeiouyàáâäèéêëìíîïòóôöùúûü".indexOf(ch) >= 0;
+                if (v && !inVowel) groups++;
+                inVowel = v; inWord = true;
+                continue;
+            }
+            // a word ends: its vowel groups, at least one beat for a word with none ("hmm")
+            if (inWord) n += Math.max(1, groups);
+            groups = 0; inVowel = false; inWord = false;
+            if (cjk) n++;
+        }
+        return Math.max(1, n);
+    }
+
+    /**
+     * The song's singing pace in ms per syllable: the gaps between line starts divided by the lines' syllables, taken
+     * low (the 30th percentile) so lines followed by a pause or a held note do not slow it down. 0 when the song has
+     * too few lines to tell.
+     */
+    static long songPaceMs(Result r) {
+        List<Float> rates = new ArrayList<>();
+        for (int i = 0; i + 1 < r.lines.size(); i++) {
+            Line l = r.lines.get(i);
+            if (l.words != null && !l.words.isEmpty()) continue;
+            int syl = syllables(l.text);
+            long gap = r.lines.get(i + 1).time - l.time;
+            if (syl < 4 || gap < 600L || gap > 15000L) continue;
+            rates.add(gap / (float) syl);
+        }
+        if (rates.size() < 6) return 0L;
+        java.util.Collections.sort(rates);
+        float pace = rates.get((int) (rates.size() * 0.3f));
+        return Math.round(Math.max(110f, Math.min(700f, pace)));
+    }
+
     /** Share of lines that carry their own word timing. */
     static float wordCoverage(Result r) {
         if (r == null || r.lines.isEmpty()) return 0f;
@@ -1794,7 +1837,10 @@ final class Lyrics {
             r.lines.addAll(cleaned);
         }
 
-        // Pass 2: assign vocal endTimes; cap across long instrumental interludes so live fill finishes cleanly on tempo!
+        // Pass 2: assign vocal endTimes. A line-only lyric gives just each line's start, so how long the line is sung
+        // has to be guessed: from this song's own pace (time per syllable on its tightly packed lines), so a ballad's
+        // fill does not stretch over the pause before the next line, and a fast rap is not cut short.
+        long pace = songPaceMs(r);
         for (int i = 0; i < r.lines.size(); i++) {
             Line cur = r.lines.get(i);
             long next = (i + 1 < r.lines.size()) ? r.lines.get(i + 1).time : -1L;
@@ -1811,15 +1857,11 @@ final class Lyrics {
                 if (next > cur.time && cur.endTime > next) cur.endTime = next;
                 continue;
             }
-            long est = estimateVocalDurationMs(cur.text);
+            long est = pace > 0 ? Math.max(1200L, Math.round(syllables(cur.text) * pace * 1.2) + 250L) : estimateVocalDurationMs(cur.text);
             if (next > cur.time) {
                 long gap = next - cur.time;
-                // If there is a clear instrumental interlude (> est + 2.2s), end vocal fill at cur.time + est!
-                if (gap > est + 2200L) {
-                    cur.endTime = cur.time + est;
-                } else {
-                    cur.endTime = next;
-                }
+                // sung in less time than the gap: the fill ends there and the rest is the pause before the next line
+                cur.endTime = gap > est + (pace > 0 ? 400L : 2200L) ? cur.time + est : next;
             } else {
                 long tail = trackDurationMs > cur.time ? Math.min(cur.time + Math.max(est, 4800L), trackDurationMs) : cur.time + est;
                 cur.endTime = Math.max(cur.time + 1800L, tail);

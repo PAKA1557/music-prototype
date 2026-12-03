@@ -29,7 +29,7 @@ import java.util.Locale;
 import java.util.Random;
 
 public final class MainActivity extends Activity implements Dock.Listener, Header.Listener {
-    static final String VERSION = "v291";   // = "v" + versionCode (AndroidManifest.xml); bump_version.sh raises both
+    static final String VERSION = "v292";   // = "v" + versionCode (AndroidManifest.xml); bump_version.sh raises both
 
     FrameLayout root;
     Glass.Backdrop backdrop;

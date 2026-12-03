@@ -379,4 +379,23 @@ public class ParseTest {
         assertEquals(-500L, Lyrics.sourceOffsetMs(c, "netease"));
         assertEquals(0L, Lyrics.sourceOffsetMs(c, "lrclib"));
     }
+
+    @Test public void lineFillFollowsTheSongsPace() throws Exception {
+        assertEquals(3, Lyrics.syllables("all I want"));
+        assertEquals(4, Lyrics.syllables("사랑해요"));
+        assertEquals(2, Lyrics.syllables("hmm yeah"));
+        // a ballad: ten 8-syllable lines sung in ~2.4 s, each followed by a pause up to the next line 4 s later,
+        // except a few packed lines: the fill should end well before the next line
+        StringBuilder lrc = new StringBuilder();
+        long t = 10_000;
+        for (int i = 0; i < 12; i++) {
+            lrc.append(String.format(java.util.Locale.US, "[%02d:%02d.%02d]I don't want a lot for Christmas\n", t / 60000, (t / 1000) % 60, (t % 1000) / 10));
+            t += i % 3 == 0 ? 2_600 : 4_000;
+        }
+        Lyrics.Result r = Lyrics.finalizeEndTimes(Lyrics.parse(lrc.toString(), ""), 200_000);
+        Lyrics.Line l = r.lines.get(1);
+        long gap = r.lines.get(2).time - l.time;
+        assertTrue("fill " + (l.endTime - l.time) + " of gap " + gap, l.endTime - l.time < gap - 500);
+        assertTrue(l.endTime - l.time > 2_000);
+    }
 }
