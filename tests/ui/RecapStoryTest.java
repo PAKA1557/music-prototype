@@ -81,10 +81,7 @@ public class RecapStoryTest {
             TextView k = Ui.text(a, "가장 많이 들은 곡", 17f, Ui.medium, ink);
             TextView t = Ui.text(a, "春日影", 40f, Ui.heavy, ink);
             TextView sub = Ui.text(a, "MyGO!!!!! · 60번 들었어요", 16f, Ui.medium, ink);
-            android.widget.ImageView prop = new android.widget.ImageView(a);
-            prop.setImageResource(R.drawable.prop_songs);
             l.addView(k);
-            l.addView(prop, new android.widget.LinearLayout.LayoutParams(Ui.dp(240), Ui.dp(240)));
             l.addView(t);
             l.addView(sub);
             f.addView(l);
