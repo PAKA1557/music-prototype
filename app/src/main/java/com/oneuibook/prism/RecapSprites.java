@@ -149,7 +149,7 @@ final class RecapSprites {
     // ------------------------------------------------------------------ the alarm clock (busiest hour)
 
     /** The clock face on the picture: centre x, y and radius (fractions of the picture). */
-    static float[] CLOCK_FACE = {0.5f, 0.55f, 0.27f};
+    static float[] CLOCK_FACE = {0.5f, 0.573f, 0.25f};
 
     /** The alarm clock: its hands sweep round to the busiest hour, then the bells give a short ring. */
     static View clock(Context c, int sizeDp, int hour) {
