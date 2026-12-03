@@ -202,7 +202,7 @@ public class RecapStoryTest {
                 // the quiz: pick a wrong name
                 View pick = findText(s, artists[2]);
                 assertTrue("quiz choice", pick != null);
-                pick.performClick();
+                ((View) pick.getParent()).performClick();   // the whole row takes the tap
                 idle(900);
                 shot(a, pre + "03b_quiz_answered");
             }

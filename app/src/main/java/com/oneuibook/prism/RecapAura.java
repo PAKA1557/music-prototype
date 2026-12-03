@@ -91,7 +91,7 @@ final class RecapAura extends View {
     private static android.graphics.BitmapShader grainShader;
 
     /** A 128 px tile of random light and dark specks at about 3 %, repeated over the page. */
-    private static Shader grain() {
+    static Shader grain() {
         if (grainShader == null) {
             int n = 128;
             int[] px = new int[n * n];

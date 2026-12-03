@@ -756,28 +756,22 @@ final class RecapStory extends FrameLayout {
             String prevName = prevNames[r.period.kind];
             String cur = RecapUi.period(c, r.period), prev = RecapUi.period(c, r.prev);
             LinearLayout l = column(c, Gravity.CENTER);
+            l.setClipChildren(false);
             l.addView(kicker(c, c.getString(R.string.rc_compare_kicker, prevName)));
-            RecapFx.Ticker tk = new RecapFx.Ticker(c, new String[]{cur, prev}, 36f);
-            LinearLayout.LayoutParams tkl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            tkl.topMargin = Ui.dp(34);
-            l.addView(tk, tkl);
+            l.addView(head(c, cur, 36f), gap(4));
             RecapFx.Bars bars = new RecapFx.Bars(c, prev, r.prevTotalMs, cur, r.totalMs);
             LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(150));
             bl.topMargin = Ui.dp(34);
             l.addView(bars, bl);
             int pct = Math.round(Math.abs(r.deltaMs()) * 100);
             TextView verdict = head(c, c.getString(r.totalMs >= r.prevTotalMs ? R.string.rc_compare_more : R.string.rc_compare_less, prevName, pct), 28f);
-            verdict.setLetterSpacing(-0.02f);
             FrameLayout vh = new FrameLayout(c);   // wrapped: shown after the bars, not by the page's rise-in
             vh.addView(verdict, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             verdict.setAlpha(0f);
             l.addView(vh, wide(22));
-            tk.roll(700, () -> {
-                bars.play(0);
-                verdict.setScaleX(0.7f); verdict.setScaleY(0.7f);
-                verdict.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(1500).setDuration(420)
-                        .setInterpolator(new Ui.Overshoot(2f)).start();
-            });
+            bars.play(500);
+            verdict.setTranslationY(Ui.dpf(10));
+            verdict.animate().alpha(1f).translationY(0).setStartDelay(2100).setDuration(420).setInterpolator(Ui.DECEL).start();
             return l;
         });
     }
@@ -800,37 +794,45 @@ final class RecapStory extends FrameLayout {
         final RecapStats.Rank answer = top.get(0);
         add(null, c -> {
             LinearLayout l = column(c, Gravity.CENTER);
-            l.addView(t(c, c.getString(R.string.rc_quiz_kicker), 15f, Ui.semibold, 0xCCFFFFFF));
-            TextView q = t(c, c.getString(R.string.rc_quiz_artist), 26f, Ui.heavy, 0xFFFFFFFF);
-            q.setLetterSpacing(-0.02f);
-            l.addView(q, gap(8));
-            TextView verdict = t(c, " ", 17f, Ui.bold, 0xFFFFFFFF);
+            l.addView(kicker(c, c.getString(R.string.rc_quiz_kicker)));
+            l.addView(head(c, c.getString(R.string.rc_quiz_artist), 28f), gap(6));
+            TextView verdict = t(c, " ", 16f, Ui.regular, RecapViews.SOFT);
             LinearLayout opts = new LinearLayout(c);
             opts.setOrientation(LinearLayout.VERTICAL);
             opts.setAlpha(0f);
-            List<TextView> pills = new ArrayList<>();
+            View topLine = new View(c);
+            topLine.setBackgroundColor(0x38FFFFFF);
+            opts.addView(topLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(1) / 2)));
+            // the choices as a plain list split by hairlines; the answer gets a check, a wrong pick a cross
+            List<LinearLayout> rowsV = new ArrayList<>();
+            List<TextView> marks = new ArrayList<>();
             for (RecapStats.Rank ch : choices) {
-                TextView o = RecapUi.pill(c, ch.name, 0x33FFFFFF, 0xFFFFFFFF);
-                o.setTextSize(16f);
-                o.setSingleLine(true);
-                o.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                pills.add(o);
-                LinearLayout.LayoutParams ol = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(50));
-                ol.topMargin = Ui.dp(10);
-                opts.addView(o, ol);
-                o.setOnClickListener(v -> {
+                LinearLayout row = new LinearLayout(c);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setMinimumHeight(Ui.dp(58));
+                row.setBackground(RecapViews.hairline());
+                TextView name = t(c, ch.name, 19f, Ui.semibold, RecapViews.TEXT);
+                name.setSingleLine(true);
+                name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                TextView mark = t(c, "", 18f, Ui.bold, RecapViews.TEXT);
+                row.addView(mark);
+                rowsV.add(row);
+                marks.add(mark);
+                opts.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                row.setOnClickListener(v -> {
                     if (!holding) return;
                     holding = false;
                     // a little time to see the result, then on to the answer
                     pageStart = System.currentTimeMillis() - PAGE_MS * 5 / 8;
                     boolean right = ch == answer;
-                    for (int k = 0; k < pills.size(); k++) {
-                        TextView pv = pills.get(k);
-                        pv.setClickable(false);
+                    for (int k = 0; k < rowsV.size(); k++) {
+                        LinearLayout rv = rowsV.get(k);
+                        rv.setClickable(false);
                         boolean isAnswer = choices.get(k) == answer;
-                        if (isAnswer) { pv.setBackground(Ui.round(0xFFFFFFFF, 20)); pv.setTextColor(0xFF111111); pv.setText("✓  " + answer.name); }
-                        else if (pv == v) { pv.setBackground(Ui.round(0x26FF4D5E, 20)); pv.setAlpha(0.8f); }
-                        else pv.animate().alpha(0.45f).setDuration(200).start();
+                        if (isAnswer) marks.get(k).setText("✓");
+                        else if (rv == v) { marks.get(k).setText("✕"); rv.animate().alpha(0.6f).setDuration(200).start(); }
+                        else rv.animate().alpha(0.35f).setDuration(200).start();
                     }
                     verdict.setText(right ? c.getString(R.string.rc_quiz_right) : c.getString(R.string.rc_quiz_wrong, answer.name));
                     verdict.setAlpha(0f);
@@ -838,7 +840,7 @@ final class RecapStory extends FrameLayout {
                 });
             }
             LinearLayout.LayoutParams oll = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            oll.topMargin = Ui.dp(12);
+            oll.topMargin = Ui.dp(26);
             // wrapped: the story's rise-in sets the alpha of the column's own children, and these wait for the flip
             FrameLayout optsHolder = new FrameLayout(c);
             optsHolder.addView(opts, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -866,35 +868,59 @@ final class RecapStory extends FrameLayout {
                     pal = r.topTracks.isEmpty() ? null : RecapAura.palette(Img.cached(r.topTracks.get(0).art, 160));
                     if (pal == null) pal = RecapAura.NONE;
                 }
-                p.setShader(new LinearGradient(0, 0, getWidth(), getHeight(),
-                        new int[]{pal[0], Ui.mix(pal[1], pal[2], 0.45f), pal[2]}, null, Shader.TileMode.CLAMP));
-                cv.drawRoundRect(0, 0, getWidth(), getHeight(), rad, rad, p);
-                p.setShader(new RadialGradient(getWidth() * 0.85f, getHeight() * 0.08f, getWidth() * 0.6f, 0x40FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
-                cv.drawRoundRect(0, 0, getWidth(), getHeight(), rad, rad, p);
+                // the same look as the pages: two soft lights of the song's colours over its dark, a thin rim
+                float w = getWidth(), h = getHeight();
+                cv.save();
+                android.graphics.Path clip = new android.graphics.Path();
+                clip.addRoundRect(0, 0, w, h, rad, rad, android.graphics.Path.Direction.CW);
+                cv.clipPath(clip);
+                cv.drawColor(pal[2]);
+                glow(cv, pal[0], w * 0.15f, h * 0.1f, Math.max(w, h) * 0.85f, 0.9f);
+                glow(cv, pal[1], w * 0.95f, h * 0.85f, Math.max(w, h) * 0.75f, 0.75f);
+                p.setShader(new LinearGradient(0, h * 0.3f, 0, h, 0x00000000, 0x59000000, Shader.TileMode.CLAMP));
+                cv.drawRect(0, 0, w, h, p);
+                p.setShader(RecapAura.grain());
+                cv.drawRect(0, 0, w, h, p);
+                p.setShader(null);
+                cv.restore();
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Math.max(1f, Ui.dpf(0.6f)));
+                p.setColor(0x33FFFFFF);
+                cv.drawRoundRect(0.5f, 0.5f, w - 0.5f, h - 0.5f, rad, rad, p);
+                p.setStyle(Paint.Style.FILL);
+            }
+            private void glow(Canvas cv, int col, float x, float y, float r, float a) {
+                int rgb = col & 0xFFFFFF;
+                float[] k = {1f, 0.78f, 0.45f, 0.18f, 0.05f, 0f};
+                int[] cs = new int[k.length];
+                for (int i = 0; i < k.length; i++) cs[i] = (Math.round(255 * a * k[i]) << 24) | rgb;
+                p.setShader(new RadialGradient(x, y, r, cs, new float[]{0f, 0.2f, 0.42f, 0.64f, 0.84f, 1f}, Shader.TileMode.CLAMP));
+                cv.drawCircle(x, y, r, p);
                 p.setShader(null);
             }
         };
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(Ui.dp(22), Ui.dp(22), Ui.dp(22), Ui.dp(20));
-        card.addView(Ui.text(c, c.getString(R.string.rc_summary_kicker), 13f, Ui.semibold, 0xCCFFFFFF));
-        TextView per = Ui.text(c, RecapUi.period(c, r.period), 30f, Ui.heavy, 0xFFFFFFFF);
-        per.setLetterSpacing(-0.03f);
+        card.setPadding(Ui.dp(24), Ui.dp(24), Ui.dp(24), Ui.dp(22));
+        card.addView(Ui.text(c, c.getString(R.string.rc_summary_kicker), 13f, Ui.medium, RecapViews.SOFT));
+        TextView per = Ui.text(c, RecapUi.period(c, r.period), 32f, Ui.heavy, 0xFFFFFFFF);
+        per.setLetterSpacing(-0.035f);
         card.addView(per);
         LinearLayout nums = new LinearLayout(c);
-        nums.setPadding(0, Ui.dp(14), 0, Ui.dp(6));
+        nums.setPadding(0, Ui.dp(18), 0, Ui.dp(16));
+        nums.setBackground(RecapViews.hairline());
         nums.addView(bigNum(c, RecapUi.minutes(r.totalMs), c.getString(R.string.rc_minutes_word)), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         nums.addView(bigNum(c, String.format(Locale.getDefault(), "%,d", r.plays), c.getString(R.string.rc_plays)), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         nums.addView(bigNum(c, String.valueOf(r.artists), c.getString(R.string.rc_artists)), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         card.addView(nums);
         LinearLayout cols = new LinearLayout(c);
-        cols.setPadding(0, Ui.dp(10), 0, 0);
+        cols.setPadding(0, Ui.dp(16), 0, 0);
         cols.addView(top5(c, c.getString(R.string.recap_top_artists), r.topArtists, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         tl.leftMargin = Ui.dp(12);
         cols.addView(top5(c, c.getString(R.string.recap_top_tracks), r.topTracks, false), tl);
         card.addView(cols);
-        TextView foot = Ui.text(c, "NowAndThen", 12f, Ui.bold, 0x99FFFFFF);
-        foot.setPadding(0, Ui.dp(16), 0, 0);
+        TextView foot = Ui.text(c, "NowAndThen", 12f, Ui.semibold, 0x99FFFFFF);
+        foot.setPadding(0, Ui.dp(20), 0, 0);
         card.addView(foot);
         return card;
     }
@@ -903,19 +929,25 @@ final class RecapStory extends FrameLayout {
         LinearLayout l = new LinearLayout(c);
         l.setOrientation(LinearLayout.VERTICAL);
         TextView n = Ui.text(c, v, 24f, Ui.heavy, 0xFFFFFFFF);
-        n.setLetterSpacing(-0.03f);
+        n.setLetterSpacing(-0.035f);
         l.addView(n);
-        l.addView(Ui.text(c, label, 12f, Ui.medium, 0xCCFFFFFF));
+        l.addView(Ui.text(c, label, 12f, Ui.regular, RecapViews.SOFT));
         return l;
     }
 
     private static View top5(Context c, String title, List<RecapStats.Rank> list, boolean artists) {
         LinearLayout l = new LinearLayout(c);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.addView(Ui.text(c, title, 13f, Ui.bold, 0xFFFFFFFF));
+        l.addView(Ui.text(c, title, 12.5f, Ui.medium, RecapViews.SOFT));
         for (int i = 0; i < Math.min(5, list.size()); i++) {
-            TextView t = Ui.text(c, (i + 1) + "  " + list.get(i).name, 13.5f, i == 0 ? Ui.bold : Ui.medium, i == 0 ? 0xFFFFFFFF : 0xE6FFFFFF);
-            t.setPadding(0, Ui.dp(5), 0, 0);
+            // the number faint, the name plain; only the first one stands out
+            android.text.SpannableString sp = new android.text.SpannableString((i + 1) + "  " + list.get(i).name);
+            sp.setSpan(new android.text.style.ForegroundColorSpan(RecapViews.SOFT), 0, String.valueOf(i + 1).length(), 0);
+            TextView t = Ui.text(c, "", 14f, i == 0 ? Ui.semibold : Ui.regular, 0xFFFFFFFF);
+            t.setText(sp);
+            t.setSingleLine(true);
+            t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            t.setPadding(0, Ui.dp(6), 0, 0);
             l.addView(t);
         }
         return l;

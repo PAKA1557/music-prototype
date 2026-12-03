@@ -652,7 +652,7 @@ final class RecapFx {
 
         void play(long delay) {
             postDelayed(() -> Ui.animate(0f, 1f, 700, Ui.DECEL, a -> { fPrev = (float) a.getAnimatedValue(); invalidate(); }), delay);
-            postDelayed(() -> Ui.animate(0f, 1f, 1000, new Ui.Overshoot(0.8f), a -> { fCur = (float) a.getAnimatedValue(); invalidate(); }), delay + 650);
+            postDelayed(() -> Ui.animate(0f, 1f, 900, Ui.DECEL, a -> { fCur = (float) a.getAnimatedValue(); invalidate(); }), delay + 650);
         }
 
         @Override protected void onDraw(Canvas cv) {
@@ -661,21 +661,24 @@ final class RecapFx {
             float labelW = Ui.dpf(0);
             for (int i = 0; i < 2; i++) {
                 float f = i == 0 ? fPrev : fCur;
-                float top = i * rowH + Ui.dpf(26), bh = rowH - Ui.dpf(34);
-                tp.setColor(ink ? 0xE6000000 | INK : 0xE6FFFFFF);
+                float top = i * rowH + Ui.dpf(26), bh = Math.min(rowH - Ui.dpf(34), Ui.dpf(30));
+                tp.setColor(ink ? 0xE6000000 | INK : RecapViews.SOFT);
+                tp.setTypeface(Ui.regular);
                 tp.setTextSize(Ui.dpf(14));
                 cv.drawText(labels[i], labelW, top - Ui.dpf(8), tp);
                 float full = (w - Ui.dpf(4)) * ms[i] / max;
                 float bw = Math.max(bh, full * f);
-                p.setShader(new LinearGradient(0, 0, w, 0, i == 0 ? (ink ? 0xFF6E6A8A : 0xFF8F8AA8) : 0xFFFF5A7A, i == 0 ? 0xFFC4C0D8 : 0xFFFFB547, Shader.TileMode.CLAMP));
-                if (f > 0) cv.drawRoundRect(0, top, bw, top + bh, bh / 2, bh / 2, p);
-                p.setShader(null);
+                // flat: this period white, the one before faint
+                p.setColor(ink ? (i == 0 ? 0x59000000 | INK : 0xFF000000 | INK) : (i == 0 ? 0x59FFFFFF : 0xFFFFFFFF));
+                float rr = Ui.dpf(6);
+                if (f > 0) cv.drawRoundRect(0, top, bw, top + bh, rr, rr, p);
                 if (f > 0.2f) {
                     tp.setTextSize(Ui.dpf(15));
+                    tp.setTypeface(Ui.bold);
                     float tw = tp.measureText(values[i]);
                     // inside the bar's end when it fits, else just after it
                     boolean inside = tw + Ui.dpf(28) <= bw;
-                    tp.setColor(inside ? (i == 0 ? 0xFF22202E : 0xFF2A1010) : (ink ? 0xFF000000 | INK : 0xFFFFFFFF));
+                    tp.setColor(inside && i == 1 && !ink ? 0xFF111111 : (ink ? 0xFF000000 | INK : 0xFFFFFFFF));
                     tp.setAlpha(Math.round(255 * Math.min(1f, (f - 0.2f) * 2)));
                     float tx = inside ? bw - tw - Ui.dpf(14) : bw + Ui.dpf(10);
                     cv.drawText(values[i], tx, top + bh / 2 + Ui.dpf(5), tp);
