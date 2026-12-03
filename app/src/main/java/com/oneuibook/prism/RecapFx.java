@@ -360,13 +360,19 @@ final class RecapFx {
             for (int i = 0; i < list.size(); i++) {
                 FrameLayout b = new FrameLayout(c);
                 b.setClipChildren(false);
+                // the picture alone, no rim or gloss: a soft shadow lifts it off the background
                 View back = new View(c);
-                back.setBackground(circle(TINTS[i % TINTS.length]));
                 b.addView(back);
                 Img.ArtView a = new Img.ArtView(c, 0);
                 a.circle = true;
+                a.setElevation(Ui.dpf(8));
+                a.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
+                android.graphics.drawable.GradientDrawable o = new android.graphics.drawable.GradientDrawable();
+                o.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                o.setColor(0x33000000);
+                a.setBackground(o);
                 b.addView(a);
-                b.addView(new Gloss(c));
+                b.addView(new View(c));
                 b.setTag(a);
                 bubbles.add(b);
                 addView(b);
@@ -415,8 +421,8 @@ final class RecapFx {
                     for (int k = 0; k < 12 && !ok; k++) {
                         double a2 = ang + k * Math.PI / 6 + d * 0.02;
                         float px = cx + (float) Math.cos(a2) * d, py = cy + (float) Math.sin(a2) * d * 1.15f;
-                        // may run off the edge by up to 40 % of its size, never further
-                        if (px < -rad[i] * 0.4f || px > w + rad[i] * 0.4f || py < rad[i] * 0.6f || py > h - rad[i] * 0.6f) continue;
+                        // may run off the sides by up to 40 % of its size, never past the top or bottom
+                        if (px < -rad[i] * 0.4f || px > w + rad[i] * 0.4f || py < rad[i] || py > h - rad[i]) continue;
                         boolean free = true;
                         for (int j = 0; j < i && free; j++) {
                             float dx = px - x[j], dy = py - y[j];
@@ -435,7 +441,7 @@ final class RecapFx {
                 int bx = Math.round(x[i] - rad[i]), by = Math.round(y[i] - rad[i]);
                 b.layout(bx, by, bx + s, by + s);
                 ViewGroup g = (ViewGroup) b;
-                int inset = Math.max(Ui.dp(3), Math.round(s * 0.045f));
+                int inset = 0;
                 g.getChildAt(0).layout(0, 0, s, s);
                 g.getChildAt(1).layout(inset, inset, s - inset, s - inset);
                 g.getChildAt(2).layout(0, 0, s, s);

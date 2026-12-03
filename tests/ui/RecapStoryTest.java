@@ -60,7 +60,7 @@ public class RecapStoryTest {
         return null;
     }
 
-    @Test public void storyPages() throws Exception { RecapStory.clockObject = 0; story("ko-w393dp-h852dp-xxhdpi", "rs", true); }
+    @Test public void storyPages() throws Exception { story("ko-w393dp-h852dp-xxhdpi", "rs", true); }
 
     /** The art-coloured background for a few kinds of cover, with a page's worth of text on it. */
     @Test public void auraSamples() throws Exception {
@@ -101,22 +101,6 @@ public class RecapStoryTest {
             f.draw(new Canvas(b));
             try (FileOutputStream o = new FileOutputStream(new File(OUT, "aura_" + names[i] + ".png"))) { assertTrue(b.compress(Bitmap.CompressFormat.PNG, 100, o)); }
         }
-    }
-
-    /** The hour pushed up from inside the snake's belly, for a few hours. */
-    @Test public void snakeBulge() throws Exception {
-        RuntimeEnvironment.setQualifiers("ko-w393dp-h852dp-xxhdpi");
-        MainActivity a = Robolectric.buildActivity(MainActivity.class, new Intent(Intent.ACTION_MAIN)).setup().visible().get();
-        idle(300);
-        Bitmap plain = android.graphics.BitmapFactory.decodeResource(a.getResources(), R.drawable.snake_smooth);
-        OUT.mkdirs();
-        for (String t : new String[]{"23", "07", "18", "00", "08", "16", "04", "19"}) {
-            long t0 = System.currentTimeMillis();
-            Bitmap b = RecapSnake.bulge(plain, t);
-            System.out.println("snake " + t + " " + (System.currentTimeMillis() - t0) + " ms");
-            try (FileOutputStream o = new FileOutputStream(new File(OUT, "snake_" + t + ".png"))) { assertTrue(b.compress(Bitmap.CompressFormat.PNG, 100, o)); }
-        }
-        RecapStory.clockObject = -1;
     }
 
     /** Galaxy Tab S10+ class screens (about 1333 x 834 dp), lying down and standing up. */
@@ -193,11 +177,6 @@ public class RecapStoryTest {
             if (i == 1) { idle(130); shot(a, pre + "01_dive_a"); idle(130); shot(a, pre + "01_dive_b"); }
             idle(i == 2 ? 5200 : 2400);
             shot(a, pre + String.format("%02d", i));
-            RecapProps.Elevator lift = find(s, RecapProps.Elevator.class);
-            if (lift != null) {
-                for (long at : new long[]{900, 1500, 2700}) { lift.at(at); idle(40); shot(a, pre + "_lift_" + at); }
-                lift.at(-1);
-            }
             RecapHole hole = findHole(s);
             if (hole != null) {
                 // the blue hole, moment by moment

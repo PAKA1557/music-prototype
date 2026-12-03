@@ -60,7 +60,7 @@ final class RecapAura extends View {
         for (int i = 0; i < 3; i++) now[i] = Ui.mix(from[i], to[i], b);
 
         cv.drawColor(now[2]);
-        float s = t / 1000f, r = Math.max(w, h) * 0.62f;
+        float s = t / 1000f, r = Math.max(w, h) * 0.78f;
         // three lights wandering on slow, different loops
         light(cv, now[0], w * (0.25f + 0.22f * (float) Math.sin(s * 0.21)), h * (0.22f + 0.12f * (float) Math.cos(s * 0.17)), r, 0.95f);
         light(cv, now[1], w * (0.78f - 0.20f * (float) Math.sin(s * 0.15 + 1.3)), h * (0.55f + 0.16f * (float) Math.sin(s * 0.19 + 0.4)), r * 0.9f, 0.85f);
@@ -70,16 +70,40 @@ final class RecapAura extends View {
         cv.drawRect(0, 0, w, h * 0.18f, p);
         p.setShader(new LinearGradient(0, h * 0.35f, 0, h, 0x00000000, 0x80000000, Shader.TileMode.CLAMP));
         cv.drawRect(0, h * 0.35f, w, h, p);
+        // a fine grain over everything, so the soft gradients don't band
+        p.setShader(grain());
+        cv.drawRect(0, 0, w, h, p);
         p.setShader(null);
         if (at < 0) postInvalidateDelayed(33);
     }
 
     private void light(Canvas cv, int col, float x, float y, float r, float a) {
-        int c0 = (Math.round(255 * a) << 24) | (col & 0xFFFFFF);
-        int c1 = (Math.round(255 * a * 0.45f) << 24) | (col & 0xFFFFFF);
-        p.setShader(new RadialGradient(x, y, r, new int[]{c0, c1, col & 0xFFFFFF}, new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+        // a long, gaussian-like falloff: the light thins out well before its edge, so no rim shows
+        int rgb = col & 0xFFFFFF;
+        float[] k = {1f, 0.78f, 0.45f, 0.18f, 0.05f, 0f};
+        int[] cs = new int[k.length];
+        for (int i = 0; i < k.length; i++) cs[i] = (Math.round(255 * a * k[i]) << 24) | rgb;
+        p.setShader(new RadialGradient(x, y, r, cs, new float[]{0f, 0.2f, 0.42f, 0.64f, 0.84f, 1f}, Shader.TileMode.CLAMP));
         cv.drawCircle(x, y, r, p);
         p.setShader(null);
+    }
+
+    private static android.graphics.BitmapShader grainShader;
+
+    /** A 128 px tile of random light and dark specks at about 3 %, repeated over the page. */
+    private static Shader grain() {
+        if (grainShader == null) {
+            int n = 128;
+            int[] px = new int[n * n];
+            java.util.Random rnd = new java.util.Random(7);
+            for (int i = 0; i < px.length; i++) {
+                int v = rnd.nextInt(256);
+                px[i] = (Math.round(Math.abs(v - 128) / 128f * 8) << 24) | (v < 128 ? 0x000000 : 0xFFFFFF);
+            }
+            Bitmap b = Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888);
+            grainShader = new android.graphics.BitmapShader(b, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
+        }
+        return grainShader;
     }
 
     // ------------------------------------------------------------------ colours from the art

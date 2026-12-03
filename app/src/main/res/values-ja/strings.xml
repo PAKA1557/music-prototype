@@ -610,6 +610,11 @@
     <string name="rc_story_new_artists">組の新しいアーティスト</string>
     <string name="rc_story_new_tracks">新曲%1$d曲 · 再生時間の%2$s</string>
     <string name="rc_story_persona_kicker">あなたのリスナータイプ</string>
+    <string name="rc_story_unique">異なる曲</string>
+    <string name="rc_story_of_artists">%1$d人の中から</string>
+    <string name="rc_story_of_songs">%1$d曲の中から</string>
+    <string name="rc_hooked_months">月ごとにそばにいたアーティスト</string>
+    <string name="rc_hooked_songs">何度も繰り返し聴いた曲</string>
     <string name="rc_story_plays">%1$d回再生 · %2$d曲</string>
     <string name="rc_story_streak">日連続で聴きました</string>
     <string name="rc_story_time_kicker">聴いた時間</string>

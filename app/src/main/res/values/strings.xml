@@ -617,6 +617,11 @@
     <string name="rc_story_new_artists">artists new to you</string>
     <string name="rc_story_new_tracks">%1$d new songs · %2$s of your time</string>
     <string name="rc_story_persona_kicker">Your listening type</string>
+    <string name="rc_story_unique">Different songs</string>
+    <string name="rc_story_of_artists">Out of %1$d artists</string>
+    <string name="rc_story_of_songs">Out of %1$d songs</string>
+    <string name="rc_hooked_months">Month by month</string>
+    <string name="rc_hooked_songs">The songs on repeat</string>
     <string name="rc_story_plays">%1$d plays · %2$d different songs</string>
     <string name="rc_story_streak">days in a row</string>
     <string name="rc_story_time_kicker">You listened for</string>
