@@ -368,30 +368,30 @@ final class RecapHole extends FrameLayout {
         if (u < 0 || u > FUSS) return r;
         float fade = 1 - smooth((u - FUSS * 0.7f) / (FUSS * 0.3f));
         switch (k) {
-            case 0:   // the replayer: a double take, this way, that way, this way again
+            case 0:   // Altman (the replayer), placeholder until assigned: a double take, this way, that way, this way again
                 if (u < 1200) r[1] = ((int) (u / 300) % 2 == 0 ? 1 : -1) * 9 * dir;
                 break;
-            case 1:   // the adventurer: two eager hops towards them
+            case 1:   // GPT-chan (the adventurer), placeholder: two eager hops towards them
                 if (u < 1120) r[0] = 20 * Math.abs((float) Math.sin(u / 560f * Math.PI * 2));
                 r[1] = 8 * dir;
                 break;
-            case 2:   // the one-and-only: stiffens, then leans away
+            case 2:   // Deep-chan (the one-and-only), placeholder: stiffens, then leans away
                 if (u < 300) { r[2] = 0.95f; r[3] = 1.06f; }
                 else r[1] = -12 * dir * smooth((u - 300) / 300f);
                 break;
-            case 3:   // the night owl: late to notice, a small jump, then droops
+            case 3:   // Grok-chan (the night owl), placeholder: late to notice, a small jump, then droops
                 if (u < 420) { r[0] = 12 * (float) Math.sin(u / 420f * Math.PI); }
                 else r[1] = 7 * dir * smooth((u - 420) / 500f);
                 break;
-            case 4:   // miracle morning: wide awake, a big jump straight up
+            case 4:   // Amodei (miracle morning), placeholder: wide awake, a big jump straight up
                 if (u < 560) { float j = (float) Math.sin(u / 560f * Math.PI); r[0] = 46 * j; r[3] = 1 + 0.1f * j; r[2] = 1 - 0.06f * j; }
                 else if (u < 700) { float c = (u - 560) / 140f; r[3] = 1 - 0.12f * (float) Math.sin(c * Math.PI); r[2] = 1 + 0.08f * (float) Math.sin(c * Math.PI); }
                 break;
-            case 5:   // the omnivore: a wiggle, delighted
+            case 5:   // Gem-chan (the omnivore), placeholder: a wiggle, delighted
                 r[1] = 9 * (float) Math.sin(u / 70f) * (1 - u / FUSS);
                 r[0] = 4 * Math.abs((float) Math.sin(u / 140f));
                 break;
-            default:  // the heavy listener: trembles, squashed down
+            default:  // Cl-chan (the heavy listener), placeholder: trembles, squashed down
                 r[1] = 3 * (float) Math.sin(u / 28f);
                 r[2] = 1.06f; r[3] = 0.92f;
                 break;
