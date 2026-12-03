@@ -104,6 +104,21 @@ public class PrismUiTest {
             a.push(new Pages.RecapPage(a, 1)); idle(1500);
             shot(a, "m4_recap_ytm");
             a.pop(); idle(600);
+            // 3b) lyrics translation with ML Kit: engine in the list, its Wi-Fi switch and model row on the lyrics page
+            assertTrue("ML Kit engine offered", java.util.Arrays.asList(LyricsTranslate.ENGINES).contains(LyricsTranslate.MLKIT));
+            assertEquals("기기 내 번역 (ML Kit)", LyricsTranslate.engineName(a, LyricsTranslate.MLKIT));
+            assertTrue("ML Kit needs no key", LyricsTranslate.ready(a, LyricsTranslate.MLKIT));
+            MainActivity.prefs(a).edit().putString(LyricsTranslate.PREF_ENGINE, LyricsTranslate.MLKIT).commit();
+            a.push(new Settings.LyricsPage(a)); idle(1000);
+            a.currentPage().scroll.scrollTo(0, 100000); idle(400);
+            assertTrue("model download Wi-Fi switch", hasText(a.root, a.getString(R.string.mt_mlkit_wifi)));
+            assertNotNull("downloaded models row", findClickableWithText(a.root, a.getString(R.string.mt_mlkit_models)));
+            assertTrue("ML Kit note", hasText(a.root, a.getString(R.string.mt_mlkit_note)));
+            shot(a, "m4b_lyrics_mlkit");
+            a.pop(); idle(600);
+            MainActivity.prefs(a).edit().remove(LyricsTranslate.PREF_ENGINE).commit();
+            assertEquals("ML Kit is the default engine", LyricsTranslate.MLKIT, LyricsTranslate.engine(a));
+
             a.push(new Settings.AboutPage(a)); idle(1000);
             assertNotNull("frame measurement row", findClickableWithText(a.root, a.getString(R.string.frame_report)));
             assertNotNull("diagnostics export row", findClickableWithText(a.root, a.getString(R.string.diag_export)));
@@ -762,6 +777,38 @@ public class PrismUiTest {
             idle(600);
             assertTrue("cover tap opens lyrics or queue", panelF.getInt(a.np) != 0);
             a.np.syncVolumeNow();
+
+            // (d) mod: lyrics open without translations; the translate button above the seek bar shows them
+            java.lang.reflect.Method setPanelM = NowPlaying.class.getDeclaredMethod("setPanel", int.class);
+            setPanelM.setAccessible(true);
+            setPanelM.invoke(a.np, 1); idle(600);
+            java.lang.reflect.Field lyrF = NowPlaying.class.getDeclaredField("lyrics");
+            lyrF.setAccessible(true);
+            Object lv = lyrF.get(a.np);
+            Lyrics.Result jr = Lyrics.parse("[00:01.00]夜に駆ける君の声\n[00:05.00]消えないで今も\n[00:09.00]ずっと待ってる", "");
+            String[] ko = {"밤을 달리는 너의 목소리", "사라지지 마 지금도", "계속 기다리고 있어"};
+            for (int i = 0; i < jr.lines.size(); i++) jr.lines.get(i).trans = ko[i];
+            lv.getClass().getDeclaredMethod("set", Lyrics.Result.class, String.class).invoke(lv, jr, "");
+            lv.getClass().getDeclaredField("trackId").set(lv, "fixture-ja");
+            java.lang.reflect.Method syncM = NowPlaying.class.getDeclaredMethod("syncTransBtn");
+            syncM.setAccessible(true);
+            NowPlaying.showTrans = false;
+            syncM.invoke(a.np);
+            java.lang.reflect.Field tbF = NowPlaying.class.getDeclaredField("transBtn");
+            tbF.setAccessible(true);
+            View tb = (View) tbF.get(a.np);
+            assertEquals("translate button shown for foreign lyrics", View.VISIBLE, tb.getVisibility());
+            java.lang.reflect.Field tlF = lv.getClass().getDeclaredField("transLayouts");
+            tlF.setAccessible(true);
+            ((View) lv).invalidate(); idle(100);
+            assertTrue("no translation lines before the tap", ((java.util.List<?>) tlF.get(lv)).stream().allMatch(java.util.Objects::isNull));
+            shot(a, "m5a_lyrics_translate_off");
+            tb.performClick(); idle(150);
+            assertTrue("translate on", NowPlaying.showTrans);
+            assertTrue("translation lines after the tap", ((java.util.List<?>) tlF.get(lv)).stream().anyMatch(java.util.Objects::nonNull));
+            shot(a, "m5b_lyrics_translate_on");
+            tb.performClick(); idle(150);
+            assertTrue("translate off again", !NowPlaying.showTrans);
         } catch (Exception e) { throw new RuntimeException(e); }
         a.np.close(); idle(600);
 
@@ -1918,7 +1965,7 @@ public class PrismUiTest {
         MainActivity.prefs(a).edit().putBoolean(Lyrics.providerPrefKey(Lyrics.SRC_NAMU), true)
                 .putString(Lyrics.PREF_PRIORITY, Lyrics.SRC_NAMU).putString(LyricsTranslate.PREF_ENGINE, LyricsTranslate.DEEPL).commit();
         assertEquals(Lyrics.SRC_NAMU, Lyrics.priority(a));
-        assertTrue(LyricsTranslate.enabled(a));
+        assertEquals(LyricsTranslate.DEEPL, LyricsTranslate.engine(a));
         a.push(new Settings.LyricsPage(a)); idle(600);
         shot(a, "9531d_lyrics_settings");
         android.widget.ScrollView lsv = findScroll(a.getWindow().getDecorView());

@@ -100,6 +100,13 @@ final class NowPlaying extends FrameLayout {
     private boolean oneui;
     private final FrameLayout panelHost;
     private final LyricsView lyrics;
+    /** Translate button centred under the lyrics, just above the seek bar (mod). */
+    private final LinearLayout transBtn;
+    private final Icons.IconView transIcon;
+    private final TextView transText;
+    /** Translation lines shown under the lyrics: off when the app starts, then as the button left it. */
+    static boolean showTrans;
+    private boolean translating;
     private final ScrollView queueScroll;
     private final LinearLayout queueList;
 
@@ -250,6 +257,22 @@ final class NowPlaying extends FrameLayout {
         content.addView(panelHost);
         lyrics = new LyricsView(m);
         panelHost.addView(lyrics, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        transBtn = new LinearLayout(m);
+        transBtn.setOrientation(LinearLayout.HORIZONTAL);
+        transBtn.setGravity(Gravity.CENTER);
+        transBtn.setPadding(Ui.dp(14), 0, Ui.dp(16), 0);
+        transIcon = new Icons.IconView(m, Icons.GLOBE, 16, 0xF2FFFFFF);
+        transBtn.addView(transIcon, new LinearLayout.LayoutParams(Ui.dp(18), Ui.dp(18)));
+        transText = Ui.text(m, m.getString(R.string.lyr_translate), 14f, Ui.medium, 0xF2FFFFFF);
+        LinearLayout.LayoutParams ttl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ttl.leftMargin = Ui.dp(6);
+        transBtn.addView(transText, ttl);
+        transBtn.setContentDescription(m.getString(R.string.lyr_translate));
+        transBtn.setOnClickListener(v -> toggleTranslation());
+        transBtn.setVisibility(GONE);
+        LayoutParams tbl = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(36), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        tbl.bottomMargin = Ui.dp(4);
+        panelHost.addView(transBtn, tbl);
         queueScroll = new ScrollView(m);
         queueScroll.setVerticalScrollBarEnabled(false);
         queueScroll.setOnScrollChangeListener((v, x, y, ox, oy) -> FrameStats.scrolled());
@@ -1617,10 +1640,64 @@ final class NowPlaying extends FrameLayout {
         panelHost.setVisibility(panel == 0 ? INVISIBLE : VISIBLE);
         lyrics.setVisibility(panel == 1 ? VISIBLE : GONE);
         queueScroll.setVisibility(panel == 2 ? VISIBLE : GONE);
+        syncTransBtn();
+    }
+
+    /** Shows the translate button when the lyrics have something to translate (or translations of their own). */
+    private void syncTransBtn() {
+        Lyrics.Result r = lyrics.result();
+        boolean can = panel == 1 && r != null && lyrics.trackId != null && Lyrics.translatable(getContext(), r);
+        transBtn.setVisibility(can ? VISIBLE : GONE);
+        if (!can) return;
+        boolean on = showTrans && !translating;
+        int fg = on ? 0xFF161616 : 0xF2FFFFFF;
+        transText.setText(translating ? R.string.lyr_translating : R.string.lyr_translate);
+        transText.setTextColor(fg);
+        transIcon.setColor(fg);
+        transBtn.setBackground(Ui.round(on ? 0xF0FFFFFF : 0x38FFFFFF, 100));
+        transBtn.setSelected(on);
+    }
+
+    private void toggleTranslation() {
+        if (translating) return;
+        showTrans = !showTrans;
+        if (showTrans) translateIfNeeded(true);
+        lyrics.relayout();
+        syncTransBtn();
+    }
+
+    /** The lyrics have no translation of their own: machine-translate them (button, or a new song while it's on). */
+    private void translateIfNeeded(boolean tapped) {
+        Lyrics.Result r = lyrics.result();
+        String id = lyrics.trackId;
+        if (r == null || id == null || Lyrics.hasTranslations(r)) return;
+        translating = true;
+        syncTransBtn();
+        Lyrics.translateNow(id, r, ok -> {
+            translating = false;
+            boolean same = lyrics.result() == r;
+            if (ok && same) lyrics.relayout();
+            if (!ok && tapped && same) {
+                showTrans = false;
+                android.widget.Toast.makeText(getContext(), translateFailure(), android.widget.Toast.LENGTH_LONG).show();
+            }
+            syncTransBtn();
+        });
+    }
+
+    private String translateFailure() {
+        Context c = getContext();
+        String e = LyricsTranslate.engine(c);
+        if (!LyricsTranslate.ready(c, e))
+            return c.getString(LyricsTranslate.DEVICE.equals(e) ? R.string.mt_device_unavailable : R.string.mt_need_key);
+        if (LyricsTranslate.MLKIT.equals(e) && MlKitTranslate.wifiOnly(c) && !MlKitTranslate.onWifi(c)) return c.getString(R.string.mt_need_wifi);
+        return c.getString(R.string.mt_failed);
     }
 
     private void loadLyrics() {
         lyrics.set(null, getContext().getString(R.string.loading));   // cached lyrics replace this synchronously
+        translating = false;
+        syncTransBtn();
         if (!Settings.pref(getContext(), "lyrics", true)) { lyrics.set(null, getContext().getString(R.string.lyrics_off)); return; }
         final Player.Track t = Player.track;
         // settings changes clear the lyrics cache: reload this pane right away instead of keeping stale lines
@@ -1632,6 +1709,8 @@ final class NowPlaying extends FrameLayout {
             if (now == null || t == null || !java.util.Objects.equals(t.id, now.id)) return;
             lyrics.set(r, getContext().getString(R.string.no_lyrics));
             lyrics.trackId = t.id;
+            syncTransBtn();
+            if (showTrans) translateIfNeeded(false);
             tick();
         });
     }
@@ -2732,6 +2811,16 @@ final class NowPlaying extends FrameLayout {
         private LinearGradient fadeShader;
         private int fadeH = -1;
 
+        Lyrics.Result result() { return res; }
+
+        /** Translation lines switched on/off or filled in: lay the lines out again and keep the current one in place. */
+        void relayout() {
+            laidW = -1;
+            ensureLayouts();
+            if (current >= 0 && SystemClock.uptimeMillis() > manualUntil) offset.snap(targetOffset());
+            invalidate();
+        }
+
         boolean showing(Player.Track t) {
             return t != null && res != null && trackId != null && trackId.equals(t.id);
         }
@@ -2856,7 +2945,7 @@ final class NowPlaying extends FrameLayout {
             laidW = w;
             layouts.clear();
             transLayouts.clear();
-            boolean showKoTrans = Lyrics.showKoreanSubtitles(getContext());
+            boolean showKoTrans = showTrans;
             for (Lyrics.Line l : res.lines) {
                 String s = l.text.isEmpty() ? "♪" : l.text;
                 layouts.add(StaticLayout.Builder.obtain(s, 0, s.length(), tp, w).setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0, 1.05f).build());

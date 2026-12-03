@@ -91,14 +91,6 @@ final class Lyrics {
         return c != null && SecureVault.has(MainActivity.prefs(c), PREF_MXM_KEY);
     }
 
-    /** Translation lines under the lyrics: the source's own Korean translation, or machine translation when switched on. */
-    static boolean showKoreanSubtitles(Context c) {
-        if (c == null) c = Img.appContext;
-        if (c == null) return false;
-        return (namuwikiEnabled(c) && isKoreanApp(c)) || (isKoreanApp(c) && MainActivity.prefs(c).getBoolean(PREF_KO_TRANS, true))
-                || LyricsTranslate.enabled(c);
-    }
-
     /** Only the source's own Korean translations (never machine translation): kept for a Korean app. */
     static boolean wantNativeKorean(Context c) {
         if (c == null) c = Img.appContext;
@@ -360,10 +352,7 @@ final class Lyrics {
         if (r != null && !wantKoSub && r.transEngine == null) {
             for (Line l : r.lines) l.trans = null;   // r is this lookup's own copy (fresh or read from disk)
         }
-        // machine translation (off unless chosen in settings), only where the source has no translation of its own
-        if (r != null && r.transEngine == null && !hasTranslations(r) && LyricsTranslate.enabled(ctx)) {
-            if (LyricsTranslate.translate(ctx, r)) dirty = true;
-        }
+        // machine translation runs only from the translate button (translateNow)
         // only results made under the current settings reach the disk cache
         if (dirty && r != null && gen == generation) writeDisk(t.id, r);
         return r;
@@ -879,7 +868,49 @@ final class Lyrics {
         return letters >= 12 && (hangul / (float) letters) < 0.15f;
     }
 
-    private static boolean hasTranslations(Result r) {
+    /**
+     * Translate button (mod): machine-translates r (the cached result of track id) in place with the engine chosen
+     * in settings and stores it on disk; done(true) on the main thread if lines were translated.
+     */
+    static void translateNow(String id, Result r, Consumer<Boolean> done) {
+        final Context ctx = Img.appContext;
+        final int gen = generation;
+        POOL.execute(() -> {
+            boolean ok = false;
+            try {
+                // translate a copy, so the lyrics on screen never see half-filled lines
+                Result copy = new Result();
+                copy.synced = r.synced; copy.source = r.source;
+                for (Line l : r.lines) copy.lines.add(new Line(l.time, l.endTime, l.text, null, l.words));
+                if (LyricsTranslate.translate(ctx, copy)) {
+                    ok = true;
+                    final Result tr = copy;
+                    Spotify.MAIN.post(() -> {
+                        for (int i = 0; i < r.lines.size() && i < tr.lines.size(); i++) r.lines.get(i).trans = tr.lines.get(i).trans;
+                        r.transEngine = tr.transEngine;
+                    });
+                    if (gen == generation && id != null) writeDisk(id, copy);
+                }
+            } catch (Throwable ignored) {}
+            final boolean res = ok;
+            Spotify.MAIN.post(() -> done.accept(res));
+        });
+    }
+
+    /** Can the translate button do anything for r: its own translations, or lines not in the app's language? */
+    static boolean translatable(Context c, Result r) {
+        if (r == null || r.lines.isEmpty()) return false;
+        if (hasTranslations(r)) return true;
+        String target = LyricsTranslate.targetLang(c);
+        int foreign = 0;
+        for (Line l : r.lines) {
+            String t = l.text == null ? "" : l.text.trim();
+            if (t.length() >= 2 && !LyricsTranslate.alreadyIn(t, target)) foreign++;
+        }
+        return foreign >= 2;
+    }
+
+    static boolean hasTranslations(Result r) {
         for (Line l : r.lines) if (l.trans != null && !l.trans.isEmpty()) return true;
         return false;
     }
