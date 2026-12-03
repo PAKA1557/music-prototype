@@ -23,20 +23,21 @@ import android.widget.TextView;
  */
 final class RecapHole extends FrameLayout {
     /** Page length the story should give this page. */
-    static final long PAGE_MS = 20700;
+    static final long PAGE_MS = 21700;
 
     // the clock (ms from the first frame)
     private static final long HOLE_IN = 520, GREET0 = 320, GREET_STEP = 330, POP = 380, HOP = 360, SUMMON = 420;
-    private static final long DIVE0 = 5300, DIVE_STEP = 360, DIVE = 900;
+    private static final long DIVE0 = 6300, DIVE_STEP = 360, DIVE = 900;
     /**
      * They have just been summoned out of nowhere and find each other there: at SURPRISE they all notice one another
      * and each takes it in its own way (a mark over the head), for FUSS, then they settle and look at the hole.
      */
-    private static final long SURPRISE = 2900, FUSS = 1700;
-    /** What each type says over its head, and how late it notices (by type index). */
-    private static final String[] MARK = {"?", "!", "!", "?", "!!", "!", "!"};
-    private static final long[] LATE = {0, 60, 120, 520, 0, 90, 150};
+    private static final long SURPRISE = 2900, FUSS = 2600;
+    /** How late each notices (by character): Altman, GPT, Deep, Grok, Amodei, Gem, Cl. */
+    private static final long[] LATE = {200, 150, 0, 0, 100, 0, 250};
+    private static final int ALTMAN = 0, GPT = 1, DEEP = 2, GROK = 3, AMODEI = 4, GEM = 5, CL = 6;
     private final float[] markX = new float[7], markY = new float[7], markA = new float[7], markS = new float[7];
+    private final String[] markT = new String[7];
     /**
      * The trendsetter, this app's own character, is not one of the seven: once they have all gone in she walks in
      * from the right looking at her phone, stops at the edge, takes a selfie with the hole (a flash), winks, and steps
@@ -359,41 +360,68 @@ final class RecapHole extends FrameLayout {
 
     // ------------------------------------------------------------------ the moves
 
+    /** Which way j stands from k: 1 to the right, -1 to the left. */
+    private float toward(int k, int j) { return fx[j] >= fx[k] ? 1 : -1; }
+
+    /** Shows {@code text} over k's head from {@code from} ms to {@code to} ms of its fuss (pops in, fades out). */
+    private boolean mark(int k, float u, float from, float to, String text) {
+        if (u < from || u >= to) return false;
+        markT[k] = text;
+        markS[k] = clamp(outBack((u - from) / 220f, 2.2f));
+        markA[k] = 1 - smooth((u - (to - 220)) / 220f);
+        return true;
+    }
+
     /**
-     * Each type's own start at finding the others there, u ms after it notices: {lift (dp), turn (deg), width, height}.
-     * {@code dir} points towards the others (1: to the right).
+     * How each of them takes finding the others there, u ms after noticing (the user's cast and who they are to
+     * each other): {lift (dp), turn (deg, + leans right), width, height, face (1: the expression frame)}.
      */
-    private static float[] react(int k, float u, float dir) {
-        float[] r = {0, 0, 1, 1};
+    private float[] react(int k, float u) {
+        float[] r = {0, 0, 1, 1, 0};
+        markA[k] = 0;
         if (u < 0 || u > FUSS) return r;
-        float fade = 1 - smooth((u - FUSS * 0.7f) / (FUSS * 0.3f));
+        float fade = 1 - smooth((u - FUSS * 0.8f) / (FUSS * 0.2f));
+        float sin;
         switch (k) {
-            case 0:   // Altman (the replayer), placeholder until assigned: a double take, this way, that way, this way again
-                if (u < 1200) r[1] = ((int) (u / 300) % 2 == 0 ? 1 : -1) * 9 * dir;
+            case ALTMAN:   // unruffled and sociable: a smooth smile, two easy nods round at everyone
+                r[4] = u < 1700 ? 1 : 0;
+                sin = (float) Math.sin(Math.min(u, 1600) / 800f * Math.PI * 2);
+                r[3] = 1 - 0.035f * Math.max(0, sin);
+                r[1] = -5 * smooth(u / 500f);
+                mark(k, u, 0, 1400, "\u266A");
                 break;
-            case 1:   // GPT-chan (the adventurer), placeholder: two eager hops towards them
-                if (u < 1120) r[0] = 20 * Math.abs((float) Math.sin(u / 560f * Math.PI * 2));
-                r[1] = 8 * dir;
+            case GPT:      // cool: no fuss at all, then a small lean towards her friends Gem and Cl
+                r[1] = 4 * toward(k, GEM) * smooth((u - 900) / 500f);
+                mark(k, u, 100, 1500, "\u2026");
                 break;
-            case 2:   // Deep-chan (the one-and-only), placeholder: stiffens, then leans away
-                if (u < 300) { r[2] = 0.95f; r[3] = 1.06f; }
-                else r[1] = -12 * dir * smooth((u - 300) / 300f);
+            case DEEP:     // simple and friendly: bounces up happily at Amodei next to her...
+                if (u < 1100) { r[0] = 9 * Math.abs((float) Math.sin(u / 550f * Math.PI * 2)); r[4] = 1; r[1] = 5 * toward(k, AMODEI); }
+                // ...who does not like her one bit: she shrinks back, puzzled
+                else { float c = smooth((u - 1100) / 300f); r[3] = 1 - 0.06f * c; r[2] = 1 + 0.03f * c; r[1] = -6 * toward(k, AMODEI) * c; }
+                if (!mark(k, u, 0, 1050, "\u266A")) mark(k, u, 1250, 2200, "?");
                 break;
-            case 3:   // Grok-chan (the night owl), placeholder: late to notice, a small jump, then droops
-                if (u < 420) { r[0] = 12 * (float) Math.sin(u / 420f * Math.PI); }
-                else r[1] = 7 * dir * smooth((u - 420) / 500f);
+            case GROK:     // acts as if she has seen it all... then it sinks in, late: a real jump
+                if (u >= 1000 && u < 1450) { r[0] = 26 * (float) Math.sin((u - 1000) / 450f * Math.PI); r[4] = 1; }
+                else if (u >= 1450) r[1] = 5 * toward(k, CL) * smooth((u - 1450) / 400f);   // and back to cool, leaning
+                mark(k, u, 1000, 2000, "!?");
                 break;
-            case 4:   // Amodei (miracle morning), placeholder: wide awake, a big jump straight up
-                if (u < 560) { float j = (float) Math.sin(u / 560f * Math.PI); r[0] = 46 * j; r[3] = 1 + 0.1f * j; r[2] = 1 - 0.06f * j; }
-                else if (u < 700) { float c = (u - 560) / 140f; r[3] = 1 - 0.12f * (float) Math.sin(c * Math.PI); r[2] = 1 + 0.08f * (float) Math.sin(c * Math.PI); }
+            case AMODEI:   // wary: leans in and studies them all...
+                if (u < 900) r[1] = 7 * toward(k, GEM) * smooth(u / 400f);
+                // ...then sees Deep beside him: stiff, leaning away
+                else { float c = smooth((u - 900) / 250f); r[1] = 7 * toward(k, GEM) * (1 - c) - 10 * toward(k, DEEP) * c; r[2] = 1 - 0.04f * c; r[3] = 1 + 0.04f * c; }
+                if (!mark(k, u, 0, 850, "?")) mark(k, u, 950, 2200, "!");
                 break;
-            case 5:   // Gem-chan (the omnivore), placeholder: a wiggle, delighted
-                r[1] = 9 * (float) Math.sin(u / 70f) * (1 - u / FUSS);
-                r[0] = 4 * Math.abs((float) Math.sin(u / 140f));
+            case GEM:      // jumps out of her skin first (all bluff)...
+                if (u < 380) { r[0] = 16 * (float) Math.sin(u / 380f * Math.PI); r[1] = -8 * toward(k, CL); }
+                // ...then puffs herself up as if nothing happened
+                else { float c = smooth((u - 450) / 300f); r[2] = 1 + 0.05f * c; r[3] = 1 + 0.06f * c; r[1] = 6 * toward(k, CL) * c; r[4] = 1; }
+                if (!mark(k, u, 0, 450, "!")) mark(k, u, 550, 2000, "\u266A");
                 break;
-            default:  // Cl-chan (the heavy listener), placeholder: trembles, squashed down
-                r[1] = 3 * (float) Math.sin(u / 28f);
-                r[2] = 1.06f; r[3] = 0.92f;
+            default:       // Cl: composed, a graceful little sway towards Amodei...
+                if (u < 900) r[1] = 6 * toward(k, AMODEI) * (float) Math.sin(u / 900f * Math.PI);
+                // ...then Deep comes into view: a cold, sharp turn away
+                else { float c = smooth((u - 900) / 200f); r[1] = -9 * toward(k, DEEP) * c; r[3] = 1 - 0.02f * c; }
+                if (!mark(k, u, 0, 850, "\u2661")) mark(k, u, 950, 2200, "\u2026");
                 break;
         }
         r[0] *= fade; r[1] *= fade;
@@ -414,7 +442,7 @@ final class RecapHole extends FrameLayout {
             p.setTextSize(fs[k] * 0.24f * z * markS[k]);
             p.setShadowLayer(Ui.dpf(8), 0, 0, Ui.alpha(0xFFFFD66B, 0.8f * markA[k]));
             p.setColor(Ui.alpha(0xFFFFF1C4, markA[k]));
-            cv.drawText(MARK[k], X, Y, p);
+            cv.drawText(markT[k], X, Y, p);
         }
         p.clearShadowLayer();
         p.setTextAlign(Paint.Align.LEFT);
@@ -488,16 +516,12 @@ final class RecapHole extends FrameLayout {
                 sx = sy = 0.97f + 0.03f * k2;
                 frame = t >= g + SUMMON && t < g + SUMMON + 900 ? GREET : STAND;
                 // then they find each other there, each in its own way
-                float dir = (float) Math.cos(a0) < 0 ? 1 : -1;
                 float u = t - SURPRISE - LATE[k];
-                float[] r = react(k, u, dir);
+                float[] r = react(k, u);
                 y -= r[0] * dp;
                 rot = r[1];
                 sx *= r[2]; sy *= r[3];
-                if (u >= 0 && u < FUSS * 0.8f) frame = GREET;
-                float ma = u < 0 ? 0 : u < 1000 ? 1 : 1 - smooth((u - 1000) / 300f);
-                markA[k] = ma;
-                markS[k] = clamp(outBack(u / 220f, 2.2f));
+                if (r[4] > 0) frame = GREET;
                 markX[k] = x;
                 markY[k] = y - s * FEET * 0.92f * sy;
             } else {
