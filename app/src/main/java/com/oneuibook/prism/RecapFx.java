@@ -286,7 +286,7 @@ final class RecapFx {
         /** Dusk in hard bands, a half sun sinking behind them, the bands rippling a little. */
         private void retro(Canvas cv, float w, float h, float t) {
             int[] band = {0xFF3A1466, 0xFF5E1A72, 0xFF8E2170, 0xFFC13466, 0xFFE8505B, 0xFFFF7A45, 0xFFFFA63D};
-            float top = h * 0.5f, bh = (h - top) / band.length;
+            float top = h * 0.74f, bh = (h - top) / band.length;   // low, under the page's object
             p.setShader(null);
             p.setColor(0xFFFFC24A);
             cv.drawCircle(w / 2, top + bh * 0.4f, w * 0.3f, p);

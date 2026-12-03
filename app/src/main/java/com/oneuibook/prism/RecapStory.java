@@ -229,7 +229,8 @@ final class RecapStory extends FrameLayout {
         if (bright && RecapFx.light(pg.theme)) RecapFx.inkify(content);
         FrameLayout layer = new FrameLayout(m);
         layer.addView(bd, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        if (!(bright && pg.theme == RecapFx.GRID))
+        // twinkles only on the soft pastel and night skies; the other backgrounds have their own texture
+        if (bright && (pg.theme == RecapFx.SKY || pg.theme == RecapFx.LAVENDER || pg.theme == RecapFx.NIGHT || pg.theme == RecapFx.CORAL))
             layer.addView(new RecapFx.Sparkles(m, 14, i * 7919L + 3), new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         LayoutParams cl = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         cl.topMargin = topInset + Ui.dp(40);
@@ -437,7 +438,7 @@ final class RecapStory extends FrameLayout {
 
         if (!r.topTracks.isEmpty()) {
             RecapStats.Rank s = r.topTracks.get(0);
-            nextTheme = RecapFx.PEACH;
+            nextTheme = RecapFx.GRAIN;
             add(null, c -> {
                 LinearLayout l = column(c, Gravity.CENTER);
                 l.addView(t(c, c.getString(R.string.rc_story_top_track), 17f, Ui.medium, 0xE6FFFFFF));
@@ -449,7 +450,7 @@ final class RecapStory extends FrameLayout {
                 l.addView(chip(c, c.getString(R.string.rc_story_track_plays, s.plays)), gap(16));
                 return l;
             });
-            if (r.topTracks.size() >= 3) { nextTheme = RecapFx.PEACH; add(null, c -> rankPage(c, c.getString(R.string.recap_top_tracks), r.topTracks, false, R.drawable.prop_songs)); }
+            if (r.topTracks.size() >= 3) { nextTheme = RecapFx.PAPER; add(null, c -> rankPage(c, c.getString(R.string.recap_top_tracks), r.topTracks, false, R.drawable.prop_songs)); }
         }
 
         if (r.exactEvents > 0) {
@@ -457,7 +458,7 @@ final class RecapStory extends FrameLayout {
             for (int i = 0; i < 24; i++) if (r.hourMs[i] > r.hourMs[peak]) peak = i;
             for (int i = 0; i < 7; i++) if (r.weekdayMs[i] > r.weekdayMs[wpk]) wpk = i;
             final int ph = peak, pw = wpk;
-            nextTheme = nightPeak(r) ? RecapFx.NIGHT : RecapFx.SKY;
+            nextTheme = nightPeak(r) ? RecapFx.NIGHT : RecapFx.RETRO;
             add(null, c -> {
                 LinearLayout l = column(c, Gravity.CENTER);
                 l.addView(t(c, c.getString(R.string.rc_story_clock_kicker), 17f, Ui.medium, 0xE6FFFFFF));
@@ -504,7 +505,7 @@ final class RecapStory extends FrameLayout {
         }
 
         if (r.exactEvents > 0) {
-            nextTheme = RecapFx.MINT;
+            nextTheme = RecapFx.PAPER;
             add(null, c -> {
                 LinearLayout l = column(c, Gravity.CENTER);
                 l.addView(prop(c, R.drawable.prop_streak, 160, RecapProps.PULSE), propLp(160, 0));
@@ -826,7 +827,7 @@ final class RecapStory extends FrameLayout {
      * grow, the earlier one first, and the verdict lands.
      */
     private void addCompare(RecapStats.Report r) {
-        nextTheme = RecapFx.CORAL;
+        nextTheme = RecapFx.POP;
         add(null, c -> {
             String[] prevNames = c.getResources().getStringArray(R.array.rc_prev_name);
             String prevName = prevNames[r.period.kind];
@@ -887,7 +888,7 @@ final class RecapStory extends FrameLayout {
         List<RecapStats.Rank> choices = new ArrayList<>(top.subList(0, 3));
         java.util.Collections.shuffle(choices);
         final RecapStats.Rank answer = top.get(0);
-        nextTheme = RecapFx.SKY;
+        nextTheme = RecapFx.NEON;
         add(null, c -> {
             LinearLayout l = column(c, Gravity.CENTER);
             l.addView(t(c, c.getString(R.string.rc_quiz_kicker), 15f, Ui.semibold, 0xCCFFFFFF));
