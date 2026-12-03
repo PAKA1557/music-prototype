@@ -475,28 +475,6 @@ final class RecapStory extends FrameLayout {
         return v;
     }
 
-    /** Listening per day across the period (by week when it is longer than two months); null when there is nothing. */
-    private static View daysChart(Context c, RecapStats.Report r) {
-        if (r.period.kind == RecapStats.ALL || r.dayMs.isEmpty()) return null;
-        java.util.Calendar cal = java.util.Calendar.getInstance();
-        cal.setTimeInMillis(r.period.start);
-        long stop = Math.min(r.period.end, System.currentTimeMillis());
-        List<Long> v = new ArrayList<>();
-        List<Long> when = new ArrayList<>();
-        while (cal.getTimeInMillis() < stop && v.size() < 400) {
-            Long ms = r.dayMs.get(RecapStats.dayOf(cal.getTimeInMillis()));
-            when.add(cal.getTimeInMillis());
-            v.add(ms == null ? 0L : ms);
-            cal.add(java.util.Calendar.DAY_OF_MONTH, 1);
-        }
-        if (v.size() < 2) return null;
-        int per = v.size() > 62 ? 7 : 1;
-        int n = (v.size() + per - 1) / per, peak = 0;
-        long[] vals = new long[n];
-        for (int i = 0; i < v.size(); i++) vals[i / per] += v.get(i);
-        for (int i = 0; i < n; i++) if (vals[i] > vals[peak]) peak = i;
-        return new RecapViews.Line(c, vals, peak);
-    }
 
     /** A month as a calendar, the longest run of days in a row lit; null for longer periods. */
     private static View streakCalendar(Context c, RecapStats.Report r) {
@@ -625,18 +603,12 @@ final class RecapStory extends FrameLayout {
             return l;
         });
 
-        // 2. the minutes, over the days drawn as a line of light
+        // 2. the minutes, on their own
         add(null, c -> {
             LinearLayout l = stage(c);
             LinearLayout g = lefted(c);
             g.addView(kicker(c, c.getString(R.string.rc_story_time_kicker)));
             g.addView(figure(c, Math.round(r.totalMs / 60_000.0), 92f, c.getString(R.string.rc_minutes_word), false), at(2, false));
-            View days = daysChart(c, r);
-            if (days != null) {
-                LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(130));
-                dl.topMargin = Ui.dp(34);
-                g.addView(days, dl);
-            }
             hero(l, g);
             return l;
         });
@@ -745,7 +717,7 @@ final class RecapStory extends FrameLayout {
             f.setClipChildren(false);
             boolean over = RecapIds.issues(r.period, System.currentTimeMillis());
             if (over) RecapIds.issue(c, r.period, personaIndex(r));
-            f.addView(new RecapHole(c, topTypes(r), typeScores(r), r.period.kind == RecapStats.YEAR,
+            f.addView(new RecapHole(c, topTypes(r), typeWeights(r), r.period.kind == RecapStats.YEAR,
                     c.getString(over ? R.string.rc_ids_added : R.string.rc_ids_later), persona[1],
                     c.getString(R.string.rc_story_diversity, Math.round(r.diversity * 100), RecapUi.pct(r.concentration))));
             return f;
@@ -868,27 +840,33 @@ final class RecapStory extends FrameLayout {
      * How strongly the period's figures fit each listener type, 0..1 (index into rc_personas): replayer, adventurer,
      * one-and-only, night owl, miracle morning, omnivore, heavy listener, trendsetter.
      */
-    static float[] typeScores(RecapStats.Report r) {
+    static float[] typeScores(RecapStats.Report r) { return typeScores(r, true); }
+
+    /** Like {@link #typeScores} but not capped at 1, so that strong fits still differ from each other (up to 3). */
+    static float[] typeWeights(RecapStats.Report r) { return typeScores(r, false); }
+
+    private static float[] typeScores(RecapStats.Report r, boolean cap) {
+        java.util.function.Function<Float, Float> fitF = v -> cap ? clamp01(v) : Math.max(0f, Math.min(3f, v));
         float[] s = new float[TYPES];
         long total = 0;
         for (long v : r.hourMs) total += v;
         float rs = r.repeatShare();
-        s[0] = Math.max(clamp01(rs / 0.35f), clamp01((r.mostRepeatedRun - 1) / 6f));
-        s[1] = clamp01(r.discoveryShare / 0.5f);
-        s[2] = clamp01((r.concentration - 0.3f) / 0.45f);
+        s[0] = Math.max(fitF.apply(rs / 0.35f), fitF.apply((r.mostRepeatedRun - 1) / 6f));
+        s[1] = fitF.apply(r.discoveryShare / 0.5f);
+        s[2] = fitF.apply((r.concentration - 0.3f) / 0.45f);
         if (r.exactEvents > 0 && total > 0) {
             long night = 0, morning = 0;
             for (int h : new int[]{22, 23, 0, 1, 2, 3}) night += r.hourMs[h];
             for (int h = 5; h <= 9; h++) morning += r.hourMs[h];
-            s[3] = clamp01(night / (float) total / 0.35f);
-            s[4] = clamp01(morning / (float) total / 0.3f);
+            s[3] = fitF.apply(night / (float) total / 0.35f);
+            s[4] = fitF.apply(morning / (float) total / 0.3f);
         }
-        s[5] = clamp01((r.diversity - 0.5f) / 0.4f);
+        s[5] = fitF.apply((r.diversity - 0.5f) / 0.4f);
         long end = Math.min(r.period.end, System.currentTimeMillis());
         float days = r.period.kind == RecapStats.ALL ? 0 : Math.max(1f, (end - r.period.start) / 86_400_000f);
-        s[6] = days == 0 ? 0.4f : clamp01(r.totalMs / days / 3_600_000f / 2.5f);
+        s[6] = days == 0 ? 0.4f : fitF.apply(r.totalMs / days / 3_600_000f / 2.5f);
         // only when enough of the listening has a known release year
-        if (r.recentShare >= 0) s[7] = clamp01(r.recentShare / 0.5f) * clamp01(r.knownYearShare / 0.3f);
+        if (r.recentShare >= 0) s[7] = fitF.apply(r.recentShare / 0.5f) * fitF.apply(r.knownYearShare / 0.3f);
         return s;
     }
 
@@ -956,6 +934,7 @@ final class RecapStory extends FrameLayout {
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         bl.topMargin = Ui.dp(6);
         bl.bottomMargin = Ui.dp(24);
+        bl.leftMargin = bl.rightMargin = -Ui.dp(40);   // the bubbles may float past the sides
         l.addView(new RecapFx.Bubbles(c, r.topArtists, 16), bl);
         return l;
     }

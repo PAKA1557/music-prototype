@@ -23,11 +23,20 @@ import android.widget.TextView;
  */
 final class RecapHole extends FrameLayout {
     /** Page length the story should give this page. */
-    static final long PAGE_MS = 18300;
+    static final long PAGE_MS = 20700;
 
     // the clock (ms from the first frame)
     private static final long HOLE_IN = 520, GREET0 = 320, GREET_STEP = 330, POP = 380, HOP = 360, SUMMON = 420;
-    private static final long DIVE0 = 3500, DIVE_STEP = 240, DIVE = 900;
+    private static final long DIVE0 = 5300, DIVE_STEP = 360, DIVE = 900;
+    /**
+     * They have just been summoned out of nowhere and find each other there: at SURPRISE they all notice one another
+     * and each takes it in its own way (a mark over the head), for FUSS, then they settle and look at the hole.
+     */
+    private static final long SURPRISE = 2900, FUSS = 1700;
+    /** What each type says over its head, and how late it notices (by type index). */
+    private static final String[] MARK = {"?", "!", "!", "?", "!!", "!", "!"};
+    private static final long[] LATE = {0, 60, 120, 520, 0, 90, 150};
+    private final float[] markX = new float[7], markY = new float[7], markA = new float[7], markS = new float[7];
     /**
      * The trendsetter, this app's own character, is not one of the seven: once they have all gone in she walks in
      * from the right looking at her phone, stops at the edge, takes a selfie with the hole (a flash), winks, and steps
@@ -171,13 +180,8 @@ final class RecapHole extends FrameLayout {
             runners[i] = rc;
             addView(rc, new LayoutParams(0, 0));
         }
-        // how much of each type the period was: every type's fit as a share of all of them, so the three add up to
-        // less than 100 and the best fit is not simply "100 %"
-        float all = 0;
-        for (float v : scores) all += Math.max(0f, v);
-
-        share = new int[3];
-        for (int i = 0; i < 3; i++) share[i] = all > 0 ? Math.round(Math.max(0f, scores[top[i]]) / all * 100) : 0;
+        // how much of each of the three best fits the period was: their weights split 100 between them
+        share = shares(top, scores);
         for (int i = 0; i < 3; i++) {
             TextView tag = Ui.text(c, c.getString(R.string.rc_rank_n, i + 1) + " " + typeNames[top[i]] + " · " + share[i] + "%", 12f, Ui.medium, RecapViews.SOFT);
             tag.setTag("keep");
@@ -216,6 +220,24 @@ final class RecapHole extends FrameLayout {
     private final String extra;
 
     /** The type's line, then the figures behind it on the next line. */
+    /** The three best fits' weights as whole percents adding up to exactly 100 (largest remainders round up). */
+    static int[] shares(int[] top, float[] weights) {
+        float all = 0;
+        float[] w = new float[3];
+        for (int i = 0; i < 3; i++) { w[i] = Math.max(0f, weights[top[i]]); all += w[i]; }
+        if (all <= 0) { w = new float[]{1, 1, 1}; all = 3; }
+        int[] out = new int[3];
+        float[] rest = new float[3];
+        int sum = 0;
+        for (int i = 0; i < 3; i++) { float v = w[i] / all * 100; out[i] = (int) Math.floor(v); rest[i] = v - out[i]; sum += out[i]; }
+        while (sum < 100) {
+            int b = 0;
+            for (int i = 1; i < 3; i++) if (rest[i] > rest[b]) b = i;
+            out[b]++; rest[b] = -1; sum++;
+        }
+        return out;
+    }
+
     private String joinNote(String note) { return extra == null || extra.isEmpty() ? note : note + "\n" + extra; }
 
     private static TextView text(Context c, String s, float sp, android.graphics.Typeface tf) {
@@ -323,6 +345,7 @@ final class RecapHole extends FrameLayout {
         drawSpace(cv, t);
         cv.restore();
         super.dispatchDraw(cv);
+        drawMarks(cv);
         // the selfie's flash
         float fl = (t - (OWN0 + WALK + LOOK + SELFIE / 2)) / 380f;
         if (fl > 0 && fl < 1) {
@@ -335,6 +358,67 @@ final class RecapHole extends FrameLayout {
     }
 
     // ------------------------------------------------------------------ the moves
+
+    /**
+     * Each type's own start at finding the others there, u ms after it notices: {lift (dp), turn (deg), width, height}.
+     * {@code dir} points towards the others (1: to the right).
+     */
+    private static float[] react(int k, float u, float dir) {
+        float[] r = {0, 0, 1, 1};
+        if (u < 0 || u > FUSS) return r;
+        float fade = 1 - smooth((u - FUSS * 0.7f) / (FUSS * 0.3f));
+        switch (k) {
+            case 0:   // the replayer: a double take, this way, that way, this way again
+                if (u < 1200) r[1] = ((int) (u / 300) % 2 == 0 ? 1 : -1) * 9 * dir;
+                break;
+            case 1:   // the adventurer: two eager hops towards them
+                if (u < 1120) r[0] = 20 * Math.abs((float) Math.sin(u / 560f * Math.PI * 2));
+                r[1] = 8 * dir;
+                break;
+            case 2:   // the one-and-only: stiffens, then leans away
+                if (u < 300) { r[2] = 0.95f; r[3] = 1.06f; }
+                else r[1] = -12 * dir * smooth((u - 300) / 300f);
+                break;
+            case 3:   // the night owl: late to notice, a small jump, then droops
+                if (u < 420) { r[0] = 12 * (float) Math.sin(u / 420f * Math.PI); }
+                else r[1] = 7 * dir * smooth((u - 420) / 500f);
+                break;
+            case 4:   // miracle morning: wide awake, a big jump straight up
+                if (u < 560) { float j = (float) Math.sin(u / 560f * Math.PI); r[0] = 46 * j; r[3] = 1 + 0.1f * j; r[2] = 1 - 0.06f * j; }
+                else if (u < 700) { float c = (u - 560) / 140f; r[3] = 1 - 0.12f * (float) Math.sin(c * Math.PI); r[2] = 1 + 0.08f * (float) Math.sin(c * Math.PI); }
+                break;
+            case 5:   // the omnivore: a wiggle, delighted
+                r[1] = 9 * (float) Math.sin(u / 70f) * (1 - u / FUSS);
+                r[0] = 4 * Math.abs((float) Math.sin(u / 140f));
+                break;
+            default:  // the heavy listener: trembles, squashed down
+                r[1] = 3 * (float) Math.sin(u / 28f);
+                r[2] = 1.06f; r[3] = 0.92f;
+                break;
+        }
+        r[0] *= fade; r[1] *= fade;
+        r[2] = 1 + (r[2] - 1) * fade; r[3] = 1 + (r[3] - 1) * fade;
+        return r;
+    }
+
+    /** The marks over their heads while they take each other in. */
+    private void drawMarks(Canvas cv) {
+        p.setShader(null);
+        p.setStyle(Paint.Style.FILL);
+        p.setTypeface(Ui.heavy);
+        p.setTextAlign(Paint.Align.CENTER);
+        for (int k = 0; k < 7; k++) {
+            if (markA[k] <= 0.01f || chars[k].getVisibility() != VISIBLE) continue;
+            float z = cam[0];
+            float X = cam[3] + (markX[k] - cam[1]) * z, Y = cam[4] + (markY[k] - cam[2]) * z;
+            p.setTextSize(fs[k] * 0.24f * z * markS[k]);
+            p.setShadowLayer(Ui.dpf(8), 0, 0, Ui.alpha(0xFFFFD66B, 0.8f * markA[k]));
+            p.setColor(Ui.alpha(0xFFFFF1C4, markA[k]));
+            cv.drawText(MARK[k], X, Y, p);
+        }
+        p.clearShadowLayer();
+        p.setTextAlign(Paint.Align.LEFT);
+    }
 
     private static float clamp(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
     private static float smooth(float v) { v = clamp(v); return v * v * (3 - 2 * v); }
@@ -403,6 +487,19 @@ final class RecapHole extends FrameLayout {
                 float k2 = smooth((t - g) / (float) SUMMON);
                 sx = sy = 0.97f + 0.03f * k2;
                 frame = t >= g + SUMMON && t < g + SUMMON + 900 ? GREET : STAND;
+                // then they find each other there, each in its own way
+                float dir = (float) Math.cos(a0) < 0 ? 1 : -1;
+                float u = t - SURPRISE - LATE[k];
+                float[] r = react(k, u, dir);
+                y -= r[0] * dp;
+                rot = r[1];
+                sx *= r[2]; sy *= r[3];
+                if (u >= 0 && u < FUSS * 0.8f) frame = GREET;
+                float ma = u < 0 ? 0 : u < 1000 ? 1 : 1 - smooth((u - 1000) / 300f);
+                markA[k] = ma;
+                markS[k] = clamp(outBack(u / 220f, 2.2f));
+                markX[k] = x;
+                markY[k] = y - s * FEET * 0.92f * sy;
             } else {
                 // a quick crouch, a pop up towards the viewer, and down into the hole: in it goes
                 float u = clamp((t - d) / (float) DIVE);
@@ -564,7 +661,7 @@ final class RecapHole extends FrameLayout {
         int slot = 0;
         for (int i = 0; i < rank; i++) if (i != f) slot++;
         float sc = 0.26f;
-        return new float[]{cx + (slot == 0 ? -1 : 1) * rx * 0.5f, cy - bigH * sc * 0.12f, sc, 1f};
+        return new float[]{cx + (slot == 0 ? -1 : 1) * rx * 0.5f, cy + bigH * sc * 0.1f, sc, 1f};
     }
 
     private void layoutTop3(long t, long end, float ty, float dp) {
