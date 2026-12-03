@@ -215,6 +215,13 @@ final class RecapStory extends FrameLayout {
         layer.setClipChildren(false);
         layer.setClipToPadding(false);
         LayoutParams cl = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        // the insets may not have reached this view (a parent can take them first): ask the window for the bars too,
+        // so text never ends up under the navigation bar
+        android.view.WindowInsets wi = getRootWindowInsets();
+        if (wi != null) {
+            topInset = Math.max(topInset, wi.getSystemWindowInsetTop() + Ui.dp(10));
+            bottomInset = Math.max(bottomInset, wi.getSystemWindowInsetBottom() + Ui.dp(16));
+        }
         cl.topMargin = topInset + Ui.dp(40);
         cl.bottomMargin = bottomInset;
         // tablets lying down (and other wide windows): the page keeps a phone's proportions in the middle, the
@@ -422,6 +429,15 @@ final class RecapStory extends FrameLayout {
         l.addView(f, lp);
     }
 
+    /** A cover and the words that go with it, kept together in the middle of the page. */
+    private static LinearLayout group(Context c, View cover) {
+        LinearLayout g = new LinearLayout(c);
+        g.setOrientation(LinearLayout.VERTICAL);
+        g.setClipChildren(false);
+        g.addView(cover, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return g;
+    }
+
     /** An object over a chart, as one middle (the chart may be null). */
     private static View withChart(View obj, View chart, int chartDp) {
         Context c = obj.getContext();
@@ -566,9 +582,10 @@ final class RecapStory extends FrameLayout {
             add(null, c -> {
                 LinearLayout l = stage(c);
                 l.addView(kicker(c, c.getString(R.string.rc_story_top_artist)));
-                middle(l, cover(c, a.art, true), 0);
-                l.addView(head(c, a.name, 38f));
-                l.addView(body(c, c.getString(R.string.rc_story_artist_time, RecapUi.minutes(a.ms), RecapUi.pct(r.artistShare(a)))), gap(8));
+                LinearLayout g = group(c, cover(c, a.art, true));
+                g.addView(head(c, a.name, 38f), gap(24));
+                g.addView(body(c, c.getString(R.string.rc_story_artist_time, RecapUi.minutes(a.ms), RecapUi.pct(r.artistShare(a)))), gap(8));
+                middle(l, g, 0);
                 return l;
             });
             nextArt = a.art;
@@ -582,10 +599,11 @@ final class RecapStory extends FrameLayout {
             add(null, c -> {
                 LinearLayout l = stage(c);
                 l.addView(kicker(c, c.getString(R.string.rc_story_top_track)));
-                middle(l, cover(c, s.art, false), 0);
-                l.addView(head(c, s.name, 34f));
-                if (s.sub != null) l.addView(body(c, s.sub), gap(2));
-                l.addView(body(c, c.getString(R.string.rc_story_track_plays, s.plays)), gap(10));
+                LinearLayout g = group(c, cover(c, s.art, false));
+                g.addView(head(c, s.name, 34f), gap(24));
+                if (s.sub != null) g.addView(body(c, s.sub), gap(2));
+                g.addView(body(c, c.getString(R.string.rc_story_track_plays, s.plays)), gap(10));
+                middle(l, g, 0);
                 return l;
             });
             if (r.topTracks.size() >= 3) { nextArt = s.art; add(null, c -> rankPage(c, c.getString(R.string.recap_top_tracks), r.topTracks, false, r.uniqueTracks)); }
