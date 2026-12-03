@@ -37,6 +37,20 @@ final class MlKitTranslate {
 
     static boolean wifiOnly(Context c) { return MainActivity.prefs(c).getBoolean(PREF_WIFI_ONLY, true); }
 
+    /** On Wi-Fi (or another unmetered network) right now? */
+    static boolean onWifi(Context c) {
+        try {
+            android.net.ConnectivityManager cm = c.getSystemService(android.net.ConnectivityManager.class);
+            android.net.NetworkCapabilities nc = cm == null ? null : cm.getNetworkCapabilities(cm.getActiveNetwork());
+            return nc != null && (nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+                    || nc.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED));
+        } catch (Throwable t) { return false; }
+    }
+
+    private static boolean downloaded(String lang) throws Exception {
+        return Tasks.await(RemoteModelManager.getInstance().isModelDownloaded(new TranslateRemoteModel.Builder(lang).build()), 10, TimeUnit.SECONDS);
+    }
+
     /** Translates src (source language guessed from its script) into target; null if it can't. Worker thread. */
     static List<String> translate(Context c, List<String> src, String target) throws Exception {
         String s = TranslateLanguage.fromLanguageTag(LyricsTranslate.guessLang(src));
@@ -46,7 +60,11 @@ final class MlKitTranslate {
         Translator tr = Translation.getClient(new TranslatorOptions.Builder().setSourceLanguage(s).setTargetLanguage(t).build());
         try {
             DownloadConditions.Builder dc = new DownloadConditions.Builder();
-            if (wifiOnly(c)) dc.requireWifi();
+            if (wifiOnly(c)) {
+                // a model still to download and no Wi-Fi: say so now instead of waiting for Wi-Fi
+                if (!onWifi(c) && !(downloaded(s) && downloaded(t))) return null;
+                dc.requireWifi();
+            }
             // first use of a language: the model download (it keeps going in the background if this times out)
             Tasks.await(tr.downloadModelIfNeeded(dc.build()), 90, TimeUnit.SECONDS);
             List<String> out = new ArrayList<>(src.size());

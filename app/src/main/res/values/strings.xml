@@ -492,6 +492,11 @@
     <string name="mt_engine">Translation engine</string>
     <string name="mt_engine_off">Off</string>
     <string name="mt_engine_device">On-device translation</string>
+    <string name="lyr_translate">Translate</string>
+    <string name="lyr_translating">Translating…</string>
+    <string name="mt_failed">Couldn\'t translate these lyrics.</string>
+    <string name="mt_need_wifi">The translation model downloads on Wi-Fi. Connect to Wi-Fi, or allow other networks in Settings → Lyrics.</string>
+    <string name="mt_need_key">Enter the key for the translation engine in Settings → Lyrics.</string>
     <string name="mt_engine_mlkit">On-device translation (ML Kit)</string>
     <string name="mt_mlkit_wifi">Download models on Wi-Fi only</string>
     <string name="mt_mlkit_models">Downloaded models</string>
@@ -503,7 +508,7 @@
     <string name="mt_key_help_google">Your own Google Cloud Translation API key. Stored encrypted and sent only to Google.</string>
     <string name="mt_key_help_papago">From NAVER Cloud Platform (Papago Translation). Stored encrypted and sent only to NAVER Cloud.</string>
     <string name="mt_device_unavailable">This phone has no on-device translation service, so nothing will be translated. Choose another engine.</string>
-    <string name="mt_note">Off by default. When on, lyrics lines whose source has no translation of their own are machine-translated into the app\'s language and shown under each line. On-device translation keeps everything on the phone; DeepL, Google and Papago send the lyrics text to that service with your own key. YouTube Music\'s in-app lyrics translation has no public API, so it can\'t be used here.</string>
+    <string name="mt_note">Lyrics open without translations. The Translate button above the seek bar shows translations under each line: the source\'s own if it has them, otherwise a machine translation into the app\'s language with the engine chosen here. ML Kit and on-device translation keep everything on the phone; DeepL, Google and Papago send the lyrics text to that service with your own key. YouTube Music\'s in-app lyrics translation has no public API, so it can\'t be used here.</string>
     <string name="diag_group">Diagnostics</string>
     <string name="frame_meter">Frame measurement</string>
     <string name="frame_meter_note">Records how long each frame takes on each screen. Turn on, use the app as usual, then check the result.</string>

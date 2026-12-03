@@ -31,8 +31,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Lyrics machine translation (9.5.31, off by default). Only lines of lyrics whose source has no translation of its
- * own are translated, into the app's language, and they are labelled as machine translation.
+ * Lyrics machine translation. Runs only when the translate button under the lyrics is pressed (mod; it was a
+ * settings switch before), and only for lyrics whose source has no translation of its own, into the app's language.
  *  • device — Android's on-device translation (android.view.translation, Android 12+). Whether a phone has a
  *             translation service, and for which languages, depends on the phone; nothing leaves the device.
  *  • mlkit  — Google ML Kit inside the app (mod, MlKitTranslate): works without the phone's service or a key;
@@ -45,16 +45,16 @@ final class LyricsTranslate {
 
     static final String PREF_ENGINE = "lyr_mt_engine";
     static final String OFF = "off", DEVICE = "device", MLKIT = "mlkit", DEEPL = "deepl", GOOGLE = "google", PAPAGO = "papago";
-    static final String[] ENGINES = {OFF, DEVICE, MLKIT, DEEPL, GOOGLE, PAPAGO};
+    /** Engines offered in settings; the translate button decides when to translate, so there is no "off" (mod). */
+    static final String[] ENGINES = {MLKIT, DEVICE, DEEPL, GOOGLE, PAPAGO};
     static final String KEY_DEEPL = "mt_deepl_key", KEY_GOOGLE = "mt_google_key", KEY_PAPAGO_ID = "mt_papago_id", KEY_PAPAGO_SECRET = "mt_papago_secret";
 
     static String engine(Context c) {
         if (c == null) c = Img.appContext;
-        if (c == null) return OFF;
-        return MainActivity.prefs(c).getString(PREF_ENGINE, OFF);
+        if (c == null) return MLKIT;
+        String e = MainActivity.prefs(c).getString(PREF_ENGINE, MLKIT);
+        return OFF.equals(e) ? MLKIT : e;   // "off" from before the translate button: ML Kit
     }
-
-    static boolean enabled(Context c) { return !OFF.equals(engine(c)); }
 
     static String engineName(Context c, String e) {
         switch (e) {
