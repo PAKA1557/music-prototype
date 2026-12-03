@@ -2098,6 +2098,13 @@ final class NowPlaying extends FrameLayout {
         e.add(new GlassMenu.Entry(c.getString(R.string.set_lyrics), Icons.LYRICS, false, () -> setPanel(1)));
         if (panel == 1 && t.id != null) {
             long curOff = Lyrics.syncOffsetMs(c, t.id);
+            // where these lyrics came from, and whether the offset is the song's own or its source's usual one
+            Lyrics.Result lr = lyrics.result();
+            if (lr != null && lr.source != null && !lr.source.isEmpty()) {
+                String src = c.getString(R.string.lyrics_from, lr.source);
+                if (!Lyrics.hasOwnOffset(c, t.id) && curOff != 0) src += " · " + c.getString(R.string.lyrics_source_usual, String.format(java.util.Locale.US, "%+.2fs", curOff / 1000f));
+                e.add(new GlassMenu.Entry(src, Icons.INFO, false, () -> {}));
+            }
             e.add(new GlassMenu.Entry(c.getString(R.string.lyrics_sync_offset) + " -0.25s (" + String.format(java.util.Locale.US, "%+.2fs", curOff / 1000f) + ")", Icons.CLOCK, false, () -> {
                 Lyrics.setSyncOffsetMs(c, t.id, curOff - 250L);
                 lyrics.invalidate();

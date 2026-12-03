@@ -321,6 +321,8 @@
     <string name="exp_because">%1$s をよく聴くあなたへ</string>
     <string name="exp_fresh_tracks">おすすめのトラック</string>
     <string name="exp_discover_albums">好みのアルバム</string>
+    <string name="lyrics_from">歌詞の出典: %1$s</string>
+    <string name="lyrics_source_usual">出典の既定値 %1$s</string>
     <string name="lyrics_sync_offset">同期微調整</string>
     <string name="lyrics_bt_timing">Bluetoothタイミング (全曲)</string>
     <string name="lyrics_ko_trans">韓国語訳字幕を表示</string>

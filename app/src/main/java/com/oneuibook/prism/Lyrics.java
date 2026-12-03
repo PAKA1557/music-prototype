@@ -190,6 +190,10 @@ final class Lyrics {
         return sourceOffsetMs(c, sourceOf(trackId));
     }
 
+    static boolean hasOwnOffset(Context c, String trackId) {
+        return c != null && trackId != null && MainActivity.prefs(c).contains("lyr_off_" + trackId);
+    }
+
     /** The lyric source of a song whose lyrics are loaded ("lrclib", "netease" ...), null when not known. */
     static String sourceOf(String trackId) {
         Result r;

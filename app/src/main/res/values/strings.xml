@@ -321,6 +321,8 @@
     <string name="exp_because">Because you listen to %1$s</string>
     <string name="exp_fresh_tracks">Recommended tracks</string>
     <string name="exp_discover_albums">Albums for your taste</string>
+    <string name="lyrics_from">Lyrics: %1$s</string>
+    <string name="lyrics_source_usual">source\'s usual %1$s</string>
     <string name="lyrics_sync_offset">Sync offset</string>
     <string name="lyrics_bt_timing">Bluetooth timing (all songs)</string>
     <string name="lyrics_ko_trans">Show Korean subtitle track</string>
