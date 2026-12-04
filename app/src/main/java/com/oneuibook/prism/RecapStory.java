@@ -566,14 +566,16 @@ final class RecapStory extends FrameLayout {
      * The column in the middle of the page, its parts coming into focus one after another (the page's own rise-in
      * leaves it alone).
      */
-    private static void hero(LinearLayout l, LinearLayout g) {
+    private static void hero(LinearLayout l, LinearLayout g) { hero(l, g, 0); }
+
+    private static void hero(LinearLayout l, LinearLayout g, long after) {
         middle(l, g, 0);
         l.getChildAt(l.getChildCount() - 1).setTag("own");
         for (int k = 0; k < g.getChildCount(); k++) {
             View v = g.getChildAt(k);
             v.setTranslationY(Ui.dpf(10));
-            v.animate().translationY(0).setStartDelay(150L + k * 220L).setDuration(800).setInterpolator(Ui.DECEL).start();
-            RecapViews.focusIn(v, 150L + k * 220L, 800);
+            v.animate().translationY(0).setStartDelay(after + 150L + k * 220L).setDuration(800).setInterpolator(Ui.DECEL).start();
+            RecapViews.focusIn(v, after + 150L + k * 220L, 800);
         }
     }
 
@@ -604,10 +606,13 @@ final class RecapStory extends FrameLayout {
             View cov = firstArt != null ? RecapViews.coverHero(c, firstArt, false, 0.6f) : coverMosaic(c, r);
             if (cov != null) g.addView(cov, at(0, true));
             g.addView(cText(kicker(c, c.getString(R.string.rc_story_intro_kicker))), at(cov != null ? 34 : 0, true));
-            g.addView(cText(head(c, per, 58f)), at(6, true));
+            View year = cText(head(c, per, 58f));
+            g.addView(year, at(6, true));
             String range = RecapUi.range(r.period);
             if (!range.isEmpty()) g.addView(cText(body(c, range)), at(8, true));
-            hero(l, g);
+            // specks pour down and are drawn into where the year will stand; then the page comes into focus
+            hero(l, g, RecapIntake.ARRIVE - 150);
+            RecapIntake.play(l, year);
             return l;
         });
 

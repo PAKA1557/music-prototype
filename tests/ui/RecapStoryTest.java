@@ -163,6 +163,20 @@ public class RecapStoryTest {
         Method show = RecapStory.class.getDeclaredMethod("show", MainActivity.class, RecapStats.Report.class, RecapArt.Look.class);
         show.setAccessible(true);
         show.invoke(null, a, r, look);
+        if (pre.equals("rs")) {
+            View d = a.getWindow().getDecorView();
+            int w = d.getWidth(), h = d.getHeight();
+            RecapIntake in = new RecapIntake(w, h, w / 2f, h * 0.45f);
+            in.setBounds(0, 0, w, h);
+            for (int at = 200; at <= 1800; at += 200) {
+                Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                Canvas cv = new Canvas(b);
+                cv.drawColor(0xFF3A3346);
+                in.t = at;
+                in.draw(cv);
+                try (java.io.FileOutputStream o = new java.io.FileOutputStream(new File(OUT, "intake_" + at + ".png"))) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
+            }
+        }
         idle(900);
         RecapStory s = null;
         for (int i = 0; i < a.root.getChildCount(); i++) if (a.root.getChildAt(i) instanceof RecapStory) s = (RecapStory) a.root.getChildAt(i);
