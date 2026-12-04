@@ -60,7 +60,74 @@ public class RecapStoryTest {
         return null;
     }
 
-    @Test public void storyPages() throws Exception { story("ko-w393dp-h852dp-xxhdpi", "rs", true); }
+    @Test public void storyPages() throws Exception {
+        RecapThemes.forcedTheme = RecapThemes.REPLAY;
+        try { story("ko-w393dp-h852dp-xxhdpi", "rs", true); }
+        finally { RecapThemes.forcedTheme = -1; }
+    }
+
+    /** Renders key slides across all four Recap themes and checks random selection + live theme switching. */
+    @Test public void allThemes() throws Exception {
+        // random picker never repeats the exact same theme twice in a row
+        RecapThemes.forcedTheme = -1;
+        int prev = RecapThemes.pickTheme();
+        for (int k = 0; k < 20; k++) {
+            int next = RecapThemes.pickTheme();
+            assertTrue("random theme in range", next >= 0 && next < RecapThemes.COUNT);
+            assertTrue("random theme does not repeat immediately", next != prev);
+            prev = next;
+        }
+
+        RuntimeEnvironment.setQualifiers("ko-w393dp-h852dp-xxhdpi");
+        MainActivity a = Robolectric.buildActivity(MainActivity.class, new Intent(Intent.ACTION_MAIN)).setup().visible().get();
+        idle(500);
+        RecapStats.Report r = sampleReport();
+        RecapArt.Look look = RecapArt.look(a, r, System.currentTimeMillis());
+        Method show = RecapStory.class.getDeclaredMethod("show", MainActivity.class, RecapStats.Report.class, RecapArt.Look.class);
+        show.setAccessible(true);
+        Method go = RecapStory.class.getDeclaredMethod("go", int.class);
+        go.setAccessible(true);
+        java.lang.reflect.Field pf = RecapStory.class.getDeclaredField("pages");
+        pf.setAccessible(true);
+
+        try {
+            for (int th = 0; th < RecapThemes.COUNT; th++) {
+                RecapThemes.forcedTheme = th;
+                show.invoke(null, a, r, look);
+                idle(600);
+                RecapStory s = null;
+                for (int i = a.root.getChildCount() - 1; i >= 0; i--) {
+                    if (a.root.getChildAt(i) instanceof RecapStory) { s = (RecapStory) a.root.getChildAt(i); break; }
+                }
+                assertTrue("story open for theme " + th, s != null && s.theme() == th);
+                int n = ((java.util.List<?>) pf.get(s)).size();
+                int[] picks = {0, 1, 2, 3, 4, 6, 7, n - 1};
+                String tag = "th_" + RecapThemes.code(th) + "_";
+                for (int idx : picks) {
+                    if (idx < 0 || idx >= n) continue;
+                    go.invoke(s, idx);
+                    idle(1800);
+                    shot(a, tag + String.format("%02d", idx));
+                    if (idx == 3) {
+                        View pick = findText(s, r.topArtists.get(2).name);
+                        assertTrue("quiz choice clickable in theme " + th, pick != null);
+                        ((View) pick.getParent()).performClick();
+                        idle(600);
+                    }
+                }
+                if (th == RecapThemes.WRAPPED) {
+                    int before = s.theme();
+                    s.cycleTheme();
+                    idle(500);
+                    assertTrue("cycleTheme advances", s.theme() == (before + 1) % RecapThemes.COUNT);
+                }
+                s.close();
+                idle(400);
+            }
+        } finally {
+            RecapThemes.forcedTheme = -1;
+        }
+    }
 
     /** The art-coloured background for a few kinds of cover, with a page's worth of text on it. */
     @Test public void auraSamples() throws Exception {
@@ -104,14 +171,19 @@ public class RecapStoryTest {
     }
 
     /** Galaxy Tab S10+ class screens (about 1333 x 834 dp), lying down and standing up. */
-    @Test public void storyTabletLandscape() throws Exception { story("ko-w1333dp-h834dp-mdpi", "tabL_", false); }
+    @Test public void storyTabletLandscape() throws Exception {
+        RecapThemes.forcedTheme = RecapThemes.REPLAY;
+        try { story("ko-w1333dp-h834dp-mdpi", "tabL_", false); }
+        finally { RecapThemes.forcedTheme = -1; }
+    }
 
-    @Test public void storyTabletPortrait() throws Exception { story("ko-w834dp-h1333dp-mdpi", "tabP_", false); }
+    @Test public void storyTabletPortrait() throws Exception {
+        RecapThemes.forcedTheme = RecapThemes.REPLAY;
+        try { story("ko-w834dp-h1333dp-mdpi", "tabP_", false); }
+        finally { RecapThemes.forcedTheme = -1; }
+    }
 
-    private void story(String qualifiers, String pre, boolean all) throws Exception {
-        RuntimeEnvironment.setQualifiers(qualifiers);
-        MainActivity a = Robolectric.buildActivity(MainActivity.class, new Intent(Intent.ACTION_MAIN)).setup().visible().get();
-        idle(600);
+    private static RecapStats.Report sampleReport() {
         RecapStats.Report r = new RecapStats.Report();
         java.util.Calendar cal = java.util.Calendar.getInstance();
         r.period = RecapStats.month(cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH) + 1);
@@ -131,6 +203,15 @@ public class RecapStoryTest {
         String[] ms = {"2026-09", "2026-10", "2026-11", "2026-12"};
         for (int i = 0; i < ms.length; i++) { java.util.List<RecapStats.Rank> l = new java.util.ArrayList<>(); l.add(rank(artists[(i * 3) % artists.length], null, 9, 3_600_000L)); r.monthlyArtists.put(ms[i], l); }
         r.discoveryShare = 0.42f; r.diversity = 0.7f; r.concentration = 0.5f;
+        return r;
+    }
+
+    private void story(String qualifiers, String pre, boolean all) throws Exception {
+        RuntimeEnvironment.setQualifiers(qualifiers);
+        MainActivity a = Robolectric.buildActivity(MainActivity.class, new Intent(Intent.ACTION_MAIN)).setup().visible().get();
+        idle(600);
+        RecapStats.Report r = sampleReport();
+        String[] artists = {"MyGO!!!!!", "NewJeans", "aespa"};
         // the period's playlist: made once, then refreshed in place, most played first
         RecapStats.Report pr = new RecapStats.Report();
         pr.period = r.period;
