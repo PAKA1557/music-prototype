@@ -63,6 +63,76 @@ final class RecapThemes {
     static final int VINYL_BG = 0xFF171411;
     static final int VINYL_TEXT = 0xFFF5EFE6;
 
+    // Luminous display accents (YouTube Music Recap thermal/sonar inspired + vibrant slide highlights)
+    static final int NEON_LIME = 0xFFDCF888;
+    static final int PERIWINKLE = 0xFFA6A6FF;
+    static final int PEACH = 0xFFFFAD87;
+    static final int ICE_SKY = 0xFF7DD3FC;
+    static final int HOT_ROSE = 0xFFFF88B8;
+    static final int GOLD_CREAM = 0xFFFDE68A;
+    static final int EMERALD = 0xFF6EE7B7;
+
+    // ------------------------------------------------------------------ bundled Korean display fonts & glow
+
+    private static Typeface tfChunky, tfHeavy, tfGeo, tfRound, tfSerif;
+
+    private static Typeface loadFont(Context c, int resId, Typeface fallback) {
+        if (c == null) return fallback;
+        try {
+            Typeface t = c.getResources().getFont(resId);
+            return t != null ? t : fallback;
+        } catch (Throwable ignored) {
+            return fallback;
+        }
+    }
+
+    /** Chunky bubbly display (BagelFatOne) — luminous hero numbers like YouTube Music Recap. */
+    static Typeface fontChunky(Context c) {
+        if (tfChunky == null) tfChunky = loadFont(c, R.font.recap_chunky, Ui.heavy);
+        return tfChunky;
+    }
+
+    /** Ultra-black poster display (BlackHanSans) — bold punchy headlines & big stats. */
+    static Typeface fontHeavy(Context c) {
+        if (tfHeavy == null) tfHeavy = loadFont(c, R.font.recap_heavy, Ui.heavy);
+        return tfHeavy;
+    }
+
+    /** Bold geometric display (DoHyeon) — crisp kinetic poster typography for Wrapped. */
+    static Typeface fontGeo(Context c) {
+        if (tfGeo == null) tfGeo = loadFont(c, R.font.recap_geo, Ui.heavy);
+        return tfGeo;
+    }
+
+    /** Soft rounded handcrafted display (Jua) — warm friendly Scrapbook typography. */
+    static Typeface fontRound(Context c) {
+        if (tfRound == null) tfRound = loadFont(c, R.font.recap_round, Ui.bold);
+        return tfRound;
+    }
+
+    /** Refined Korean editorial serif (SongMyung) — analog album liner & Vinyl typography. */
+    static Typeface fontSerif(Context c) {
+        if (tfSerif == null) tfSerif = loadFont(c, R.font.recap_serif, Typeface.SERIF);
+        return tfSerif;
+    }
+
+    /** Theme-signature headline typeface. */
+    static Typeface titleFont(Context c, int theme) {
+        switch (theme) {
+            case WRAPPED: return fontGeo(c);
+            case SCRAPBOOK: return fontRound(c);
+            case VINYL: return fontSerif(c);
+            default: return fontHeavy(c);
+        }
+    }
+
+    /** Applies a vivid color plus soft luminous halo glow (matching thermal/sonar display numerals). */
+    static TextView glow(TextView tv, int color, float radiusDp) {
+        tv.setTextColor(color);
+        tv.setShadowLayer(Ui.dpf(radiusDp), 0f, 0f, Ui.alpha(color, 0.72f));
+        return tv;
+    }
+
     /** Picks a random theme different from the previous open (or {@link #forcedTheme} in tests). */
     static int pickTheme() {
         if (forcedTheme >= 0 && forcedTheme < COUNT) return forcedTheme;
@@ -85,7 +155,7 @@ final class RecapThemes {
     // ------------------------------------------------------------------ background specs & animated backdrop
 
     static final class BgSpec {
-        final int style;     // 0 none (use aura), 1 wrapped, 2 scrapbook, 3 vinyl
+        final int style;     // 0 none (use aura), 1 wrapped, 2 scrapbook, 3 vinyl, 4 thermal, 5 sonar
         final int variant;   // palette/pattern index
         final String watermark;
         final boolean darkInk;
@@ -106,23 +176,28 @@ final class RecapThemes {
 
     static BgSpec scrapbookBg(int variant) { return new BgSpec(2, variant, null, false); }
     static BgSpec vinylBg(int variant) { return new BgSpec(3, variant, null, false); }
+    /** Dark grainy canvas with iridescent top/bottom thermal aurora plumes (YouTube Music Recap mood). */
+    static BgSpec thermalBg(int variant) { return new BgSpec(4, variant, null, false); }
+    /** Dark grainy canvas with sweeping concentric blurred sonar waves (YouTube Music Recap mood). */
+    static BgSpec sonarBg(int variant) { return new BgSpec(5, variant, null, false); }
 
     /**
      * Full-bleed themed backdrop placed directly over {@link RecapAura}. Smoothly fades out when entering the Blue
-     * Hole (or Replay theme) so {@link RecapAura} takes over seamlessly.
+     * Hole (or plain Replay aura slides) so {@link RecapAura} takes over seamlessly.
      */
     static final class Backdrop extends View {
         private BgSpec spec;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
+        private final RectF oval = new RectF();
         private final long born = android.os.SystemClock.uptimeMillis();
         long at = -1;
 
         Backdrop(Context c) {
             super(c);
             setAlpha(0f);
-            tp.setTypeface(Ui.heavy);
+            tp.setTypeface(fontGeo(c));
         }
 
         void show(BgSpec next, boolean immediate) {
@@ -150,50 +225,123 @@ final class RecapThemes {
             if (s.style == 1) drawWrapped(cv, w, h, t, s.variant, s.watermark);
             else if (s.style == 2) drawScrapbook(cv, w, h, t, s.variant);
             else if (s.style == 3) drawVinyl(cv, w, h, t, s.variant);
+            else if (s.style == 4) drawThermal(cv, w, h, t, s.variant);
+            else if (s.style == 5) drawSonar(cv, w, h, t, s.variant);
             if (at < 0 && getAlpha() > 0.01f) postInvalidateDelayed(33);
         }
 
         private void drawWrapped(Canvas cv, float w, float h, float t, int v, String wm) {
-            int base, blob1, blob2;
-            boolean darkDots = true;
-            switch (v % 6) {
-                case 0: base = LIME; blob1 = PINK; blob2 = VIOLET; break;
-                case 1: base = CORAL; blob1 = YELLOW; blob2 = 0xFFFF2E7A; break;
-                case 2: base = VIOLET; blob1 = PINK; blob2 = 0xFF00D4FF; darkDots = false; break;
-                case 3: base = CREAM; blob1 = CORAL; blob2 = VIOLET; break;
-                case 4: base = 0xFF121218; blob1 = 0xFF2828FF; blob2 = PINK; darkDots = false; break;
-                default: base = YELLOW; blob1 = CORAL; blob2 = 0xFF16A34A; break;
-            }
-            cv.drawColor(base);
+            int pat = Math.abs(v) % 6;
             float drift = (float) Math.sin(t * 0.55f) * Ui.dpf(10);
             float drift2 = (float) Math.cos(t * 0.45f) * Ui.dpf(12);
             p.setShader(null);
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(v % 6 == 3 ? Ui.alpha(blob1, 0.72f) : blob1);
-            cv.drawCircle(w * 0.96f + drift, h * 0.14f + drift2, w * 0.42f, p);
-            p.setColor(v % 6 == 3 ? Ui.alpha(blob2, 0.65f) : blob2);
-            cv.drawCircle(w * 0.06f - drift, h * 0.88f - drift2, w * 0.36f, p);
+            boolean darkDots = pat == 0 || pat == 1 || pat == 3 || pat == 5;
 
-            // Subtle crisp halftone dot matrix
-            p.setColor(darkDots ? 0x1A000000 : 0x1AFFFFFF);
-            float step = Ui.dpf(18);
-            for (float y = step * 0.5f; y < h; y += step) {
-                float off = ((int) (y / step) % 2 == 0) ? 0 : step * 0.5f;
-                for (float x = off; x < w; x += step) {
-                    cv.drawCircle(x, y, Ui.dpf(1.5f), p);
+            if (pat == 0) {
+                // Kinetic checkerboard corners + bold magenta diagonal slash on acid lime
+                cv.drawColor(LIME);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(PINK);
+                path.reset();
+                path.moveTo(-20, h * 0.72f + drift * 0.4f);
+                path.lineTo(w + 20, h * 0.50f - drift * 0.3f);
+                path.lineTo(w + 20, h * 0.64f - drift * 0.3f);
+                path.lineTo(-20, h * 0.86f + drift * 0.4f);
+                path.close();
+                cv.drawPath(path, p);
+                float sq = Ui.dpf(26);
+                p.setColor(0x22111111);
+                for (int r = 0; r < 5; r++) {
+                    for (int c = 0; c < 5; c++) {
+                        if ((r + c) % 2 == 0) {
+                            cv.drawRect(w - (c + 1) * sq, r * sq, w - c * sq, (r + 1) * sq, p);
+                            cv.drawRect(c * sq, h - (r + 1) * sq, (c + 1) * sq, h - r * sq, p);
+                        }
+                    }
                 }
+            } else if (pat == 1) {
+                // Warm coral with bold geometric wedge + giant watermark typography
+                cv.drawColor(CORAL);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(YELLOW);
+                path.reset();
+                path.moveTo(w * 0.58f + drift, 0);
+                path.lineTo(w, 0);
+                path.lineTo(w, h * 0.34f + drift2);
+                path.close();
+                cv.drawPath(path, p);
+                p.setColor(0xFFFF2E7A);
+                path.reset();
+                path.moveTo(0, h * 0.76f - drift);
+                path.lineTo(w * 0.48f, h);
+                path.lineTo(0, h);
+                path.close();
+                cv.drawPath(path, p);
+            } else if (pat == 2) {
+                // Electric violet with crisp off-center concentric op-art target rings
+                cv.drawColor(VIOLET);
+                p.setStyle(Paint.Style.STROKE);
+                float cx = w * 0.86f + drift * 0.6f, cy = h * 0.22f + drift2 * 0.5f;
+                for (int i = 1; i <= 7; i++) {
+                    p.setStrokeWidth(Ui.dpf(i % 2 == 0 ? 10f : 3f));
+                    p.setColor(i % 2 == 0 ? 0x33FF3B8B : 0x3300E5FF);
+                    cv.drawCircle(cx, cy, w * (0.14f * i), p);
+                }
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0x28C8FF2E);
+                cv.drawCircle(w * 0.08f - drift, h * 0.90f, w * 0.28f, p);
+            } else if (pat == 3) {
+                // Swiss editorial cream with crisp graph-paper grid & coral top band
+                cv.drawColor(CREAM);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Ui.dpf(0.8f));
+                p.setColor(0x16111111);
+                float cell = Ui.dpf(34);
+                for (float x = cell; x < w; x += cell) cv.drawLine(x, 0, x, h, p);
+                for (float y = cell; y < h; y += cell) cv.drawLine(0, y, w, y, p);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(CORAL);
+                cv.drawRect(0, h * 0.88f, w, h, p);
+                p.setColor(VIOLET);
+                cv.drawRect(w * 0.68f, h * 0.88f, w, h, p);
+            } else if (pat == 4) {
+                // Deep obsidian with angled neon cyber-ribbons
+                cv.drawColor(0xFF0E0E16);
+                p.setStyle(Paint.Style.STROKE);
+                int[] cols = {0x44C8FF2E, 0x44FF3B8B, 0x4438BDF8};
+                for (int i = 0; i < 6; i++) {
+                    p.setStrokeWidth(Ui.dpf(i % 2 == 0 ? 18f : 4f));
+                    p.setColor(cols[i % cols.length]);
+                    float y = h * (0.12f + i * 0.16f) + (i % 2 == 0 ? drift : -drift);
+                    cv.drawLine(-40, y + h * 0.10f, w + 40, y - h * 0.10f, p);
+                }
+            } else {
+                // Acid yellow with bold stepped zig-zag color waves top & bottom
+                cv.drawColor(YELLOW);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(CORAL);
+                path.reset();
+                path.moveTo(0, 0);
+                path.lineTo(w, 0);
+                int segs = 6;
+                float sw = w / segs;
+                for (int i = segs; i >= 0; i--) {
+                    float yy = h * (i % 2 == 0 ? 0.15f : 0.09f) + drift * 0.35f;
+                    path.lineTo(i * sw, yy);
+                }
+                path.close();
+                cv.drawPath(path, p);
+                p.setColor(0xFF16A34A);
+                path.reset();
+                path.moveTo(0, h);
+                for (int i = 0; i <= segs; i++) {
+                    float yy = h * (i % 2 == 0 ? 0.86f : 0.92f) - drift * 0.35f;
+                    path.lineTo(i * sw, yy);
+                }
+                path.lineTo(w, h);
+                path.close();
+                cv.drawPath(path, p);
             }
-
-            // Bold diagonal graphic accent stripe
-            p.setColor(darkDots ? 0x12000000 : 0x14FFFFFF);
-            path.reset();
-            float y0 = h * 0.68f + drift * 0.4f;
-            path.moveTo(-20, y0);
-            path.lineTo(w + 20, y0 - h * 0.16f);
-            path.lineTo(w + 20, y0 - h * 0.08f);
-            path.lineTo(-20, y0 + h * 0.08f);
-            path.close();
-            cv.drawPath(path, p);
 
             // Giant repeating background watermark text (e.g. total minutes)
             if (wm != null && !wm.isEmpty()) {
@@ -210,34 +358,56 @@ final class RecapThemes {
         }
 
         private void drawScrapbook(Canvas cv, float w, float h, float t, int v) {
+            int pat = Math.abs(v) % 4;
             int[][] grads = {
                     {0xFF1D1333, 0xFF331546, 0xFF111827},   // plum dusk
-                    {0xFF0E182E, 0xFF1D245A, 0xFF0B1120},   // midnight cobalt
-                    {0xFF2B1228, 0xFF441838, 0xFF111426},   // burgundy velvet
-                    {0xFF0D2426, 0xFF153746, 0xFF0D1422},   // deep emerald
+                    {0xFF0E182E, 0xFF1D245A, 0xFF0B1120},   // midnight notebook
+                    {0xFF2B1228, 0xFF441838, 0xFF111426},   // velvet paper-cut
+                    {0xFF0D2426, 0xFF153746, 0xFF0D1422},   // forest film-strip
             };
-            int[] g = grads[Math.abs(v) % grads.length];
+            int[] g = grads[pat];
             p.setColor(0xFFFFFFFF);
             p.setStyle(Paint.Style.FILL);
             p.setShader(new LinearGradient(0, 0, w * 0.4f, h, g, new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
             cv.drawRect(0, 0, w, h, p);
 
-            // Soft glowing jewel bokeh orbs
-            int[] glowCols = {0xFFEC4899, 0xFF38BDF8, 0xFFF59E0B, 0xFF34D399};
-            int c1 = glowCols[Math.abs(v) % glowCols.length];
-            int c2 = glowCols[(Math.abs(v) + 1) % glowCols.length];
-            float rx = w * (0.82f + 0.06f * (float) Math.sin(t * 0.35f));
-            float ry = h * (0.18f + 0.04f * (float) Math.cos(t * 0.28f));
-            drawGlow(cv, c1, rx, ry, w * 0.65f, 0.36f);
-            drawGlow(cv, c2, w * 0.15f, h * 0.85f, w * 0.62f, 0.28f);
-
-            // Subtle magazine ring motif
-            p.setShader(null);
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(Ui.dpf(1f));
-            p.setColor(0x1AFFFFFF);
-            cv.drawCircle(w * 0.5f, h * 0.44f, w * 0.44f, p);
-            cv.drawCircle(w * 0.5f, h * 0.44f, w * 0.58f, p);
+            if (pat == 0) {
+                float rx = w * (0.82f + 0.06f * (float) Math.sin(t * 0.35f));
+                float ry = h * (0.18f + 0.04f * (float) Math.cos(t * 0.28f));
+                drawGlow(cv, 0xFFEC4899, rx, ry, w * 0.65f, 0.38f);
+                drawGlow(cv, 0xFF38BDF8, w * 0.15f, h * 0.85f, w * 0.62f, 0.28f);
+            } else if (pat == 1) {
+                drawGlow(cv, 0xFF38BDF8, w * 0.5f, h * 0.22f, w * 0.72f, 0.25f);
+                // Delicate bullet-journal dot grid
+                p.setShader(null);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0x1EFFFFFF);
+                float step = Ui.dpf(22);
+                for (float y = step; y < h; y += step) {
+                    for (float x = step; x < w; x += step) cv.drawCircle(x, y, Ui.dpf(1.2f), p);
+                }
+            } else if (pat == 2) {
+                // Overlapping translucent paper-cut arcs
+                drawGlow(cv, 0xFFF43F5E, w * 0.85f, h * 0.78f, w * 0.68f, 0.32f);
+                p.setShader(null);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0x12FFFFFF);
+                cv.drawCircle(w * 0.12f, h * 0.20f, w * 0.48f, p);
+                p.setColor(0x10F59E0B);
+                cv.drawCircle(w * 0.92f, h * 0.76f, w * 0.54f, p);
+            } else {
+                // Vintage 35mm film-strip sprocket perforations on both edges
+                drawGlow(cv, 0xFF34D399, w * 0.22f, h * 0.24f, w * 0.68f, 0.26f);
+                p.setShader(null);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0x1EFFFFFF);
+                float pw = Ui.dpf(8), ph = Ui.dpf(14), gap = Ui.dpf(26);
+                float off = (t * Ui.dpf(10)) % gap;
+                for (float y = -gap + off; y < h + gap; y += gap) {
+                    cv.drawRoundRect(Ui.dpf(6), y, Ui.dpf(6) + pw, y + ph, Ui.dpf(2), Ui.dpf(2), p);
+                    cv.drawRoundRect(w - Ui.dpf(6) - pw, y, w - Ui.dpf(6), y + ph, Ui.dpf(2), Ui.dpf(2), p);
+                }
+            }
             p.setColor(0xFFFFFFFF);
             p.setStyle(Paint.Style.FILL);
             p.setShader(RecapAura.grain());
@@ -246,20 +416,103 @@ final class RecapThemes {
         }
 
         private void drawVinyl(Canvas cv, float w, float h, float t, int v) {
+            int pat = Math.abs(v) % 3;
             p.setColor(0xFFFFFFFF);
             p.setStyle(Paint.Style.FILL);
             p.setShader(new LinearGradient(0, 0, 0, h, new int[]{0xFF1F1A15, VINYL_BG, 0xFF0D0B09},
                     new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
             cv.drawRect(0, 0, w, h, p);
-            // Warm studio lamp glow
-            drawGlow(cv, v % 2 == 0 ? AMBER : TERRA, w * 0.5f, h * 0.34f, w * 0.85f, 0.18f);
-            // Subtle large vinyl groove arcs in the background
+            if (pat == 0) {
+                drawGlow(cv, AMBER, w * 0.5f, h * 0.34f, w * 0.85f, 0.18f);
+                p.setShader(null);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Ui.dpf(0.8f));
+                p.setColor(0x12FFFFFF);
+                for (int i = 0; i < 6; i++) cv.drawCircle(w * 0.92f, h * 0.18f, w * (0.28f + i * 0.09f), p);
+            } else if (pat == 1) {
+                // Studio oscilloscope grid + soft terracotta glow
+                drawGlow(cv, TERRA, w * 0.25f, h * 0.65f, w * 0.85f, 0.16f);
+                p.setShader(null);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Ui.dpf(0.7f));
+                p.setColor(0x14F5B841);
+                float step = Ui.dpf(32);
+                for (float x = step; x < w; x += step) cv.drawLine(x, 0, x, h, p);
+                for (float y = step; y < h; y += step) cv.drawLine(0, y, w, y, p);
+            } else {
+                // Warm sepia darkroom horizontal analog scanlines
+                drawGlow(cv, AMBER, w * 0.78f, h * 0.22f, w * 0.72f, 0.16f);
+                p.setShader(null);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Ui.dpf(0.7f));
+                p.setColor(0x10F5EFE6);
+                for (float y = Ui.dpf(6); y < h; y += Ui.dpf(6)) cv.drawLine(0, y, w, y, p);
+            }
+            p.setColor(0xFFFFFFFF);
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(RecapAura.grain());
+            cv.drawRect(0, 0, w, h, p);
+            p.setShader(null);
+        }
+
+        /** Dark grainy charcoal with iridescent multi-band thermal aurora plumes top & bottom. */
+        private void drawThermal(Canvas cv, float w, float h, float t, int v) {
+            cv.drawColor(0xFF101014);
+            int pat = Math.abs(v) % 3;
+            int[][] sets = {
+                    {0xFF00E5FF, 0xFFFF3DF0, 0xFF9BFF3D, 0xFFFF8A3D}, // cyan/magenta/lime/orange (image.png)
+                    {0xFF6366F1, 0xFFFF6B9D, 0xFFFFC145, 0xFF22D3EE}, // indigo/rose/amber/cyan
+                    {0xFF10B981, 0xFF38BDF8, 0xFFC084FC, 0xFFF472B6}, // emerald/sky/lavender/pink
+            };
+            int[] cs = sets[pat];
+            float dx = (float) Math.sin(t * 0.42f) * w * 0.08f;
+            float dy = (float) Math.cos(t * 0.36f) * h * 0.03f;
+            // Top thermal plume
+            drawGlow(cv, cs[0], w * 0.28f + dx, h * 0.06f + dy, w * 0.68f, 0.52f);
+            drawGlow(cv, cs[1], w * 0.74f - dx, h * 0.10f - dy, w * 0.62f, 0.48f);
+            drawGlow(cv, cs[2], w * 0.50f + dx * 0.5f, h * 0.16f, w * 0.44f, 0.34f);
+            // Bottom thermal plume
+            drawGlow(cv, cs[3], w * 0.72f - dx, h * 0.94f - dy, w * 0.70f, 0.52f);
+            drawGlow(cv, cs[0], w * 0.22f + dx, h * 0.90f + dy, w * 0.60f, 0.44f);
+            drawGlow(cv, cs[1], w * 0.52f - dx * 0.4f, h * 0.86f, w * 0.46f, 0.32f);
+            // Subtle dark center vignette so glowing display numerals pop crisply
+            drawGlow(cv, 0xFF0D0D11, w * 0.5f, h * 0.5f, w * 0.62f, 0.55f);
+            p.setColor(0xFFFFFFFF);
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(RecapAura.grain());
+            cv.drawRect(0, 0, w, h, p);
+            p.setShader(null);
+        }
+
+        /** Dark grainy obsidian with sweeping concentric blurred sonar/wave ribbons top & bottom. */
+        private void drawSonar(Canvas cv, float w, float h, float t, int v) {
+            cv.drawColor(0xFF111016);
+            int pat = Math.abs(v) % 3;
+            int[][] rings = {
+                    {0xFF7B72F8, 0xFF9EA842, 0xFF5CE1E6}, // periwinkle/olive/cyan (image_2.png)
+                    {0xFF38BDF8, 0xFF818CF8, 0xFF34D399}, // ice-sky/indigo/mint
+                    {0xFFFB7185, 0xFFC084FC, 0xFFF59E0B}, // rose/violet/amber
+            };
+            int[] cs = rings[pat];
+            float pulse = (float) Math.sin(t * 0.5f) * Ui.dpf(10);
+            // Ambient base glows top & bottom
+            drawGlow(cv, cs[0], w * 0.5f, h * 0.05f, w * 0.85f, 0.38f);
+            drawGlow(cv, cs[1], w * 0.5f, h * 0.95f, w * 0.85f, 0.34f);
+
             p.setShader(null);
             p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(Ui.dpf(0.8f));
-            p.setColor(0x10FFFFFF);
-            float cx = w * 0.5f, cy = h * 0.46f;
-            for (int i = 0; i < 6; i++) cv.drawCircle(cx, cy, w * (0.34f + i * 0.085f), p);
+            // Layered wide translucent concentric arcs sweeping across top and bottom
+            for (int i = 0; i < 6; i++) {
+                float radX = w * (0.28f + i * 0.14f) + pulse * (i % 2 == 0 ? 1 : -0.6f);
+                float radY = h * (0.06f + i * 0.048f);
+                int col = cs[i % cs.length];
+                p.setStrokeWidth(Ui.dpf(16f - i * 1.4f));
+                p.setColor(Ui.alpha(col, 0.22f - i * 0.022f));
+                oval.set(w * 0.5f - radX, h * 0.04f - radY, w * 0.5f + radX, h * 0.04f + radY);
+                cv.drawOval(oval, p);
+                oval.set(w * 0.5f - radX, h * 0.96f - radY, w * 0.5f + radX, h * 0.96f + radY);
+                cv.drawOval(oval, p);
+            }
             p.setColor(0xFFFFFFFF);
             p.setStyle(Paint.Style.FILL);
             p.setShader(RecapAura.grain());
@@ -725,6 +978,285 @@ final class RecapThemes {
         }
     }
 
+    /** Animated dual-reel studio cassette tape for Vinyl Top Track (avoids repeating VinylDisc). */
+    static final class CassetteTape extends View {
+        private final String title, sub;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF r = new RectF();
+        private final long born = android.os.SystemClock.uptimeMillis();
+        long at = -1;
+
+        CassetteTape(Context c, String title, String sub) {
+            super(c);
+            this.title = title == null ? "" : title;
+            this.sub = sub == null ? "" : sub;
+            tp.setTypeface(fontSerif(c));
+        }
+
+        @Override protected void onDraw(Canvas cv) {
+            float w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float t = (at >= 0 ? at : android.os.SystemClock.uptimeMillis() - born) / 1000f;
+            float rad = Ui.dpf(14);
+
+            // Outer dark charcoal cassette shell
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xFF23201D);
+            r.set(0, 0, w, h);
+            cv.drawRoundRect(r, rad, rad, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Ui.dpf(1.5f));
+            p.setColor(0x44F5B841);
+            r.inset(Ui.dpf(1), Ui.dpf(1));
+            cv.drawRoundRect(r, rad, rad, p);
+
+            // Warm cream paper label upper 58%
+            float pad = Ui.dpf(12);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(CREAM);
+            r.set(pad, pad, w - pad, h * 0.62f);
+            cv.drawRoundRect(r, Ui.dpf(8), Ui.dpf(8), p);
+
+            // Terracotta & amber accent stripe across label top
+            p.setColor(TERRA);
+            cv.drawRect(pad, pad + Ui.dpf(8), w - pad, pad + Ui.dpf(15), p);
+            p.setColor(AMBER);
+            cv.drawRect(pad, pad + Ui.dpf(15), w - pad, pad + Ui.dpf(19), p);
+
+            // Printed track title + metadata on cream label
+            tp.setColor(0xFF1C1917);
+            tp.setTextAlign(Paint.Align.LEFT);
+            tp.setTextSize(Ui.dpf(15.5f));
+            String trimmed = title.length() > 22 ? title.substring(0, 21) + "…" : title;
+            cv.drawText(trimmed, pad + Ui.dpf(12), pad + Ui.dpf(39), tp);
+            tp.setColor(0xFF6B5E53);
+            tp.setTextSize(Ui.dpf(10.5f));
+            String sTrim = sub.length() > 30 ? sub.substring(0, 29) + "…" : sub;
+            cv.drawText(sTrim, pad + Ui.dpf(12), pad + Ui.dpf(54), tp);
+
+            // Tape viewing window in center with two spinning toothed hubs
+            float winW = w * 0.62f, winH = h * 0.24f;
+            float wx = (w - winW) / 2f, wy = h * 0.50f;
+            p.setColor(0xFF12100E);
+            r.set(wx, wy, wx + winW, wy + winH);
+            cv.drawRoundRect(r, Ui.dpf(10), Ui.dpf(10), p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Ui.dpf(1f));
+            p.setColor(0x33FFFFFF);
+            cv.drawRoundRect(r, Ui.dpf(10), Ui.dpf(10), p);
+
+            float hubR = winH * 0.36f;
+            float[] hx = {wx + winW * 0.26f, wx + winW * 0.74f};
+            float hy = wy + winH * 0.5f;
+            for (int k = 0; k < 2; k++) {
+                // Tape pack ring
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0xFF33261E);
+                cv.drawCircle(hx[k], hy, hubR * (k == 0 ? 1.55f : 1.25f), p);
+                // White hub ring + rotating spokes
+                cv.save();
+                cv.rotate(t * (k == 0 ? -55f : -70f), hx[k], hy);
+                p.setColor(CREAM);
+                cv.drawCircle(hx[k], hy, hubR, p);
+                p.setColor(0xFF12100E);
+                cv.drawCircle(hx[k], hy, hubR * 0.45f, p);
+                p.setStrokeWidth(Ui.dpf(2f));
+                for (int s = 0; s < 6; s++) {
+                    double ang = s * Math.PI / 3.0;
+                    cv.drawLine(hx[k], hy, hx[k] + (float) Math.cos(ang) * hubR * 0.85f,
+                            hy + (float) Math.sin(ang) * hubR * 0.85f, p);
+                }
+                cv.restore();
+            }
+
+            // Bottom trapezoid head-mount bridge + 4 corner screw rivets
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xFF181512);
+            Path trap = new Path();
+            trap.moveTo(w * 0.22f, h);
+            trap.lineTo(w * 0.27f, h * 0.80f);
+            trap.lineTo(w * 0.73f, h * 0.80f);
+            trap.lineTo(w * 0.78f, h);
+            trap.close();
+            cv.drawPath(trap, p);
+            p.setColor(0x55F5EFE6);
+            float sr = Ui.dpf(2.6f);
+            cv.drawCircle(Ui.dpf(10), Ui.dpf(10), sr, p);
+            cv.drawCircle(w - Ui.dpf(10), Ui.dpf(10), sr, p);
+            cv.drawCircle(Ui.dpf(10), h - Ui.dpf(10), sr, p);
+            cv.drawCircle(w - Ui.dpf(10), h - Ui.dpf(10), sr, p);
+            if (at < 0) postInvalidateDelayed(33);
+        }
+    }
+
+    /** Sleek horizontal tug-of-war split bar comparing previous vs current period listening. */
+    static final class TugBar extends View {
+        private final String prevLabel, curLabel;
+        private final long prevMs, curMs;
+        private final int prevCol, curCol, textCol;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final long born = android.os.SystemClock.uptimeMillis();
+        long at = -1;
+
+        TugBar(Context c, String prevLabel, long prevMs, String curLabel, long curMs, int prevCol, int curCol, int textCol) {
+            super(c);
+            this.prevLabel = prevLabel;
+            this.curLabel = curLabel;
+            this.prevMs = prevMs;
+            this.curMs = curMs;
+            this.prevCol = prevCol;
+            this.curCol = curCol;
+            this.textCol = textCol;
+            tp.setTypeface(Ui.bold);
+            tp.setTextSize(Ui.dpf(12));
+        }
+
+        @Override protected void onDraw(Canvas cv) {
+            float w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            long dt = at >= 0 ? at : android.os.SystemClock.uptimeMillis() - born;
+            float prog = Math.min(1f, dt / 750f);
+            float ease = 1f - (1f - prog) * (1f - prog) * (1f - prog);
+
+            float sum = Math.max(1f, prevMs + curMs);
+            float targetFrac = Math.max(0.18f, Math.min(0.82f, prevMs / sum));
+            float split = w * (0.5f + (targetFrac - 0.5f) * ease);
+
+            float barY = Ui.dpf(26), barH = Ui.dpf(22), gap = Ui.dpf(4), rad = barH / 2f;
+            // Labels above
+            tp.setColor(Ui.alpha(textCol, 0.72f));
+            tp.setTextAlign(Paint.Align.LEFT);
+            cv.drawText(prevLabel, 0, Ui.dpf(14), tp);
+            tp.setColor(curCol);
+            tp.setTextAlign(Paint.Align.RIGHT);
+            cv.drawText(curLabel, w, Ui.dpf(14), tp);
+
+            // Two opposing rounded bars
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(prevCol);
+            cv.drawRoundRect(0, barY, Math.max(barH, split - gap / 2f), barY + barH, rad, rad, p);
+            p.setColor(curCol);
+            cv.drawRoundRect(Math.min(w - barH, split + gap / 2f), barY, w, barY + barH, rad, rad, p);
+
+            // Formatted values below
+            tp.setColor(Ui.alpha(textCol, 0.85f));
+            tp.setTextAlign(Paint.Align.LEFT);
+            cv.drawText(RecapUi.minutes(prevMs) + "m", 0, barY + barH + Ui.dpf(18), tp);
+            tp.setColor(textCol);
+            tp.setTextAlign(Paint.Align.RIGHT);
+            cv.drawText(RecapUi.minutes(curMs) + "m", w, barY + barH + Ui.dpf(18), tp);
+
+            if (at < 0 && prog < 1f) postInvalidateOnAnimation();
+        }
+    }
+
+    /** 24-hour vertical equalizer skyline highlighting the peak listening hour (alternative to circular Dial). */
+    static final class PeakPillars extends View {
+        private final long[] hourMs;
+        private final int peak, barCol, peakCol, labelCol;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final long born = android.os.SystemClock.uptimeMillis();
+        long at = -1;
+
+        PeakPillars(Context c, long[] hourMs, int peak, int barCol, int peakCol, int labelCol) {
+            super(c);
+            this.hourMs = hourMs;
+            this.peak = peak;
+            this.barCol = barCol;
+            this.peakCol = peakCol;
+            this.labelCol = labelCol;
+            tp.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
+            tp.setTextSize(Ui.dpf(10.5f));
+            tp.setTextAlign(Paint.Align.CENTER);
+        }
+
+        @Override protected void onDraw(Canvas cv) {
+            float w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            long dt = at >= 0 ? at : android.os.SystemClock.uptimeMillis() - born;
+            float prog = Math.min(1f, dt / 800f);
+            float ease = 1f - (1f - prog) * (1f - prog);
+
+            long max = 1L;
+            for (long v : hourMs) if (v > max) max = v;
+            float foot = Ui.dpf(22), topPad = Ui.dpf(10);
+            float usableH = h - foot - topPad;
+            float step = w / 24f;
+            float bw = Math.max(Ui.dpf(3f), step * 0.56f);
+
+            for (int i = 0; i < 24; i++) {
+                float frac = hourMs[i] / (float) max;
+                float bh = Math.max(Ui.dpf(5), usableH * frac * ease);
+                float x = i * step + (step - bw) / 2f;
+                float y = topPad + usableH - bh;
+                boolean isPeak = i == peak;
+                p.setColor(isPeak ? peakCol : barCol);
+                cv.drawRoundRect(x, y, x + bw, topPad + usableH, bw / 2f, bw / 2f, p);
+                if (isPeak) {
+                    p.setColor(Ui.alpha(peakCol, 0.32f));
+                    cv.drawCircle(x + bw / 2f, y, bw * 1.15f, p);
+                }
+            }
+            tp.setColor(labelCol);
+            int[] ticks = {0, 6, 12, 18, 23};
+            String[] lbls = {"00", "06", "12", "18", "23"};
+            for (int k = 0; k < ticks.length; k++) {
+                cv.drawText(lbls[k], ticks[k] * step + step / 2f, h - Ui.dpf(4), tp);
+            }
+            if (at < 0 && prog < 1f) postInvalidateOnAnimation();
+        }
+    }
+
+    /** Horizontal punch-card / glowing chain-link streak meter (alternative to monthly dot calendar). */
+    static final class StreakChain extends View {
+        private final int streak, activeCol, idleCol, textCol;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final long born = android.os.SystemClock.uptimeMillis();
+        long at = -1;
+
+        StreakChain(Context c, int streak, int activeCol, int idleCol, int textCol) {
+            super(c);
+            this.streak = Math.max(1, streak);
+            this.activeCol = activeCol;
+            this.idleCol = idleCol;
+            this.textCol = textCol;
+            tp.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
+            tp.setTextSize(Ui.dpf(10));
+            tp.setTextAlign(Paint.Align.CENTER);
+        }
+
+        @Override protected void onDraw(Canvas cv) {
+            float w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            long dt = at >= 0 ? at : android.os.SystemClock.uptimeMillis() - born;
+            int cols = 7, rows = 2, total = cols * rows;
+            int litTarget = Math.min(total, streak);
+            float gap = Ui.dpf(8);
+            float cellW = (w - gap * (cols - 1)) / cols;
+            float cellH = Math.min(Ui.dpf(34), (h - gap * (rows - 1)) / rows);
+            float startY = (h - (cellH * rows + gap * (rows - 1))) / 2f;
+
+            for (int i = 0; i < total; i++) {
+                int r = i / cols, c = i % cols;
+                float x = c * (cellW + gap);
+                float y = startY + r * (cellH + gap);
+                float pop = Math.max(0f, Math.min(1f, (dt - 120 - i * 45) / 240f));
+                boolean on = i < litTarget;
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(on ? Ui.alpha(activeCol, 0.22f + 0.78f * pop) : idleCol);
+                cv.drawRoundRect(x, y, x + cellW, y + cellH, Ui.dpf(8), Ui.dpf(8), p);
+                tp.setColor(on ? textCol : Ui.alpha(textCol, 0.35f));
+                String lbl = (i == total - 1 && streak > total) ? ("+" + (streak - total + 1)) : String.valueOf(i + 1);
+                cv.drawText(lbl, x + cellW / 2f, y + cellH * 0.64f, tp);
+            }
+            if (at < 0 && dt < 1200) postInvalidateOnAnimation();
+        }
+    }
+
     // ------------------------------------------------------------------ SUMMARY CARDS PER THEME
 
     /** Themed shareable summary card (Replay / Wrapped / Scrapbook / Vinyl). */
@@ -744,8 +1276,8 @@ final class RecapThemes {
 
         LinearLayout top = new LinearLayout(c);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        TextView head = Ui.text(c, RecapUi.period(c, r.period).toUpperCase(Locale.ROOT), 22f, Ui.heavy, INK);
-        head.setLetterSpacing(-0.03f);
+        TextView head = Ui.text(c, RecapUi.period(c, r.period).toUpperCase(Locale.ROOT), 22f, fontGeo(c), INK);
+        head.setLetterSpacing(-0.02f);
         top.addView(head, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView pass = Ui.text(c, "PASS", 11f, Ui.heavy, LIME);
         pass.setBackgroundColor(INK);
@@ -774,8 +1306,8 @@ final class RecapThemes {
         stats.setOrientation(LinearLayout.VERTICAL);
         stats.setPadding(Ui.dp(14), 0, 0, 0);
         stats.addView(Ui.text(c, c.getString(R.string.rc_summary_kicker), 11f, Ui.bold, 0xBB111111));
-        TextView mins = Ui.text(c, RecapUi.minutes(r.totalMs) + " " + c.getString(R.string.rc_minutes_word), 25f, Ui.heavy, INK);
-        mins.setLetterSpacing(-0.03f);
+        TextView mins = Ui.text(c, RecapUi.minutes(r.totalMs) + " " + c.getString(R.string.rc_minutes_word), 25f, fontHeavy(c), INK);
+        mins.setLetterSpacing(-0.02f);
         stats.addView(mins);
         String ar1 = r.topArtists.isEmpty() ? "" : "#1 " + r.topArtists.get(0).name;
         if (!ar1.isEmpty()) stats.addView(Ui.text(c, ar1, 13.5f, Ui.bold, INK));
@@ -856,7 +1388,7 @@ final class RecapThemes {
         TextView kicker = Ui.text(c, RecapUi.period(c, r.period) + " · 4-CUT RECAP", 11f, Ui.heavy, 0xFFE11D48);
         card.addView(kicker);
         String topAr = r.topArtists.isEmpty() ? "" : " · " + r.topArtists.get(0).name;
-        TextView title = Ui.text(c, RecapUi.minutes(r.totalMs) + c.getString(R.string.rc_minutes_word) + topAr, 20f, Ui.heavy, 0xFF18181B);
+        TextView title = Ui.text(c, RecapUi.minutes(r.totalMs) + c.getString(R.string.rc_minutes_word) + topAr, 20f, fontRound(c), 0xFF18181B);
         title.setSingleLine(true); title.setEllipsize(TextUtils.TruncateAt.END);
         card.addView(title);
 
