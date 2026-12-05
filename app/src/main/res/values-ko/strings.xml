@@ -712,6 +712,7 @@
         <item>미라클모닝</item>
         <item>잡식성</item>
         <item>헤비리스너</item>
+        <item>패스트팔로워</item>
         <item>트렌드세터</item>
     </string-array>
     <string-array name="rc_persona_notes">
@@ -722,6 +723,7 @@
         <item>음악으로 하루를 시작했어요.</item>
         <item>여러 아티스트를 고르게 들었어요.</item>
         <item>정말 많은 시간을 음악과 함께했어요.</item>
+        <item>새로 발견한 곡을 일주일 안에 다시 찾아 들었어요.</item>
         <item>나온 지 얼마 안 된 신곡을 누구보다 빨리 들었어요.</item>
     </string-array>
     <string name="rc_genres_consent_short">장르는 MusicBrainz에 아티스트 이름으로 조회해요(아티스트 이름만, 1초에 한 번). 발매 연도는 YouTube Music 앨범 페이지에서 가져와요. 결과는 이 휴대폰에 저장돼요.</string>
@@ -754,7 +756,7 @@
     </string-array>
     <string name="rc_ids_title">리스너 ID</string>
     <string name="rc_ids_entry">내 리스너 ID</string>
-    <string name="rc_ids_progress">8개 중 %1$d개 모음</string>
+    <string name="rc_ids_progress">%2$d개 중 %1$d개 모음</string>
     <string name="rc_ids_hint">한 달, 한 계절, 한 해가 끝날 때마다 그 기간의 리스너 유형으로 ID가 발급돼요. 연간 ID는 골드 에디션이에요.</string>
     <string name="rc_ids_history">발급 기록</string>
     <string name="rc_ids_issued">%1$s 발급</string>

@@ -60,7 +60,9 @@ final class RecapProps {
             case 4: return R.drawable.prop_type_5;
             case 5: return R.drawable.prop_type_6;
             case 6: return R.drawable.prop_type_7;
-            default: return R.drawable.prop_type_8;
+            case 7: return R.drawable.prop_type_8;
+            case 8: return R.drawable.prop_type_9;
+            default: return R.drawable.prop_type_9;
         }
     }
 

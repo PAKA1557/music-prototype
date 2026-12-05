@@ -223,15 +223,16 @@ public class RecapStoryTest {
         assertTrue("refreshed in place", UnifiedPlaylist.get(a, p1.id).tracks.size() == 2);
         assertTrue("most played first", UnifiedPlaylist.get(a, p1.id).tracks.get(0).title.equals("Song 0"));
 
-        // listener IDs: past periods' cards, one a year's (gold); the collection page
+        // listener IDs: past periods' cards, one a year's (gold), including Fast Follower (index 8); the collection page
         RecapIds.issue(a, RecapStats.month(2026, 8), 1);
         RecapIds.issue(a, RecapStats.month(2026, 9), 1);
         RecapIds.issue(a, RecapStats.month(2026, 10), 5);
+        RecapIds.issue(a, RecapStats.month(2026, 7), 8);
         RecapIds.issue(a, RecapStats.season(2026, 3), 2);
         RecapIds.issue(a, RecapStats.year(2025), 6);
         RecapIds.issue(a, RecapStats.current(RecapStats.MONTH, System.currentTimeMillis()), 3);
-        assertTrue("only periods that are over", RecapIds.all(a).size() == 5);
-        assertTrue("four types collected", RecapIds.collected(RecapIds.all(a)) == 4);
+        assertTrue("only periods that are over", RecapIds.all(a).size() == 6);
+        assertTrue("five types collected", RecapIds.collected(RecapIds.all(a)) == 5);
         if (all) {
             a.push(new RecapIds.IdsPage(a));
             idle(1500);
@@ -274,8 +275,8 @@ public class RecapStoryTest {
             shot(a, pre + String.format("%02d", i));
             RecapHole hole = findHole(s);
             if (hole != null) {
-                // the blue hole, moment by moment
-                for (long at : !all ? new long[]{3300, 4100, hole.settles() + 1200} : new long[]{2700, 3300, 3700, 4200, 4700, 5300, 7000, 8000, 9000, 10000, 11000, 12000, hole.settles() + 1200}) {
+                // the blue hole, moment by moment (9080 catches Zuck's lizard dive + Illuminati flash)
+                for (long at : !all ? new long[]{3300, 4100, hole.settles() + 1200} : new long[]{2700, 3300, 3700, 4200, 4700, 5300, 7000, 8000, 9080, 10000, 11000, 12000, hole.settles() + 1200}) {
                     hole.at(at);
                     idle(40);
                     shot(a, pre + "_hole_" + at);
@@ -302,6 +303,66 @@ public class RecapStoryTest {
                 shot(a, pre + "03b_quiz_answered");
             }
         }
+    }
+
+    @Test public void fastFollowerScoring() {
+        RecapStats.Period p = RecapStats.month(2026, 10);
+        long day = 86_400_000L;
+        RecapStats.Data d = new RecapStats.Data();
+        d.now = p.end;
+        // 40 older tracks heard in September, replayed in October so discoveryShare sits around ~0.30
+        long prevT = RecapStats.month(2026, 9).start + 2 * day;
+        for (int i = 0; i < 40; i++) {
+            RecapStats.Row old = new RecapStats.Row();
+            old.id = "old_" + i; old.name = "Old " + i; old.artist = "Artist " + (i % 15);
+            old.when = prevT + i * 3_600_000L; old.ms = 180_000L; old.plays = 1; old.exact = true; old.counted = true;
+            d.rows.add(old);
+            RecapStats.Row cur = new RecapStats.Row();
+            cur.id = "old_" + i; cur.name = "Old " + i; cur.artist = "Artist " + (i % 15);
+            cur.when = p.start + (1 + (i % 20)) * day + 14 * 3_600_000L; cur.ms = 180_000L; cur.plays = 1; cur.exact = true; cur.counted = true;
+            d.rows.add(cur);
+        }
+        // 12 newly discovered tracks early in October (plenty of 168h observation window):
+        // - 8 revisited on a different local day within 168h -> counted
+        // - 2 revisited only on the SAME day -> NOT counted
+        // - 2 revisited 8 days later (>168h) -> NOT counted
+        for (int i = 0; i < 12; i++) {
+            long t0 = p.start + (2 + i) * day + 13 * 3_600_000L;
+            RecapStats.Row first = new RecapStats.Row();
+            first.id = "new_" + i; first.name = "New " + i; first.artist = "NewArtist " + i;
+            first.when = t0; first.ms = 180_000L; first.plays = 1; first.exact = true; first.counted = true;
+            d.rows.add(first);
+
+            RecapStats.Row again = new RecapStats.Row();
+            again.id = "new_" + i; again.name = "New " + i; again.artist = "NewArtist " + i;
+            if (i < 8) again.when = t0 + 2 * day;               // different day, within 168h -> counts
+            else if (i < 10) again.when = t0 + 2 * 3_600_000L;  // same local day -> must not count
+            else again.when = t0 + 8 * day;                     // beyond 168h -> must not count
+            again.ms = 180_000L; again.plays = 1; again.exact = true; again.counted = true;
+            d.rows.add(again);
+        }
+        // 1 newly discovered track 2 days before period end (<168h window) -> must not enter eligible denominator
+        RecapStats.Row late = new RecapStats.Row();
+        late.id = "late_0"; late.name = "Late 0"; late.artist = "LateArtist";
+        late.when = p.end - 2 * day; late.ms = 180_000L; late.plays = 1; late.exact = true; late.counted = true;
+        d.rows.add(late);
+
+        d.rows.sort((a, b) -> Long.compare(a.when, b.when));
+        RecapStats.Report rep = RecapStats.compute(d, p);
+        assertTrue("12 eligible new tracks, got " + rep.fastFollowEligible, rep.fastFollowEligible == 12);
+        assertTrue("8 distinct-day <=168h revisits, got " + rep.fastFollowRevisited, rep.fastFollowRevisited == 8);
+        float[] w = RecapStory.typeWeights(rep);
+        assertTrue("9 types returned", w.length == 9);
+        assertTrue("fast follower weight > 1.5, got " + w[7], w[7] > 1.5f);
+        assertTrue("fast follower wins #1 (index 7), got " + RecapStory.personaIndex(rep), RecapStory.personaIndex(rep) == 7);
+
+        // Strong Replayer (m >= 1.25) suppresses Fast Follower to 0
+        rep.mostRepeatedRun = 10;
+        assertTrue("strong replayer suppresses fast follower", RecapStory.typeWeights(rep)[7] == 0f);
+        // Small sample (N < 8) suppresses Fast Follower to 0
+        rep.mostRepeatedRun = 1;
+        rep.fastFollowEligible = 7;
+        assertTrue("small sample suppresses fast follower", RecapStory.typeWeights(rep)[7] == 0f);
     }
 
     private static RecapHole findHole(View v) {

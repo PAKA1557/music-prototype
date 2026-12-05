@@ -235,6 +235,8 @@ final class RecapStats {
         final List<Rank> newArtists = new ArrayList<>(), newTracks = new ArrayList<>(), rediscovered = new ArrayList<>();
         Rank consistentArtist; int consistentDays;
         float discoveryShare;
+        /** Newly discovered exact tracks with a 7-day window in period, and how many were revisited on another day within 7 days. */
+        int fastFollowEligible, fastFollowRevisited;
 
         final List<Milestone> milestones = new ArrayList<>();
 
@@ -339,6 +341,9 @@ final class RecapStats {
         // first time ever heard (for "new" figures) and last time heard before each row (for "played again")
         Map<String, Long> firstTrack = new HashMap<>(), firstArtist = new HashMap<>(), lastTrack = new HashMap<>();
         Set<String> newTrackIds = new HashSet<>();
+        Map<String, Long> fastFollowFirst = new HashMap<>();
+        Set<String> fastFollowDone = new HashSet<>();
+        final long fastFollowWindowMs = 7L * 86_400_000L;
         Map<String, Acc> rediscovered = new HashMap<>();
         Map<String, Set<Long>> artistDays = new HashMap<>();
         Map<String, Map<String, Long>> artistMonth = new HashMap<>();
@@ -404,11 +409,21 @@ final class RecapStats {
                 exactIn.add(r);
                 // back-to-back plays of one song
                 if (r.counted) {
+                    if (firstOfTrack && nowCap - r.when > fastFollowWindowMs) {
+                        fastFollowFirst.put(r.id, r.when);
+                    } else if (!firstOfTrack && !fastFollowDone.contains(r.id)) {
+                        Long f0 = fastFollowFirst.get(r.id);
+                        if (f0 != null && r.when > f0 && r.when - f0 <= fastFollowWindowMs && dayOf(r.when) != dayOf(f0)) {
+                            fastFollowDone.add(r.id);
+                        }
+                    }
                     if (r.id.equals(lastId)) run++; else { lastId = r.id; run = 1; }
                     if (run > rep.mostRepeatedRun) { rep.mostRepeatedRun = run; rep.mostRepeated = tracks.get(r.id).rank(r.id); }
                 }
             }
         }
+        rep.fastFollowEligible = fastFollowFirst.size();
+        rep.fastFollowRevisited = fastFollowDone.size();
 
         rep.topTracks.addAll(rankedByPlays(tracks, 100));
         rep.topArtists.addAll(ranked(artists, 50));
