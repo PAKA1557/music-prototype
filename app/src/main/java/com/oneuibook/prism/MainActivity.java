@@ -29,7 +29,7 @@ import java.util.Locale;
 import java.util.Random;
 
 public final class MainActivity extends Activity implements Dock.Listener, Header.Listener {
-    static final String VERSION = "v304";   // = "v" + versionCode (AndroidManifest.xml); bump_version.sh raises both
+    static final String VERSION = "v305";   // = "v" + versionCode (AndroidManifest.xml); bump_version.sh raises both
 
     FrameLayout root;
     Glass.Backdrop backdrop;
@@ -60,6 +60,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         SharedPreferences p = prefs(this);
+        PlaybackLog.init(getApplicationContext());
         Ui.init(this, p);
         Spotify.init(p);
         AudioInfo.init(this);
@@ -313,6 +314,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         FrameStats.sync(this);
         super.onResume();
         Player.activity = this;
+        if (Player.track != null) PlaybackLog.add("ACT", "onResume playing=" + Player.playing + " pos=" + (Player.position() / 1000L) + "s");
         Player.start(this);
         syncAutoAodReceiver();
     }
@@ -325,6 +327,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             try { unregisterReceiver(autoAodScreenOffRx); } catch (Throwable ignored) {}
             autoAodRxRegistered = false;
         }
+        YouTubeMusic.onActivityBackground();
         if (Player.playing && Player.track != null && Player.onThisPhone()) {
             LocalMusic.PlaybackService.claimControl(getApplicationContext());
         }
@@ -779,6 +782,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     }
 
     @Override protected void onDestroy() {
+        PlaybackLog.addAndFlush("ACT", "onDestroy finishing=" + isFinishing() + " playing=" + Player.playing);
         FrameStats.stop();
         if (autoAodRxRegistered) {
             try { unregisterReceiver(autoAodScreenOffRx); } catch (Throwable ignored) {}

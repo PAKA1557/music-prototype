@@ -238,6 +238,17 @@
       FX.ctx = ctx;
       FX.graph = FX.build(ctx, src, ctx.destination);
       v.__prismFxWired = true;
+      if (!ctx.__prismStateHooked) {
+        ctx.__prismStateHooked = true;
+        ctx.onstatechange = function () {
+          try {
+            if (ctx.state !== 'running' && (window.__prismWantPlay || (v && !v.paused))) {
+              try { PrismYtm.onLog('fx_ctx_' + ctx.state); } catch (e) {}
+              ctx.resume().catch(function () {});
+            }
+          } catch (e) {}
+        };
+      }
       // a new song's data arrives with playback: read its loudness right away instead of on the next tick
       v.addEventListener('playing', function () { try { FX.tick(); } catch (e) {} });
       v.addEventListener('loadeddata', function () { try { FX.tick(); } catch (e) {} });
@@ -281,7 +292,9 @@
       ad = !!(p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting')));
     }
     if (!FX.graph && wanted(FX.cfg)) FX.wire(v);
-    if (FX.ctx && FX.ctx.state !== 'running' && v && !v.paused) { try { FX.ctx.resume(); } catch (e) {} }
+    if (FX.ctx && FX.ctx.state !== 'running' && (window.__prismWantPlay || (v && !v.paused))) {
+      try { FX.ctx.resume().catch(function () {}); } catch (e) {}
+    }
     if (vid && vid !== FX.loudVid && !ad) {
       var l = FX.readLoudness(p, vid);
       if (l !== null) {

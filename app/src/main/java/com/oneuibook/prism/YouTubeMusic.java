@@ -2819,6 +2819,28 @@ final class YouTubeMusic {
     private static volatile long loadStampMs;
     private static volatile boolean loadRetryDone;
     private static volatile long preservePlayUntilMs;
+    private static volatile int lastPState = -99;
+    private static volatile long lastStateTickMs;
+    private static volatile long lastObservedPosMs = -1L;
+    private static volatile long lastProgressWallMs;
+    private static volatile int unexpectedPauseCount;
+    private static volatile long lastResumeAttemptMs;
+    private static volatile int stallReloadCount;
+    private static volatile long lastUserPauseMs;
+    private static volatile long lastPreserveNudgeMs;
+    private static volatile long lastWatchdogNudgeMs;
+    private static volatile boolean watchdogRunning;
+    /** Package-visible test hook for simulating an external audio interruption (call / other media app). */
+    static volatile boolean testExternalAudioActive;
+
+    static String diagPlaybackState() {
+        long now = SystemClock.elapsedRealtime();
+        long tickAge = lastStateTickMs > 0 ? Math.max(0L, (now - lastStateTickMs) / 1000L) : -1L;
+        return "want=" + wantPlaying + " gen=" + playGen + " started=" + (everStartedGen == playGen)
+                + " pState=" + lastPState + " web=" + (web != null) + " ready=" + webPageReady
+                + " pauseRetries=" + unexpectedPauseCount + " reloads=" + stallReloadCount
+                + " tickAge=" + tickAge + "s";
+    }
 
     /**
      * Hidden WebView hosting YouTube's official mobile HTML5 player (m.youtube.com/watch?v=...).
@@ -2847,7 +2869,20 @@ final class YouTubeMusic {
         @Override public boolean onInterceptTouchEvent(MotionEvent ev) { return false; }
     }
 
-    private static final String BRIDGE_JS = "(function(){"
+    /** Prevents YouTube mobile web from detecting background/screen-off via Page Visibility API. */
+    private static final String VISIBILITY_GUARD_JS = "(function(){"
+            + "if(window.__prismVisGuard)return;window.__prismVisGuard=true;"
+            + "try{Object.defineProperty(document,'hidden',{get:function(){return false;},configurable:true});}catch(e){}"
+            + "try{Object.defineProperty(document,'webkitHidden',{get:function(){return false;},configurable:true});}catch(e){}"
+            + "try{Object.defineProperty(document,'visibilityState',{get:function(){return 'visible';},configurable:true});}catch(e){}"
+            + "try{Object.defineProperty(document,'webkitVisibilityState',{get:function(){return 'visible';},configurable:true});}catch(e){}"
+            + "['visibilitychange','webkitvisibilitychange','pagehide','freeze'].forEach(function(ev){"
+            + "  try{window.addEventListener(ev,function(e){if(window.__prismWantPlay){e.stopImmediatePropagation();}},true);}catch(e){}"
+            + "  try{document.addEventListener(ev,function(e){if(window.__prismWantPlay){e.stopImmediatePropagation();}},true);}catch(e){}"
+            + "});"
+            + "})();";
+
+    private static final String BRIDGE_JS = VISIBILITY_GUARD_JS + "(function(){"
             + "if(window.__prismYtmHooked){return;}"
             + "window.__prismYtmHooked=true;"
             + "window.__prismTargetVid='';"
@@ -2866,6 +2901,8 @@ final class YouTubeMusic {
             + "window.__prismQualGen=-1;"
             + "window.__prismAdBlock=true;"
             + "window.__prismWasAd=false;"
+            + "window.__prismLastEvtLog=0;"
+            + "function logJs(m){try{var n=Date.now();if(n-window.__prismLastEvtLog<400)return;window.__prismLastEvtLog=n;PrismYtm.onLog(m);}catch(e){}}"
             + "(function(){try{"
             + "  if(!document.getElementById('prism-lite-css')){"
             + "    var st=document.createElement('style');st.id='prism-lite-css';"
@@ -2879,6 +2916,16 @@ final class YouTubeMusic {
             + "    navigator.mediaSession.metadata=null;"
             + "    navigator.mediaSession.playbackState='none';"
             + "  }}catch(e){}"
+            + "}"
+            + "function dismissIdleDialog(){"
+            + "  try{"
+            + "    var dlg=document.querySelector('ytm-confirm-dialog-renderer,yt-confirm-dialog-renderer,.ytp-confirm-dialog');"
+            + "    if(dlg&&(dlg.offsetParent!==null||dlg.offsetWidth>0)){"
+            + "      var btn=dlg.querySelector('#confirm-button button,#confirm-button,.ytp-confirm-dialog-button,yt-button-renderer button,button');"
+            + "      if(btn){btn.click();logJs('idle_dialog_dismissed');return true;}"
+            + "    }"
+            + "  }catch(e){}"
+            + "  return false;"
             + "}"
             + "function getP(){return document.getElementById('movie_player');}"
             + "function getV(){return document.querySelector('video.html5-main-video')||document.querySelector('video');}"
@@ -2940,10 +2987,11 @@ final class YouTubeMusic {
             + "};"
             + "window.__prismPlay=function(){"
             + "  window.__prismWantPlay=true;window.__prismNudgeLeft=10;"
+            + "  dismissIdleDialog();"
             + "  var p=getP(),v=getV();"
             + "  try{if(p&&p.unMute)p.unMute();if(p&&p.setVolume)p.setVolume(window.__prismVol);if(p&&p.playVideo)p.playVideo();}catch(e){}"
             + "  try{if(v){v.muted=false;v.play().catch(function(){});}}catch(e){}"
-            + "  if(window.__prismFx&&window.__prismFx.ctx)try{window.__prismFx.ctx.resume();}catch(e){}"
+            + "  if(window.__prismFx&&window.__prismFx.ctx)try{window.__prismFx.ctx.resume().catch(function(){});}catch(e){}"
             + "};"
             + "window.__prismPause=function(){"
             + "  window.__prismWantPlay=false;window.__prismNudgeLeft=0;"
@@ -2972,12 +3020,19 @@ final class YouTubeMusic {
             + "    var ad=!!(p&&(p.classList.contains('ad-showing')||p.classList.contains('ad-interrupting')));"
             + "    if(!ad&&window.__prismSawTarget&&isFinite(v.duration)&&v.duration>5){fireEnded();}"
             + "  });"
+            + "  v.addEventListener('pause',function(){"
+            + "    if(window.__prismWantPlay&&!v.ended){logJs('video_pause ct='+Math.round(v.currentTime||0)+' rs='+v.readyState+' ns='+v.networkState);}"
+            + "  });"
+            + "  v.addEventListener('stalled',function(){if(window.__prismWantPlay)logJs('video_stalled ct='+Math.round(v.currentTime||0)+' rs='+v.readyState);});"
+            + "  v.addEventListener('waiting',function(){if(window.__prismWantPlay)logJs('video_waiting ct='+Math.round(v.currentTime||0)+' rs='+v.readyState);});"
+            + "  v.addEventListener('error',function(){var ec=v.error?v.error.code:0;logJs('video_error code='+ec+' ct='+Math.round(v.currentTime||0));});"
             + "}"
             + "function tick(){"
             + "  suppressMS();"
             + "  var p=getP(),v=getV();"
             + "  hookVideo(v);"
             + "  if(!p&&!v)return;"
+            + "  if(window.__prismWantPlay&&dismissIdleDialog()){window.__prismPlay();}"
             + "  var ad=!!(p&&(p.classList.contains('ad-showing')||p.classList.contains('ad-interrupting')));"
             + "  var curVid='';"
             + "  try{if(p&&p.getVideoData)curVid=(p.getVideoData()&&p.getVideoData().video_id)||'';}catch(e){}"
@@ -3046,8 +3101,12 @@ final class YouTubeMusic {
             + "    fireEnded();return;"
             + "  }"
             + "  try{if(window.__prismFx)window.__prismFx.tick(p,v,curVid,ad);}catch(e){}"
-            + "  try{PrismYtm.onState(window.__prismGen,playing,Math.round(ct*1000),Math.round(dur*1000),ad,adRem,canSkip);}catch(e){}"
+            + "  try{"
+            + "    if(PrismYtm.onStateEx)PrismYtm.onStateEx(window.__prismGen,playing,pState,Math.round(ct*1000),Math.round(dur*1000),ad,adRem,canSkip,!!document.hidden);"
+            + "    else PrismYtm.onState(window.__prismGen,playing,Math.round(ct*1000),Math.round(dur*1000),ad,adRem,canSkip);"
+            + "  }catch(e){}"
             + "}"
+            + "window.__prismTick=tick;"
             + "setInterval(tick,500);"
             + "tick();"
             + "})();";
@@ -3144,6 +3203,7 @@ final class YouTubeMusic {
     static void attachWeb(Activity a, ViewGroup root) {
         if (web == null || a == null || root == null) return;
         final boolean shouldResume = wantPlaying || SystemClock.elapsedRealtime() < preservePlayUntilMs;
+        PlaybackLog.add("YTM", "attachWeb resume=" + shouldResume + " g=" + playGen);
         if (webCtx != null) webCtx.setBaseContext(a);
         if (web.getParent() instanceof ViewGroup) ((ViewGroup) web.getParent()).removeView(web);
         videoShown = false;
@@ -3161,6 +3221,7 @@ final class YouTubeMusic {
         if (shouldResume && Player.ytm()) {
             wantPlaying = true;
             preservePlayUntilMs = SystemClock.elapsedRealtime() + 4000L;
+            scheduleWatchdog();
             web.evaluateJavascript("window.__prismPlay&&window.__prismPlay();", null);
             final int g = playGen;
             Spotify.MAIN.postDelayed(() -> {
@@ -3176,10 +3237,27 @@ final class YouTubeMusic {
         }
     }
 
+    /** Called when MainActivity enters background (screen off / app switch) so YtmWebView timers stay alive. */
+    static void onActivityBackground() {
+        if (!Player.ytm() || !wantPlaying) return;
+        preservePlayUntilMs = SystemClock.elapsedRealtime() + 5000L;
+        PlaybackLog.addAndFlush("ACT", "onPause ytm playing g=" + playGen + " pos=" + (Player.position() / 1000L) + "s");
+        if (web != null) {
+            try {
+                web.onResume();
+                web.resumeTimers();
+                web.evaluateJavascript("window.__prismWantPlay=true;window.__prismNudgeLeft=Math.max(window.__prismNudgeLeft||0,12);", null);
+            } catch (Throwable ignored) {}
+        }
+        scheduleWatchdog();
+    }
+
     /** Detaches from a dying Activity without stopping playback (Recents swipe / fold / rotation). */
     static void detachWeb(Activity a) {
         if (web == null) return;
-        if (wantPlaying || (Player.ytm() && Player.playing)) {
+        boolean keepPlaying = wantPlaying || (Player.ytm() && Player.playing);
+        PlaybackLog.addAndFlush("YTM", "detachWeb keep=" + keepPlaying + " g=" + playGen);
+        if (keepPlaying) {
             wantPlaying = true;
             preservePlayUntilMs = SystemClock.elapsedRealtime() + 5000L;
             try {
@@ -3190,11 +3268,35 @@ final class YouTubeMusic {
         if (web.getParent() instanceof ViewGroup && ((ViewGroup) web.getParent()).getContext() == a) {
             ((ViewGroup) web.getParent()).removeView(web);
         }
+        if (keepPlaying) {
+            try {
+                web.onResume();
+                web.resumeTimers();
+            } catch (Throwable ignored) {}
+            scheduleWatchdog();
+        }
+    }
+
+    /** Clean system-initiated pause (e.g. headphones unplugged / ACTION_AUDIO_BECOMING_NOISY). */
+    static void pauseFromSystem(String reason) {
+        if (!isYtm(Player.track)) return;
+        PlaybackLog.addAndFlush("YTM", "system pause: " + reason + " pos=" + (Player.position() / 1000L) + "s");
+        wantPlaying = false;
+        lastUserPauseMs = SystemClock.elapsedRealtime();
+        unexpectedPauseCount = 0;
+        Player.progress = Player.position();
+        Player.playing = false;
+        Player.stamp = SystemClock.elapsedRealtime();
+        if (web != null) {
+            try { web.evaluateJavascript("window.__prismPause&&window.__prismPause();", null); } catch (Throwable ignored) {}
+        }
+        sync();
     }
 
     /** Completely destroys the hidden WebView (used on sign-in/out cookie change or full shutdown when paused). */
     static void stopWeb() {
         webPageReady = false;
+        stopWatchdog();
         if (web == null) return;
         try {
             if (web.getParent() instanceof ViewGroup) ((ViewGroup) web.getParent()).removeView(web);
@@ -3249,6 +3351,14 @@ final class YouTubeMusic {
                 return true;
             }
 
+            @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                super.onPageStarted(view, url, favicon);
+                if (view != web || url == null) return;
+                if (url.contains("youtube.com")) {
+                    try { view.evaluateJavascript(VISIBILITY_GUARD_JS, null); } catch (Throwable ignored) {}
+                }
+            }
+
             @Override public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
                 if (view != web || url == null) return;
@@ -3256,6 +3366,28 @@ final class YouTubeMusic {
                     webPageReady = true;
                     injectBridgeAndSync(view);
                 }
+            }
+
+            @Override public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                boolean crash = detail != null && detail.didCrash();
+                PlaybackLog.addAndFlush("YTM", "renderProcessGone crash=" + crash + " want=" + wantPlaying + " pos=" + (Player.position() / 1000L) + "s");
+                if (view == web) {
+                    boolean shouldResume = wantPlaying && isYtm(Player.track);
+                    long resumePos = Player.position();
+                    webPageReady = false;
+                    try {
+                        if (view.getParent() instanceof ViewGroup) ((ViewGroup) view.getParent()).removeView(view);
+                        view.destroy();
+                    } catch (Throwable ignored) {}
+                    web = null;
+                    webCtx = null;
+                    if (shouldResume && !queue.isEmpty()) {
+                        Spotify.MAIN.postDelayed(() -> {
+                            if (wantPlaying && isYtm(Player.track)) start(resumePos);
+                        }, 300L);
+                    }
+                }
+                return true;
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
@@ -3339,7 +3471,15 @@ final class YouTubeMusic {
 
     static final class WebBridge {
         @JavascriptInterface public void onState(int gen, boolean isPlaying, long posMs, long durMs, boolean adShowing, int adRemainSec, boolean adSkippable) {
-            Spotify.MAIN.post(() -> handleWebState(gen, isPlaying, posMs, durMs, adShowing, adRemainSec, adSkippable));
+            Spotify.MAIN.post(() -> handleWebState(gen, isPlaying, isPlaying ? 1 : 2, posMs, durMs, adShowing, adRemainSec, adSkippable, false));
+        }
+
+        @JavascriptInterface public void onStateEx(int gen, boolean isPlaying, int pState, long posMs, long durMs, boolean adShowing, int adRemainSec, boolean adSkippable, boolean docHidden) {
+            Spotify.MAIN.post(() -> handleWebState(gen, isPlaying, pState, posMs, durMs, adShowing, adRemainSec, adSkippable, docHidden));
+        }
+
+        @JavascriptInterface public void onLog(String msg) {
+            if (msg != null && !msg.isEmpty()) PlaybackLog.add("YTM-JS", msg);
         }
 
         @JavascriptInterface public void onEnded(int gen) {
@@ -3370,15 +3510,109 @@ final class YouTubeMusic {
         }
     }
 
+    private static boolean isExternalAudioInterrupt() {
+        if (testExternalAudioActive) return true;
+        if (app == null) return false;
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return false;
+            int mode = am.getMode();
+            if (mode == android.media.AudioManager.MODE_IN_CALL
+                    || mode == android.media.AudioManager.MODE_IN_COMMUNICATION
+                    || mode == android.media.AudioManager.MODE_RINGTONE) {
+                return true;
+            }
+            // When our own WebView video is paused, musicActive == true indicates another media app holds audio output
+            return am.isMusicActive();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static void reloadAtPosition(int gen, long posMs, String reason) {
+        if (gen != playGen || web == null || !wantPlaying) return;
+        String vid = sanitizeVideoId(activeVideoId);
+        if (vid.isEmpty()) return;
+        stallReloadCount++;
+        unexpectedPauseCount = 0;
+        long now = SystemClock.elapsedRealtime();
+        loadStampMs = now;
+        lastProgressWallMs = now;
+        lastStateTickMs = now;
+        everStartedGen = -1;
+        pendingSeekSec = Math.max(0L, posMs) / 1000.0;
+        webPageReady = false;
+        PlaybackLog.addAndFlush("YTM", reason + " -> reload #" + stallReloadCount + " vid=" + vid + " at " + (posMs / 1000L) + "s");
+        try {
+            web.onResume();
+            web.resumeTimers();
+            web.loadUrl("https://m.youtube.com/watch?v=" + vid);
+        } catch (Throwable ignored) {}
+    }
+
+    private static final Runnable WATCHDOG = new Runnable() {
+        @Override public void run() {
+            if (!wantPlaying || !isYtm(Player.track) || web == null) {
+                watchdogRunning = false;
+                return;
+            }
+            long now = SystemClock.elapsedRealtime();
+            long tickGap = lastStateTickMs > 0 ? now - lastStateTickMs : 0L;
+            if (tickGap > 7000L) {
+                if (now - lastWatchdogNudgeMs > 4500L) {
+                    lastWatchdogNudgeMs = now;
+                    PlaybackLog.addAndFlush("YTM", "watchdog: JS silent " + (tickGap / 1000L) + "s -> wake WebView");
+                    try {
+                        web.onResume();
+                        web.resumeTimers();
+                        web.evaluateJavascript("window.__prismTick&&window.__prismTick();window.__prismWantPlay&&window.__prismPlay&&window.__prismPlay();", null);
+                    } catch (Throwable ignored) {}
+                }
+                if (tickGap > 18000L && stallReloadCount < 2) {
+                    reloadAtPosition(playGen, Player.position(), "watchdog JS frozen " + (tickGap / 1000L) + "s");
+                }
+            } else if (everStartedGen == playGen && !Player.adPlaying && lastProgressWallMs > 0) {
+                long stallMs = now - lastProgressWallMs;
+                if (stallMs > 22000L && stallReloadCount < 2) {
+                    long seekPos = lastObservedPosMs >= 0 ? lastObservedPosMs : Player.position();
+                    reloadAtPosition(playGen, seekPos, "watchdog stalled " + (stallMs / 1000L) + "s");
+                } else if (stallMs > 12000L && now - lastWatchdogNudgeMs > 5000L) {
+                    lastWatchdogNudgeMs = now;
+                    PlaybackLog.addAndFlush("YTM", "watchdog: progress stalled " + (stallMs / 1000L) + "s at " + (lastObservedPosMs / 1000L) + "s pState=" + lastPState + " -> nudge");
+                    try {
+                        web.onResume();
+                        web.resumeTimers();
+                        web.evaluateJavascript("window.__prismPlay&&window.__prismPlay();", null);
+                    } catch (Throwable ignored) {}
+                }
+            }
+            Spotify.MAIN.postDelayed(this, 5000L);
+        }
+    };
+
+    private static void scheduleWatchdog() {
+        if (watchdogRunning || testFixtures != null) return;
+        watchdogRunning = true;
+        Spotify.MAIN.removeCallbacks(WATCHDOG);
+        Spotify.MAIN.postDelayed(WATCHDOG, 5000L);
+    }
+
+    private static void stopWatchdog() {
+        watchdogRunning = false;
+        Spotify.MAIN.removeCallbacks(WATCHDOG);
+    }
+
     /** Handles YouTube player error / geo-block reported from YtmWebView, diagnosing KR IP accurately. */
     static void handleWebError(int gen, String reason) {
         if (gen != playGen || !isYtm(Player.track)) return;
         Listen.onError();
         final String msg = reason == null ? "" : reason.trim();
+        PlaybackLog.addAndFlush("YTM", "playError g=" + gen + " msg=" + msg);
         YtmVpn.diagnosePlaybackFailure(app, msg, krBlocked -> {
             if (gen != playGen) return;
             if (krBlocked) {
                 wantPlaying = false;
+                stopWatchdog();
                 Player.playing = false;
                 Player.notifyAll0();
                 if (Player.activity != null) {
@@ -3392,12 +3626,22 @@ final class YouTubeMusic {
 
     /** Convenience overload for tests and callers without ad countdown metadata. */
     static void handleWebState(int gen, boolean isPlaying, long posMs, long durMs, boolean adShowing) {
-        handleWebState(gen, isPlaying, posMs, durMs, adShowing, 0, false);
+        handleWebState(gen, isPlaying, isPlaying ? 1 : 2, posMs, durMs, adShowing, 0, false, false);
     }
 
     /** Package-visible state handler (also directly exercised by Robolectric regression tests). */
     static void handleWebState(int gen, boolean isPlaying, long posMs, long durMs, boolean adShowing, int adRemainSec, boolean adSkippable) {
+        handleWebState(gen, isPlaying, isPlaying ? 1 : 2, posMs, durMs, adShowing, adRemainSec, adSkippable, false);
+    }
+
+    /** Full state handler distinguishing YouTube buffering (pState=3) vs unexpected pause (pState=2). */
+    static void handleWebState(int gen, boolean isPlaying, int pState, long posMs, long durMs, boolean adShowing, int adRemainSec, boolean adSkippable, boolean docHidden) {
         if (gen != playGen || !isYtm(Player.track)) return;
+        long now = SystemClock.elapsedRealtime();
+        lastStateTickMs = now;
+        int prevPState = lastPState;
+        lastPState = pState;
+
         boolean adChanged = (Player.adPlaying != adShowing)
                 || (adShowing && (Player.adRemainSec != Math.max(0, adRemainSec) || Player.adSkippable != adSkippable));
         Player.adPlaying = adShowing;
@@ -3408,34 +3652,114 @@ final class YouTubeMusic {
             Player.track.durationGuessed = false;
         }
         if (adShowing) {
+            lastProgressWallMs = now;
             if (adChanged) {
                 Player.notifyAll0();
                 if (app != null) LocalMusic.PlaybackService.update(app);
             }
             return;
         }
+        if (posMs >= 0 && (lastObservedPosMs < 0 || Math.abs(posMs - lastObservedPosMs) >= 300L)) {
+            lastObservedPosMs = posMs;
+            lastProgressWallMs = now;
+        }
         if (isPlaying && posMs > 100L) {
             if (everStartedGen != gen) {
                 everStartedGen = gen;
+                PlaybackLog.add("YTM", "started g=" + gen + " pos=" + (posMs / 1000L) + "s dur=" + (durMs / 1000L) + "s");
                 if (app != null) LocalMusic.PlaybackService.claimControl(app);
                 applyChannelBalance();
             }
+            if (unexpectedPauseCount > 0) {
+                PlaybackLog.addAndFlush("YTM", "auto-resume succeeded after " + unexpectedPauseCount + " tries");
+                unexpectedPauseCount = 0;
+            }
         }
-        boolean preserving = SystemClock.elapsedRealtime() < preservePlayUntilMs && wantPlaying;
+        // Ignore brief stale playing=true ticks immediately after an explicit user pause
+        if (!wantPlaying && isPlaying && now - lastUserPauseMs < 1500L) {
+            return;
+        }
+        boolean preserving = now < preservePlayUntilMs && wantPlaying;
         if (preserving && !isPlaying) {
-            if (web != null) web.evaluateJavascript("window.__prismPlay&&window.__prismPlay();", null);
+            if (web != null && now - lastPreserveNudgeMs >= 900L) {
+                lastPreserveNudgeMs = now;
+                web.evaluateJavascript("window.__prismPlay&&window.__prismPlay();", null);
+            }
             if (!Player.playing) { Player.playing = true; Player.notifyAll0(); }
             return;
         }
-        boolean allowPauseSync = !preserving && ((everStartedGen == gen) || !wantPlaying || (SystemClock.elapsedRealtime() - loadStampMs > 12000L));
-        boolean newPlaying = isPlaying || (!allowPauseSync && wantPlaying);
-        if (!isPlaying && allowPauseSync) wantPlaying = false;
+
+        // Never drop wantPlaying / WakeLock / ForegroundService while YouTube is buffering (pState=3)
+        boolean buffering = (pState == 3);
+        if (buffering && wantPlaying) {
+            if (prevPState != 3) {
+                PlaybackLog.add("YTM", "buffering g=" + gen + " pos=" + (posMs / 1000L) + "s");
+            }
+            long prevPos = Player.position();
+            boolean changed = adChanged || !Player.playing || (posMs >= 0 && Math.abs(posMs - prevPos) > 1200L);
+            Player.playing = true;
+            if (posMs >= 0) {
+                Player.progress = posMs;
+                Player.stamp = now;
+            }
+            if (changed) {
+                Player.notifyAll0();
+                if (app != null) LocalMusic.PlaybackService.update(app);
+            }
+            return;
+        }
+
+        boolean newPlaying;
+        if (!isPlaying && wantPlaying) {
+            if (everStartedGen != gen && now - loadStampMs <= 26000L) {
+                // Still within initial load + safety-reload grace window
+                newPlaying = true;
+            } else if (isExternalAudioInterrupt()) {
+                // Phone call or another media app took audio output: yield cleanly
+                PlaybackLog.addAndFlush("YTM", "external audio interrupt -> yield pause pos=" + (posMs / 1000L) + "s");
+                wantPlaying = false;
+                unexpectedPauseCount = 0;
+                stopWatchdog();
+                newPlaying = false;
+            } else {
+                // Spurious WebView/YouTube pause in background: attempt bounded auto-resume before giving up
+                if (lastResumeAttemptMs == 0L || now - lastResumeAttemptMs >= 1400L) {
+                    unexpectedPauseCount++;
+                    lastResumeAttemptMs = now;
+                    if (unexpectedPauseCount <= 3) {
+                        PlaybackLog.addAndFlush("YTM", "unexpected pause pState=" + pState + " pos=" + (posMs / 1000L)
+                                + "s hidden=" + docHidden + " -> auto-resume #" + unexpectedPauseCount);
+                        if (web != null) {
+                            try {
+                                web.onResume();
+                                web.resumeTimers();
+                                web.evaluateJavascript("window.__prismPlay&&window.__prismPlay();", null);
+                            } catch (Throwable ignored) {}
+                        }
+                    } else if (web != null && stallReloadCount < 1) {
+                        reloadAtPosition(gen, posMs >= 0 ? posMs : Player.position(), "auto-resume exhausted");
+                    }
+                }
+                if (unexpectedPauseCount <= 3 || (web != null && stallReloadCount == 1 && everStartedGen != gen)) {
+                    newPlaying = true;
+                } else {
+                    PlaybackLog.addAndFlush("YTM", "pause persisted after recovery -> stopped pos=" + (posMs / 1000L) + "s");
+                    wantPlaying = false;
+                    unexpectedPauseCount = 0;
+                    stopWatchdog();
+                    newPlaying = false;
+                }
+            }
+        } else {
+            newPlaying = isPlaying;
+        }
+
         long prevPos = Player.position();
         boolean changed = adChanged || (newPlaying != Player.playing) || (posMs >= 0 && Math.abs(posMs - prevPos) > 1200L);
         Player.playing = newPlaying;
         if (posMs >= 0) {
             Player.progress = posMs;
-            Player.stamp = SystemClock.elapsedRealtime();
+            Player.stamp = now;
         }
         if (changed) {
             Player.notifyAll0();
@@ -3447,6 +3771,7 @@ final class YouTubeMusic {
     static void handleWebEnded(int gen) {
         if (gen != playGen || endedHandledGen == gen || !isYtm(Player.track)) return;
         endedHandledGen = gen;
+        PlaybackLog.add("YTM", "ended g=" + gen + " idx=" + index + "/" + queue.size());
         onComplete();
     }
 
@@ -3750,20 +4075,29 @@ final class YouTubeMusic {
         final int gen = ++playGen;
         final Player.Track t = queue.get(index);
         final String vid = sanitizeVideoId(videoIdOf(t.uri));
+        final long now = SystemClock.elapsedRealtime();
         wantPlaying = true;
         activeVideoId = vid;
         pendingSeekSec = Math.max(0L, seekTo) / 1000.0;
         everStartedGen = -1;
         endedHandledGen = -1;
-        loadStampMs = SystemClock.elapsedRealtime();
+        loadStampMs = now;
         loadRetryDone = false;
+        lastPState = -99;
+        lastStateTickMs = now;
+        lastObservedPosMs = seekTo;
+        lastProgressWallMs = now;
+        unexpectedPauseCount = 0;
+        lastResumeAttemptMs = 0L;
+        stallReloadCount = 0;
+        PlaybackLog.add("YTM", "start g=" + gen + " vid=" + vid + " \"" + t.name + "\" pos=" + (seekTo / 1000L) + "s q=" + (index + 1) + "/" + queue.size());
 
         boolean changed = Player.track == null || !t.id.equals(Player.track.id);
         Player.clearAdState();
         Player.track = t;
         Player.playing = true;
         Player.progress = seekTo;
-        Player.stamp = SystemClock.elapsedRealtime();
+        Player.stamp = now;
         Player.deviceName = app == null ? "YouTube Music" : app.getString(R.string.this_device);
         Boolean knownLike = Player.LIKED_CACHE.get(t.id);
         Player.liked = knownLike != null && knownLike;
@@ -3777,8 +4111,10 @@ final class YouTubeMusic {
 
         if (vid.isEmpty()) {
             wantPlaying = false;
+            stopWatchdog();
             Player.playing = false;
             Player.notifyAll0();
+            PlaybackLog.addAndFlush("YTM", "start failed: empty vid");
             Player.toast(R.string.playback_failed);
             return;
         }
@@ -3787,11 +4123,18 @@ final class YouTubeMusic {
         ensureWeb();
         if (web == null) {
             wantPlaying = false;
+            stopWatchdog();
             Player.playing = false;
             Player.notifyAll0();
+            PlaybackLog.addAndFlush("YTM", "start failed: web null");
             Player.toast(R.string.playback_failed);
             return;
         }
+        try {
+            web.onResume();
+            web.resumeTimers();
+        } catch (Throwable ignored) {}
+        scheduleWatchdog();
         final String watchUrl = "https://m.youtube.com/watch?v=" + vid;
         if (webPageReady) {
             web.evaluateJavascript(
@@ -3811,7 +4154,16 @@ final class YouTubeMusic {
         Spotify.MAIN.postDelayed(() -> {
             if (gen != playGen || !wantPlaying || everStartedGen == gen || loadRetryDone || web == null) return;
             loadRetryDone = true;
+            long retryNow = SystemClock.elapsedRealtime();
+            loadStampMs = retryNow;
+            lastProgressWallMs = retryNow;
+            lastStateTickMs = retryNow;
             webPageReady = false;
+            PlaybackLog.addAndFlush("YTM", "initial load timeout 12s -> reload g=" + gen + " vid=" + vid);
+            try {
+                web.onResume();
+                web.resumeTimers();
+            } catch (Throwable ignored) {}
             web.loadUrl(watchUrl);
         }, 12000L);
     }
@@ -3831,7 +4183,15 @@ final class YouTubeMusic {
         if ("track".equals(Player.repeat)) { start(0); return; }
         if (index + 1 < queue.size()) { index++; start(0); }
         else if ("context".equals(Player.repeat) && !queue.isEmpty()) { index = 0; start(0); }
-        else { Listen.onStopped(); wantPlaying = false; Player.playing = false; Player.progress = 0; sync(); }
+        else {
+            Listen.onStopped();
+            PlaybackLog.addAndFlush("YTM", "queue ended size=" + queue.size() + " rep=" + Player.repeat);
+            wantPlaying = false;
+            stopWatchdog();
+            Player.playing = false;
+            Player.progress = 0;
+            sync();
+        }
     }
 
     /** The song on now has really begun playing (not just loading). */
@@ -3840,6 +4200,8 @@ final class YouTubeMusic {
     static void stopForOther() {
         playGen++;
         wantPlaying = false;
+        unexpectedPauseCount = 0;
+        stopWatchdog();
         Player.clearAdState();
         if (web != null) {
             web.evaluateJavascript("window.__prismPause&&window.__prismPause();", null);
@@ -3858,11 +4220,27 @@ final class YouTubeMusic {
             if (!queue.isEmpty()) start(Player.progress);
             return;
         }
+        long now = SystemClock.elapsedRealtime();
         wantPlaying = !Player.playing;
+        unexpectedPauseCount = 0;
+        lastResumeAttemptMs = 0L;
+        if (wantPlaying) {
+            lastProgressWallMs = now;
+            lastStateTickMs = now;
+            PlaybackLog.add("YTM", "user resume pos=" + (Player.position() / 1000L) + "s");
+        } else {
+            lastUserPauseMs = now;
+            stopWatchdog();
+            PlaybackLog.addAndFlush("YTM", "user pause pos=" + (Player.position() / 1000L) + "s");
+        }
         Player.progress = Player.position();
         Player.playing = wantPlaying;
-        Player.stamp = SystemClock.elapsedRealtime();
+        Player.stamp = now;
         if (web != null) {
+            if (wantPlaying) {
+                try { web.onResume(); web.resumeTimers(); } catch (Throwable ignored) {}
+                scheduleWatchdog();
+            }
             web.evaluateJavascript(wantPlaying
                     ? "window.__prismPlay&&window.__prismPlay();"
                     : "window.__prismPause&&window.__prismPause();", null);
@@ -3890,8 +4268,11 @@ final class YouTubeMusic {
     static void seek(long ms) {
         if (Player.adPlaying) return;
         long clamped = Math.max(0L, ms);
+        long now = SystemClock.elapsedRealtime();
         Player.progress = clamped;
-        Player.stamp = SystemClock.elapsedRealtime();
+        Player.stamp = now;
+        lastObservedPosMs = clamped;
+        lastProgressWallMs = now;
         if (web != null) {
             web.evaluateJavascript("window.__prismSeek&&window.__prismSeek(" + (clamped / 1000.0) + ");", null);
         }

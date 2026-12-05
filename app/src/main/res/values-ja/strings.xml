@@ -499,6 +499,7 @@
     <string name="frame_meter">フレーム計測</string>
     <string name="frame_meter_note">画面ごとのフレーム時間を記録します。オンにして普段どおり使ってから結果を確認してください。</string>
     <string name="frame_report">フレーム計測結果</string>
+    <string name="playback_log">再生ログ</string>
     <string name="diag_export">診断情報をエクスポート</string>
     <string name="diag_export_note">リキャップ・探索・ジャンルについてYouTube Musicの応答とフレーム計測結果をダウンロードフォルダに保存します。再生履歴は含まれますがログイン情報は含まれません。</string>
     <string name="diag_collecting">診断情報を収集中…</string>

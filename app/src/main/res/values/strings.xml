@@ -506,6 +506,7 @@
     <string name="frame_meter">Frame measurement</string>
     <string name="frame_meter_note">Records how long each frame takes on each screen. Turn on, use the app as usual, then check the result.</string>
     <string name="frame_report">Frame measurement result</string>
+    <string name="playback_log">Playback log</string>
     <string name="diag_export">Export diagnostics</string>
     <string name="diag_export_note">Saves what YouTube Music returns for Recap, Explore and genres, plus the frame result, to the Download folder. It contains your listening data but no login information.</string>
     <string name="diag_collecting">Collecting diagnostics…</string>

@@ -1181,6 +1181,7 @@ final class Settings {
             Widgets.Group dg = new Widgets.Group(m, m.getString(R.string.diag_group));
             toggleRow(dg, Icons.CLOCK, m.getString(R.string.frame_meter), FrameStats.PREF, false, () -> FrameStats.sync(m));
             dg.row(Icons.INFO, Ui.ACCENT, m.getString(R.string.frame_report), null, true, v -> Diagnostics.showFrames(m));
+            dg.row(Icons.NOTE, Ui.ACCENT, m.getString(R.string.playback_log), null, true, v -> Diagnostics.showPlaybackLog(m));
             dg.row(Icons.DOWNLOAD, Ui.ACCENT, m.getString(R.string.diag_export), null, true, v -> Diagnostics.export(m));
             content.addView(dg, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.frame_meter_note)));
