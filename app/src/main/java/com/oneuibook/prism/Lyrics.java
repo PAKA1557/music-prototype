@@ -91,14 +91,6 @@ final class Lyrics {
         return c != null && SecureVault.has(MainActivity.prefs(c), PREF_MXM_KEY);
     }
 
-    /** Translation lines under the lyrics: the source's own Korean translation, or machine translation when switched on. */
-    static boolean showKoreanSubtitles(Context c) {
-        if (c == null) c = Img.appContext;
-        if (c == null) return false;
-        return (namuwikiEnabled(c) && isKoreanApp(c)) || (isKoreanApp(c) && MainActivity.prefs(c).getBoolean(PREF_KO_TRANS, true))
-                || LyricsTranslate.enabled(c);
-    }
-
     /** Only the source's own Korean translations (never machine translation): kept for a Korean app. */
     static boolean wantNativeKorean(Context c) {
         if (c == null) c = Img.appContext;
@@ -118,7 +110,7 @@ final class Lyrics {
         synchronized (CACHE) { CACHE.clear(); MISSING.clear(); generation++; }
         Context ctx = c != null ? c : Img.appContext;
         if (ctx != null) {
-            for (String dirName : new String[]{"lyrics_v4", "lyrics_v5", "lyrics_v6", "lyrics_v7"}) {
+            for (String dirName : new String[]{"lyrics_v4", "lyrics_v5", "lyrics_v6", "lyrics_v7", "lyrics_v8", "lyrics_v9", "lyrics_v10"}) {
                 File d = new File(ctx.getCacheDir(), dirName);
                 File[] fs = d.listFiles();
                 if (fs != null) for (File f : fs) f.delete();
@@ -185,15 +177,132 @@ final class Lyrics {
         } catch (Throwable t) { return false; }
     }
 
-    /** Per-track fine sync offset in ms (negative = earlier, positive = later). */
+    /**
+     * Per-track fine sync offset in ms (negative = earlier, positive = later). A song never adjusted takes what its
+     * lyric source usually needs: each source times its lines its own way (some mark a line as the singing starts,
+     * some a beat before), so the offsets set on other songs from the same source are its starting point.
+     */
     static long syncOffsetMs(Context c, String trackId) {
         if (c == null || trackId == null) return 0L;
-        return MainActivity.prefs(c).getLong("lyr_off_" + trackId, 0L);
+        android.content.SharedPreferences p = MainActivity.prefs(c);
+        String k = "lyr_off_" + trackId;
+        if (p.contains(k)) return p.getLong(k, 0L);
+        return sourceOffsetMs(c, sourceOf(trackId));
+    }
+
+    static boolean hasOwnOffset(Context c, String trackId) {
+        return c != null && trackId != null && MainActivity.prefs(c).contains("lyr_off_" + trackId);
+    }
+
+    /** The lyric source of a song whose lyrics are loaded ("lrclib", "netease" ...), null when not known. */
+    static String sourceOf(String trackId) {
+        Result r;
+        synchronized (CACHE) { r = CACHE.get(trackId); }
+        return r == null || !r.synced ? null : sourceKey(r.source);
+    }
+
+    /** The main source of a result's label ("NetEase", "Namuwiki · LRCLIB" -> "lrclib", "Musixmatch (일부)" -> "musixmatch"). */
+    static String sourceKey(String label) {
+        if (label == null || label.isEmpty()) return null;
+        String s = label;
+        int dot = s.lastIndexOf(" · ");
+        if (dot >= 0) s = s.substring(dot + 3);   // Namuwiki only adds translations; the timing is the other source's
+        int par = s.indexOf(" (");
+        if (par > 0) s = s.substring(0, par);
+        s = s.trim().toLowerCase(Locale.ROOT).replace(' ', '_');
+        return s.isEmpty() ? null : s;
+    }
+
+    /** What a source's songs were set to (the median), once two or more songs from it have been adjusted. */
+    static long sourceOffsetMs(Context c, String src) {
+        if (c == null || src == null) return 0L;
+        try {
+            JSONObject all = new JSONObject(MainActivity.prefs(c).getString("lyr_off_src", "{}"));
+            JSONObject o = all.optJSONObject(src);
+            if (o == null || o.length() < 2) return 0L;
+            List<Long> v = new ArrayList<>();
+            for (java.util.Iterator<String> it = o.keys(); it.hasNext(); ) v.add(o.getLong(it.next()));
+            java.util.Collections.sort(v);
+            int n = v.size();
+            return n % 2 == 1 ? v.get(n / 2) : (v.get(n / 2 - 1) + v.get(n / 2)) / 2;
+        } catch (Exception e) { return 0L; }
+    }
+
+    private static void learnSourceOffset(Context c, String trackId, long ms) {
+        String src = sourceOf(trackId);
+        if (src == null) return;
+        try {
+            android.content.SharedPreferences p = MainActivity.prefs(c);
+            JSONObject all = new JSONObject(p.getString("lyr_off_src", "{}"));
+            JSONObject o = all.optJSONObject(src);
+            if (o == null) { o = new JSONObject(); all.put(src, o); }
+            o.remove(trackId);
+            o.put(trackId, ms);
+            // the 40 most recent songs per source
+            while (o.length() > 40) o.remove(o.keys().next());
+            p.edit().putString("lyr_off_src", all.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    /**
+     * Bluetooth earphones play the sound well after the player's clock (the radio link and the earphones' own
+     * buffer), so the lyrics would run ahead: they are held back by this much (ms, negative = later) while the sound
+     * goes out over Bluetooth. Adjustable from the lyrics menu.
+     */
+    static final long BT_DEFAULT_MS = -220L;
+
+    static long btOffsetMs(Context c) {
+        return c == null ? BT_DEFAULT_MS : MainActivity.prefs(c).getLong("lyr_off_bt", BT_DEFAULT_MS);
+    }
+
+    static void setBtOffsetMs(Context c, long ms) {
+        if (c != null) MainActivity.prefs(c).edit().putLong("lyr_off_bt", Math.max(-1500L, Math.min(500L, ms))).apply();
+    }
+
+    private static long btCheckedAt;
+    private static boolean btOut;
+
+    /** Whether the sound is going out over Bluetooth now (checked at most every two seconds). */
+    static boolean bluetoothOut(Context c) {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (c != null && now - btCheckedAt > 2000L) {
+            btCheckedAt = now;
+            boolean bt = false;
+            try {
+                android.media.AudioManager am = c.getSystemService(android.media.AudioManager.class);
+                // wired or USB headphones take over from Bluetooth when plugged in
+                boolean wired = false;
+                for (android.media.AudioDeviceInfo d : am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)) {
+                    int t = d.getType();
+                    if (t == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || t == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET
+                            || t == android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER) bt = true;
+                    if (t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES || t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET
+                            || t == android.media.AudioDeviceInfo.TYPE_USB_HEADSET) wired = true;
+                }
+                if (wired) bt = false;
+            } catch (Throwable ignored) {}
+            btOut = bt;
+        }
+        return btOut;
+    }
+
+    /**
+     * How far to move the player's clock before matching it against the lyrics: the song's own fine offset, the
+     * Bluetooth delay, and for YouTube Music the equalizer chain's delay (which already counts the output's own
+     * delay, so Bluetooth is then only made up to the larger of the two).
+     */
+    static long playbackOffsetMs(Context c, Player.Track t) {
+        long off = t == null ? 0L : syncOffsetMs(c, t.id);
+        long bt = bluetoothOut(c) ? -btOffsetMs(c) : 0L;   // how much later the sound is heard
+        long fx = Player.ytm() && "on".equals(SoundFx.webState) ? YouTubeMusic.fxLatencyMs : 0L;
+        return off - Math.max(bt, fx);
     }
 
     static void setSyncOffsetMs(Context c, String trackId, long ms) {
         if (c == null || trackId == null) return;
-        MainActivity.prefs(c).edit().putLong("lyr_off_" + trackId, Math.max(-5000L, Math.min(5000L, ms))).apply();
+        long v = Math.max(-5000L, Math.min(5000L, ms));
+        MainActivity.prefs(c).edit().putLong("lyr_off_" + trackId, v).apply();
+        learnSourceOffset(c, trackId, v);
     }
 
     private static boolean missingNow(String id) {
@@ -268,6 +377,9 @@ final class Lyrics {
         String namuTitle = t.name == null ? "" : t.name.trim();
         String namuClean = cleanTitle(namuTitle);
         if (r == null) {
+            // lyrics are matched by length: a stand-in length (the listing gave none) picks another version's
+            // lyrics — e.g. a 3:30 cut for a 4:10 song — so wait for the player's real length first
+            t = withKnownDuration(t);
             if (SRC_NAMU.equals(prio)) {
                 // Namuwiki asked first: its lyrics / translations win when they belong to this song
                 NamuMatch nm = fetchNamuwiki(namuArtist, namuTitle, namuClean);
@@ -277,6 +389,11 @@ final class Lyrics {
                 // another provider asked first: its synced lyrics win; its plain lyrics win unless a synced
                 // version of the same text exists elsewhere (then that one supplies the timing)
                 Result first = lookupOne(ctx, t, prio, wantKoSub);
+                if (first != null && first.synced && wordCoverage(first) < 0.6f && !SRC_NETEASE.equals(prio) && isProviderEnabled(ctx, SRC_NETEASE)) {
+                    // the chosen provider only times lines: NetEase's word-by-word version of the same lyrics, if it has one
+                    Result ne = lookupOne(ctx, t, SRC_NETEASE, wantKoSub);
+                    first = preferWordTimed(first, ne);
+                }
                 if (first != null && first.synced) r = first;
                 else {
                     Result other = lookup(ctx, t, wantKoSub, prio);
@@ -293,16 +410,38 @@ final class Lyrics {
             }
             dirty = r != null;
         }
+        // credit lines ("作词 : …", "Composer: …") and copyright notices are not lyrics (also in older cached copies)
+        if (r != null) r = stripCredits(r);
         if (r != null && !wantKoSub && r.transEngine == null) {
             for (Line l : r.lines) l.trans = null;   // r is this lookup's own copy (fresh or read from disk)
         }
-        // machine translation (off unless chosen in settings), only where the source has no translation of its own
-        if (r != null && r.transEngine == null && !hasTranslations(r) && LyricsTranslate.enabled(ctx)) {
-            if (LyricsTranslate.translate(ctx, r)) dirty = true;
-        }
+        // machine translation runs only from the translate button (translateNow)
         // only results made under the current settings reach the disk cache
         if (dirty && r != null && gen == generation) writeDisk(t.id, r);
         return r;
+    }
+
+    /**
+     * {@code t} with its real length: waits (up to 12 s, worker thread) for the player to report it. If it never
+     * does, the length is left out (0) so providers don't filter by a made-up one.
+     */
+    static Player.Track withKnownDuration(Player.Track t) {
+        if (t == null || !t.durationGuessed) return t;
+        long until = System.currentTimeMillis() + 12_000L;
+        long real = 0;
+        while (System.currentTimeMillis() < until) {
+            Player.Track now = Player.track;
+            if (now != null && java.util.Objects.equals(now.id, t.id) && !now.durationGuessed && now.duration > 1000L) { real = now.duration; break; }
+            if (!t.durationGuessed && t.duration > 1000L) { real = t.duration; break; }
+            if (now == null || !java.util.Objects.equals(now.id, t.id)) break;   // skipped to another song
+            try { Thread.sleep(250); } catch (InterruptedException e) { break; }
+        }
+        Player.Track c = new Player.Track();
+        c.id = t.id; c.uri = t.uri; c.name = t.name; c.artist = t.artist; c.album = t.album;
+        c.albumUri = t.albumUri; c.artistUri = t.artistUri; c.art = t.art; c.artSmall = t.artSmall;
+        c.duration = real;
+        c.durationGuessed = real <= 0;
+        return c;
     }
 
     /** Preferred provider gave plain lyrics: keep them, unless {@code other} is a synced version of the same text. */
@@ -400,8 +539,17 @@ final class Lyrics {
         Result plainFallback = null;
 
         // 1) LRCLIB
+        Result netEase = null;
+        boolean netEaseAsked = false;
         if (isProviderEnabled(c, SRC_LRCLIB) && !SRC_LRCLIB.equals(skip)) {
             Result r = lookupLrclib(artist, name, clean, t.album, durSec);
+            if (r != null && r.synced && wordCoverage(r) < 0.6f && isProviderEnabled(c, SRC_NETEASE) && !SRC_NETEASE.equals(skip)) {
+                // LRCLIB only knows when each line starts; NetEase often has the same lyrics word by word
+                netEaseAsked = true;
+                netEase = lookupNetEase(artist, name, clean, t.duration, wantKoSub);
+                Result better = preferWordTimed(r, netEase);
+                if (better != r) { r = better; netEase = null; }
+            }
             if (r != null) {
                 if (wantKoSub) extractDualKoreanLines(r);
                 if (r.synced) {
@@ -413,7 +561,7 @@ final class Lyrics {
 
         // 2) NetEase Cloud Music (YRC word-sync + LRC + native Korean tlyric)
         if (isProviderEnabled(c, SRC_NETEASE) && !SRC_NETEASE.equals(skip)) {
-            Result r = lookupNetEase(artist, name, clean, t.duration, wantKoSub);
+            Result r = netEaseAsked ? netEase : lookupNetEase(artist, name, clean, t.duration, wantKoSub);
             if (r != null) {
                 if (wantKoSub) extractDualKoreanLines(r);
                 if (r.synced) {
@@ -783,7 +931,49 @@ final class Lyrics {
         return letters >= 12 && (hangul / (float) letters) < 0.15f;
     }
 
-    private static boolean hasTranslations(Result r) {
+    /**
+     * Translate button (mod): machine-translates r (the cached result of track id) in place with the engine chosen
+     * in settings and stores it on disk; done(true) on the main thread if lines were translated.
+     */
+    static void translateNow(String id, Result r, Consumer<Boolean> done) {
+        final Context ctx = Img.appContext;
+        final int gen = generation;
+        POOL.execute(() -> {
+            boolean ok = false;
+            try {
+                // translate a copy, so the lyrics on screen never see half-filled lines
+                Result copy = new Result();
+                copy.synced = r.synced; copy.source = r.source;
+                for (Line l : r.lines) copy.lines.add(new Line(l.time, l.endTime, l.text, null, l.words));
+                if (LyricsTranslate.translate(ctx, copy)) {
+                    ok = true;
+                    final Result tr = copy;
+                    Spotify.MAIN.post(() -> {
+                        for (int i = 0; i < r.lines.size() && i < tr.lines.size(); i++) r.lines.get(i).trans = tr.lines.get(i).trans;
+                        r.transEngine = tr.transEngine;
+                    });
+                    if (gen == generation && id != null) writeDisk(id, copy);
+                }
+            } catch (Throwable ignored) {}
+            final boolean res = ok;
+            Spotify.MAIN.post(() -> done.accept(res));
+        });
+    }
+
+    /** Can the translate button do anything for r: its own translations, or lines not in the app's language? */
+    static boolean translatable(Context c, Result r) {
+        if (r == null || r.lines.isEmpty()) return false;
+        if (hasTranslations(r)) return true;
+        String target = LyricsTranslate.targetLang(c);
+        int foreign = 0;
+        for (Line l : r.lines) {
+            String t = l.text == null ? "" : l.text.trim();
+            if (t.length() >= 2 && !LyricsTranslate.alreadyIn(t, target)) foreign++;
+        }
+        return foreign >= 2;
+    }
+
+    static boolean hasTranslations(Result r) {
         for (Line l : r.lines) if (l.trans != null && !l.trans.isEmpty()) return true;
         return false;
     }
@@ -1399,6 +1589,42 @@ final class Lyrics {
         return n >= 2;
     }
 
+    /**
+     * Credits Chinese / Japanese / English lyric sites put above (and sometimes below) the words: lyricist,
+     * composer, arranger, producer, mixing, publisher… always "role : name".
+     */
+    private static final Pattern CREDIT = Pattern.compile(
+            "^\\s*[(（\\[【]?\\s*(?:作词|作詞|作曲|编曲|編曲|词曲|詞曲|词|詞|曲|填词|原唱|演唱|歌手|制作人|製作人|制作|製作|"
+            + "监制|監製|出品|出品人|出品方|发行|發行|混音|混音师|混音工程师|缩混|母带|母帶|母带处理|母带工程师|录音|錄音|录音师|"
+            + "录音棚|录音室|和声|和聲|和音|配唱|配唱制作人|编配|人声编辑|人声|吉他|贝斯|貝斯|鼓|键盘|鍵盤|弦乐|弦樂|钢琴|鋼琴|"
+            + "合成器|音乐制作|音樂製作|音乐总监|统筹|統籌|项目统筹|企划|企劃|策划|策劃|宣传|宣傳|封面|设计|設計|视觉|出版|"
+            + "OP|SP|ISRC|Lyrics(?:\\s+by)?|Lyricist|Written\\s+by|Composer|Composed\\s+by|Arranger|Arranged\\s+by|"
+            + "Producer|Produced\\s+by|Mixing(?:\\s+Engineer)?|Mixed\\s+by|Mastering(?:\\s+Engineer)?|Mastered\\s+by|"
+            + "Recording(?:\\s+Engineer)?|Recorded\\s+by)\\s*[)）\\]】]?\\s*[:：∶]",
+            Pattern.CASE_INSENSITIVE);
+
+    /** A credit, copyright notice or "instrumental, please enjoy" line rather than a lyric. */
+    static boolean isCreditLine(String s) {
+        if (s == null) return false;
+        String t = s.trim();
+        if (t.isEmpty()) return false;
+        if (CREDIT.matcher(t).find()) return true;
+        if (t.contains("未经") && (t.contains("许可") || t.contains("授权"))) return true;   // "not to be used without permission"
+        if (t.contains("著作权") || t.contains("版权所有") || t.contains("享有本翻译作品")) return true;
+        return t.contains("纯音乐") && (t.contains("欣赏") || t.contains("请"));             // "instrumental, please enjoy"
+    }
+
+    /** {@code r} without its credit lines; null when nothing else was in it. */
+    static Result stripCredits(Result r) {
+        if (r == null) return null;
+        boolean any = false;
+        for (Line l : r.lines) if (isCreditLine(l.text)) { any = true; break; }
+        if (!any) return r;
+        java.util.Iterator<Line> it = r.lines.iterator();
+        while (it.hasNext()) if (isCreditLine(it.next().text)) it.remove();
+        return r.lines.isEmpty() ? null : r;
+    }
+
     private static boolean isMetaCell(List<String> lines) {
         return lines.size() == 1 && isMetaLine(lines.get(0));
     }
@@ -1449,7 +1675,7 @@ final class Lyrics {
     // ---- disk cache (v5: Namuwiki top-priority lyrics + native translation tracks) ----
     private static File file(String id) {
         if (Img.appContext == null) return null;
-        File d = new File(Img.appContext.getCacheDir(), "lyrics_v7");
+        File d = new File(Img.appContext.getCacheDir(), "lyrics_v10");
         d.mkdirs();
         return new File(d, Integer.toHexString(id.hashCode()) + "_" + id.length() + ".json");
     }
@@ -1521,6 +1747,73 @@ final class Lyrics {
         return Math.max(2000L, Math.min(6800L, est));
     }
 
+    /** Rough syllable count: one per Hangul / kana / Han character, one per vowel group in other words. */
+    static int syllables(String text) {
+        if (text == null) return 0;
+        int n = 0, groups = 0;
+        boolean inVowel = false, inWord = false;
+        for (int i = 0; i <= text.length(); i++) {
+            char ch = i < text.length() ? Character.toLowerCase(text.charAt(i)) : ' ';
+            boolean cjk = (ch >= 0xAC00 && ch <= 0xD7A3) || (ch >= 0x3040 && ch <= 0x30FF) || (ch >= 0x4E00 && ch <= 0x9FFF);
+            if (Character.isLetter(ch) && !cjk) {
+                boolean v = "aeiouyàáâäèéêëìíîïòóôöùúûü".indexOf(ch) >= 0;
+                if (v && !inVowel) groups++;
+                inVowel = v; inWord = true;
+                continue;
+            }
+            // a word ends: its vowel groups, at least one beat for a word with none ("hmm")
+            if (inWord) n += Math.max(1, groups);
+            groups = 0; inVowel = false; inWord = false;
+            if (cjk) n++;
+        }
+        return Math.max(1, n);
+    }
+
+    /**
+     * The song's singing pace in ms per syllable: the gaps between line starts divided by the lines' syllables, taken
+     * low (the 30th percentile) so lines followed by a pause or a held note do not slow it down. 0 when the song has
+     * too few lines to tell.
+     */
+    static long songPaceMs(Result r) {
+        List<Float> rates = new ArrayList<>();
+        for (int i = 0; i + 1 < r.lines.size(); i++) {
+            Line l = r.lines.get(i);
+            if (l.words != null && !l.words.isEmpty()) continue;
+            int syl = syllables(l.text);
+            long gap = r.lines.get(i + 1).time - l.time;
+            if (syl < 4 || gap < 600L || gap > 15000L) continue;
+            rates.add(gap / (float) syl);
+        }
+        if (rates.size() < 6) return 0L;
+        java.util.Collections.sort(rates);
+        float pace = rates.get((int) (rates.size() * 0.3f));
+        return Math.round(Math.max(110f, Math.min(700f, pace)));
+    }
+
+    /** Share of lines that carry their own word timing. */
+    static float wordCoverage(Result r) {
+        if (r == null || r.lines.isEmpty()) return 0f;
+        int n = 0;
+        for (Line l : r.lines) if (l.words != null && !l.words.isEmpty()) n++;
+        return n / (float) r.lines.size();
+    }
+
+    /**
+     * {@code wordTimed} when it has word timing and is clearly the same lyrics as {@code lineOnly} (similar line
+     * count, first lines starting within 1.5 s of each other); otherwise {@code lineOnly}.
+     */
+    static Result preferWordTimed(Result lineOnly, Result wordTimed) {
+        if (wordTimed == null || !wordTimed.synced || wordCoverage(wordTimed) < 0.6f) return lineOnly;
+        if (lineOnly == null || !lineOnly.synced) return wordTimed;
+        int a = lineOnly.lines.size(), b = wordTimed.lines.size();
+        if (a == 0 || b < a * 0.7f || b > a * 1.4f) return lineOnly;
+        int n = Math.min(3, Math.min(a, b));
+        for (int i = 0; i < n; i++) {
+            if (Math.abs(lineOnly.lines.get(i).time - wordTimed.lines.get(i).time) > 1500L) return lineOnly;
+        }
+        return wordTimed;
+    }
+
     static Result finalizeEndTimes(Result r, long trackDurationMs) {
         if (r == null || !r.synced || r.lines.isEmpty()) return r;
         // Pass 1: collapse explicit blank/interlude timestamp lines (e.g. "[01:24.00] ") into the previous line's endTime!
@@ -1544,7 +1837,10 @@ final class Lyrics {
             r.lines.addAll(cleaned);
         }
 
-        // Pass 2: assign vocal endTimes; cap across long instrumental interludes so live fill finishes cleanly on tempo!
+        // Pass 2: assign vocal endTimes. A line-only lyric gives just each line's start, so how long the line is sung
+        // has to be guessed: from this song's own pace (time per syllable on its tightly packed lines), so a ballad's
+        // fill does not stretch over the pause before the next line, and a fast rap is not cut short.
+        long pace = songPaceMs(r);
         for (int i = 0; i < r.lines.size(); i++) {
             Line cur = r.lines.get(i);
             long next = (i + 1 < r.lines.size()) ? r.lines.get(i + 1).time : -1L;
@@ -1561,15 +1857,11 @@ final class Lyrics {
                 if (next > cur.time && cur.endTime > next) cur.endTime = next;
                 continue;
             }
-            long est = estimateVocalDurationMs(cur.text);
+            long est = pace > 0 ? Math.max(1200L, Math.round(syllables(cur.text) * pace * 1.2) + 250L) : estimateVocalDurationMs(cur.text);
             if (next > cur.time) {
                 long gap = next - cur.time;
-                // If there is a clear instrumental interlude (> est + 2.2s), end vocal fill at cur.time + est!
-                if (gap > est + 2200L) {
-                    cur.endTime = cur.time + est;
-                } else {
-                    cur.endTime = next;
-                }
+                // sung in less time than the gap: the fill ends there and the rest is the pause before the next line
+                cur.endTime = gap > est + (pace > 0 ? 400L : 2200L) ? cur.time + est : next;
             } else {
                 long tail = trackDurationMs > cur.time ? Math.min(cur.time + Math.max(est, 4800L), trackDurationMs) : cur.time + est;
                 cur.endTime = Math.max(cur.time + 1800L, tail);

@@ -116,21 +116,54 @@ final class YouTubeMusic {
     /** One official Recap (e.g. "2026 여름 리캡"): a playlist or a Recap page variant (browseId + params). */
     static final class RecapEntry {
         String label = "", sub = "", browseId = "", params = "", image = "";
-        int score;          // year * 10 + season (winter 1 .. fall 4, yearly 5); 0 when unknown
+        int score;          // when the period ends: year * 12 + month (yearly = December); 0 when undated
         boolean fromCarousel;
     }
 
     /** year*10 + season from a Recap title; 0 if it has no year. */
     static int recapScore(String text) {
+        int end = recapEndIndex(text);
+        return end <= 0 ? 0 : end;
+    }
+
+    /**
+     * When a Recap's period ends, as year*12 + month (0 = undated). Reads "2025", "25년", "'25", month ranges
+     * ("6~8월", "Jun – Aug") and season words; a yearly Recap ends in December, after that year's fall.
+     */
+    static int recapEndIndex(String text) {
         int y = recapYear(text);
         if (y == 0) return 0;
         String t = text.toLowerCase(Locale.ROOT);
-        int season = 5;   // no season word: yearly Recap, which comes after that year's seasons
-        if (t.contains("winter") || t.contains("겨울") || t.contains("冬")) season = 1;
-        else if (t.contains("spring") || t.contains("봄") || t.contains("春")) season = 2;
-        else if (t.contains("summer") || t.contains("여름") || t.contains("夏")) season = 3;
-        else if (t.contains("fall") || t.contains("autumn") || t.contains("가을") || t.contains("秋")) season = 4;
-        return y * 10 + season;
+        int end = 12;   // no season / months: the yearly Recap
+        java.util.regex.Matcher mr = java.util.regex.Pattern.compile("(\\d{1,2})\\s*월?\\s*[~\\-–—]\\s*(\\d{1,2})\\s*월").matcher(t);
+        if (mr.find()) {
+            int from = Integer.parseInt(mr.group(1)), to = Integer.parseInt(mr.group(2));
+            if (to >= 1 && to <= 12) {
+                end = to;
+                if (from > to) y += 1;   // "12~2월": ends in February of the next year
+            }
+        } else if (t.contains("winter") || t.contains("겨울") || t.contains("冬")) end = 2;
+        else if (t.contains("spring") || t.contains("봄") || t.contains("春")) end = 5;
+        else if (t.contains("summer") || t.contains("여름") || t.contains("夏")) end = 8;
+        else if (t.contains("fall") || t.contains("autumn") || t.contains("가을") || t.contains("秋")) end = 11;
+        else {
+            String[] mon = {"jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"};
+            int last = -1, lastPos = -1;
+            for (int i = 0; i < 12; i++) {
+                java.util.regex.Matcher mm = java.util.regex.Pattern.compile("\\b" + mon[i]).matcher(t);
+                while (mm.find()) if (mm.start() > lastPos) { lastPos = mm.start(); last = i + 1; }
+            }
+            if (last > 0) end = last;
+        }
+        return y * 12 + end;
+    }
+
+    /** Whether the newest dated Recap ended more than 4 months before {@code nowIndex} (year*12 + month). */
+    static boolean recapsStale(List<RecapEntry> recaps, int nowIndex) {
+        if (recaps == null || recaps.isEmpty()) return true;
+        int newest = 0;
+        for (RecapEntry e : recaps) newest = Math.max(newest, e.score);
+        return newest > 0 && nowIndex - newest > 4;
     }
 
     /** Text from runs / simpleText / element-model {"content": ...} / plain string. */
@@ -275,13 +308,9 @@ final class YouTubeMusic {
                 if (!e.params.isEmpty()) req.put("params", e.params);
                 JSONObject res = postJson(API_BASE + "browse?prettyPrint=false", req, null, true);
                 if (e.browseId.startsWith("FE") && isUpdateNotice(res)) {
-                    // a Recap page (e.g. one season) that only the phone app may open
-                    for (String v : ANDROID_MUSIC_VERSIONS) {
-                        JSONObject areq = new JSONObject().put("context", androidContext(v)).put("browseId", e.browseId);
-                        if (!e.params.isEmpty()) areq.put("params", e.params);
-                        JSONObject r = postJson(API_BASE + "browse?prettyPrint=false", areq, null, true);
-                        if (r != null && !isUpdateNotice(r)) { res = r; break; }
-                    }
+                    // a Recap page (e.g. one season) that only the phone apps may open
+                    JSONObject r = browseAsOtherClients(e.browseId, e.params);
+                    if (r != null) res = r;
                 }
                 if (res != null) {
                     if (e.browseId.startsWith("FE")) {
@@ -347,8 +376,15 @@ final class YouTubeMusic {
     static int recapYear(String title) {
         int best = 0;
         if (title == null) return 0;
-        java.util.regex.Matcher mt = java.util.regex.Pattern.compile("(20\\d\\d)").matcher(title);
+        java.util.regex.Matcher mt = java.util.regex.Pattern.compile("(?<!\\d)(20\\d\\d)(?!\\d)").matcher(title);
         while (mt.find()) best = Math.max(best, Integer.parseInt(mt.group(1)));
+        if (best > 0) return best;
+        // two-digit years: "25년 6~8월 Recap", "Recap '25"
+        java.util.regex.Matcher m2 = java.util.regex.Pattern.compile("(?<![\\d])(?:'|’)?(\\d{2})\\s*년|['’](\\d{2})(?!\\d)").matcher(title);
+        while (m2.find()) {
+            String g = m2.group(1) != null ? m2.group(1) : m2.group(2);
+            best = Math.max(best, 2000 + Integer.parseInt(g));
+        }
         return best;
     }
 
@@ -360,6 +396,8 @@ final class YouTubeMusic {
         String meta = "";
         String image = "";
         String artistBrowseId = "";
+        /** A YouTube channel (no YouTube Music artist page): its tracks are the channel's own uploads. */
+        boolean channel;
         final List<Widgets.Item> tracks = new ArrayList<>();
         final Map<String, List<Widgets.Item>> shelves = new LinkedHashMap<>();
     }
@@ -371,13 +409,15 @@ final class YouTubeMusic {
         final List<Widgets.Item> artists = new ArrayList<>();
         final List<Widgets.Item> albums = new ArrayList<>();
         final List<Widgets.Item> playlists = new ArrayList<>();
+        /** YouTube channels named like the query (uploaders, fan / cover channels), from YouTube's channel search. */
+        final List<Widgets.Item> channels = new ArrayList<>();
         boolean geoBlocked;
         String geoReason = "";
         /** Continuation token of the Songs-filtered search, for "Show more". Empty when there are no more pages. */
         String songsCont = "";
         boolean isEmpty() {
             return topResult == null && tracks.isEmpty() && videos.isEmpty()
-                    && artists.isEmpty() && albums.isEmpty() && playlists.isEmpty();
+                    && artists.isEmpty() && albums.isEmpty() && playlists.isEmpty() && channels.isEmpty();
         }
     }
 
@@ -759,14 +799,55 @@ final class YouTubeMusic {
             res = postJson(API_BASE + "browse?prettyPrint=false", req, null, true);
         } catch (Exception ignored) {}
         if (!isUpdateNotice(res)) return res;
+        JSONObject r = browseAsOtherClients("FEmusic_listening_review", "");
+        return r != null ? r : res;
+    }
+
+    /**
+     * Client identities tried for pages the web player only answers with "update the app" (the Recap). Signed in,
+     * the phone-app identity with its full device description came back 400 "invalid argument", so plainer
+     * variants and the iPhone app are tried too. Label → context.
+     */
+    static LinkedHashMap<String, JSONObject> recapClients() throws Exception {
+        LinkedHashMap<String, JSONObject> m = new LinkedHashMap<>();
+        String hl = Locale.getDefault().getLanguage();
+        String gl = YtmVpn.effectiveGl(app);
+        if (hl == null || hl.isEmpty()) hl = "ko";
+        if (gl == null || gl.isEmpty()) gl = "KR";
         for (String v : ANDROID_MUSIC_VERSIONS) {
-            try {
-                JSONObject req = new JSONObject().put("context", androidContext(v)).put("browseId", "FEmusic_listening_review");
-                JSONObject r = postJson(API_BASE + "browse?prettyPrint=false", req, null, true);
-                if (r != null && !isUpdateNotice(r)) return r;
-            } catch (Exception ignored) {}
+            m.put("android_plain_" + v, new JSONObject().put("client", new JSONObject()
+                    .put("clientName", "ANDROID_MUSIC").put("clientVersion", v).put("androidSdkVersion", 34).put("hl", hl).put("gl", gl)));
         }
-        return res;
+        m.put("ios_" + IOS_MUSIC_VERSION, new JSONObject().put("client", new JSONObject()
+                .put("clientName", "IOS_MUSIC").put("clientVersion", IOS_MUSIC_VERSION).put("deviceMake", "Apple")
+                .put("deviceModel", "iPhone16,2").put("osName", "iOS").put("osVersion", "18.1.0.22B83").put("hl", hl).put("gl", gl)));
+        for (String v : ANDROID_MUSIC_VERSIONS) m.put("android_" + v, androidContext(v));
+        m.put("web_en", webRemixContext().put("client", webRemixContext().getJSONObject("client").put("hl", "en")));
+        return m;
+    }
+
+    static final String IOS_MUSIC_VERSION = "8.47.3";
+
+    /** Results of the last {@link #browseAsOtherClients} run (label → HTTP status / "notice"), for diagnostics. */
+    static final Map<String, String> lastRecapAttempts = java.util.Collections.synchronizedMap(new LinkedHashMap<>());
+
+    /** {@code browseId} as each of {@link #recapClients()} until one gets real content; null if none does. */
+    static JSONObject browseAsOtherClients(String browseId, String params) {
+        lastRecapAttempts.clear();
+        try {
+            for (Map.Entry<String, JSONObject> c : recapClients().entrySet()) {
+                try {
+                    JSONObject req = new JSONObject().put("context", c.getValue()).put("browseId", browseId);
+                    if (params != null && !params.isEmpty()) req.put("params", params);
+                    JSONObject r = postJsonOnce(API_BASE + "browse?prettyPrint=false", req, null, true);
+                    lastRecapAttempts.put(c.getKey(), r == null ? String.valueOf(LAST_HTTP.get()[0]) : (isUpdateNotice(r) ? "notice" : "ok"));
+                    if (r != null && !isUpdateNotice(r)) return r;
+                } catch (Exception ex) {
+                    lastRecapAttempts.put(c.getKey(), ex.getClass().getSimpleName());
+                }
+            }
+        } catch (Exception ignored) {}
+        return null;
     }
 
     static JSONObject diagContext() throws Exception { return webRemixContext(); }
@@ -824,6 +905,8 @@ final class YouTubeMusic {
         JSONObject cl = body == null ? null : body.optJSONObject("context");
         cl = cl == null ? null : cl.optJSONObject("client");
         boolean android = cl != null && "ANDROID_MUSIC".equals(cl.optString("clientName"));
+        boolean web = cl != null && "WEB".equals(cl.optString("clientName"));
+        boolean ios = cl != null && "IOS_MUSIC".equals(cl.optString("clientName"));
         HttpURLConnection c = YtmVpn.openConnection(url);
         c.setInstanceFollowRedirects(false);
         c.setRequestMethod("POST");
@@ -838,6 +921,14 @@ final class YouTubeMusic {
             c.setRequestProperty("X-YouTube-Client-Name", "21");
             c.setRequestProperty("X-YouTube-Client-Version", cl.optString("clientVersion"));
             c.setRequestProperty("User-Agent", cl.optString("userAgent"));
+        } else if (ios) {
+            c.setRequestProperty("X-YouTube-Client-Name", "26");
+            c.setRequestProperty("X-YouTube-Client-Version", cl.optString("clientVersion"));
+            c.setRequestProperty("User-Agent", "com.google.ios.youtubemusic/" + cl.optString("clientVersion") + " (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)");
+        } else if (web) {
+            c.setRequestProperty("X-YouTube-Client-Name", "1");
+            c.setRequestProperty("X-YouTube-Client-Version", cl.optString("clientVersion"));
+            if (userAgent != null) c.setRequestProperty("User-Agent", userAgent);
         } else {
             c.setRequestProperty("X-YouTube-Client-Name", "67");
             c.setRequestProperty("X-YouTube-Client-Version", clientVersion());
@@ -972,6 +1063,63 @@ final class YouTubeMusic {
             List<Widgets.Item> out = fetchBrowseListSync(browseId, 50);
             Spotify.MAIN.post(() -> cb.accept(out));
         });
+    }
+
+    /**
+     * Every song of a playlist (browse "VL…"), following its continuation pages — a single browse stops at 100.
+     * Only the playlist's own rows are read, not the "suggestions" shelf that follows them. Worker thread.
+     */
+    static List<Widgets.Item> fetchPlaylistAllSync(String browseId, int limit) {
+        List<Widgets.Item> out = new ArrayList<>();
+        if (browseId == null || browseId.isEmpty() || testFixtures != null) return out;
+        try {
+            JSONObject req = new JSONObject().put("context", webRemixContext()).put("browseId", browseId);
+            JSONObject res = postJsonPreferAuth(API_BASE + "browse?prettyPrint=false", req);
+            List<JSONObject> shelves = new ArrayList<>();
+            if (res != null) {
+                collectByKey(res, "musicPlaylistShelfRenderer", shelves);
+                collectByKey(res, "musicShelfRenderer", shelves);
+            }
+            String token = "";
+            for (JSONObject sh : shelves) {
+                addPlaylistRows(sh.optJSONArray("contents"), out, limit);
+                if (token.isEmpty()) token = rowsContinuation(sh.optJSONArray("contents"));
+            }
+            for (int page = 0; page < 12 && !token.isEmpty() && out.size() < limit; page++) {
+                JSONObject creq = new JSONObject().put("context", webRemixContext()).put("continuation", token);
+                JSONObject cres = postJsonPreferAuth(API_BASE + "browse?prettyPrint=false", creq);
+                if (cres == null) break;
+                List<JSONObject> acts = new ArrayList<>();
+                collectByKey(cres, "appendContinuationItemsAction", acts);
+                String next = "";
+                int before = out.size();
+                for (JSONObject a : acts) {
+                    addPlaylistRows(a.optJSONArray("continuationItems"), out, limit);
+                    if (next.isEmpty()) next = rowsContinuation(a.optJSONArray("continuationItems"));
+                }
+                if (out.size() == before || next.equals(token)) break;
+                token = next;
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    private static void addPlaylistRows(JSONArray rows, List<Widgets.Item> out, int limit) {
+        if (rows == null) return;
+        List<Widgets.Item> items = new ArrayList<>();
+        extractAnyItemsRecursive(rows, items, limit + 20);
+        for (Widgets.Item it : items) if (out.size() < limit && it.track != null && !containsId(out, it.id)) out.add(it);
+    }
+
+    /** The token of a row list's trailing continuationItemRenderer ("" when the list is complete). */
+    private static String rowsContinuation(JSONArray rows) {
+        if (rows == null || rows.length() == 0) return "";
+        JSONObject last = rows.optJSONObject(rows.length() - 1);
+        JSONObject cir = last == null ? null : last.optJSONObject("continuationItemRenderer");
+        if (cir == null) return "";
+        List<JSONObject> cmds = new ArrayList<>();
+        collectByKey(cir, "continuationCommand", cmds);
+        return cmds.isEmpty() ? "" : cmds.get(0).optString("token", "");
     }
 
     static List<Widgets.Item> fetchBrowseListSync(String browseId, int limit) {
@@ -1162,6 +1310,49 @@ final class YouTubeMusic {
         list.addAll(sorted);
     }
 
+    /**
+     * Songs by the artists the search itself puts forward (the top result's artist, the first artists listed) go
+     * ahead of same-titled songs by unknown uploaders ("sour candy": Lady Gaga & BLACKPINK before workout remixes).
+     * Stable otherwise.
+     */
+    static void preferFeaturedArtists(SearchBundle b) {
+        if (b == null || b.tracks.size() < 2) return;
+        java.util.Set<String> names = new java.util.HashSet<>();
+        if (b.topResult != null) {
+            if ("ytm_artist".equals(b.topResult.type)) names.add(normName(b.topResult.title));
+            else if (b.topResult.track != null) for (String part : splitArtists(b.topResult.track.artist)) names.add(normName(part));
+        }
+        // a song as top result says what was meant; the artists listed then are just name matches ("Sour Candy", 6 subscribers)
+        if (b.topResult == null || "ytm_artist".equals(b.topResult.type))
+            for (int i = 0; i < Math.min(3, b.artists.size()); i++) names.add(normName(b.artists.get(i).title));
+        names.remove("");
+        if (names.isEmpty()) return;
+        List<Widgets.Item> featured = new ArrayList<>(), rest = new ArrayList<>();
+        for (Widgets.Item it : b.tracks) {
+            boolean hit = false;
+            String artist = it.track != null && it.track.artist != null ? it.track.artist : it.subtitle;
+            for (String part : splitArtists(artist)) if (names.contains(normName(part))) { hit = true; break; }
+            (hit ? featured : rest).add(it);
+        }
+        b.tracks.clear();
+        b.tracks.addAll(featured);
+        b.tracks.addAll(rest);
+    }
+
+    /** "A, B & C", "A 및 B", "A feat. B" → the names; a "Name(현지 이름)" credit also yields both spellings. */
+    static List<String> splitArtists(String s) {
+        List<String> out = new ArrayList<>();
+        if (s == null) return out;
+        for (String p : s.split("(?i),|&|·|•|/|\\bfeat\\.?|\\bft\\.?|\\bwith\\b|\\band\\b| 및 |그리고|、")) {
+            String t = p.trim();
+            if (t.isEmpty()) continue;
+            out.add(t);
+            int i = t.indexOf('(');
+            if (i > 0 && t.endsWith(")")) { out.add(t.substring(0, i).trim()); out.add(t.substring(i + 1, t.length() - 1).trim()); }
+        }
+        return out;
+    }
+
     /** YouTube Music official InnerTube search filter for Songs (ATV audio tracks). */
     static final String SEARCH_PARAMS_SONGS = "EgWKAQIIAWoMEAMQBBAJEAoQBRAV";
 
@@ -1220,20 +1411,24 @@ final class YouTubeMusic {
                 return r;
             } catch (Exception e) { return null; }
         });
+        java.util.concurrent.Future<List<Widgets.Item>> fChannels = IO.submit(() -> gl == null ? searchChannelsSync(cleanQ, 12) : new ArrayList<Widgets.Item>());
         JSONObject allRes = null, songsRes = null;
         try { allRes = fAll.get(12, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception ignored) {}
         try { songsRes = fSongs.get(12, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception ignored) {}
 
+        // songs in the Songs-filtered search's order first (it ranks the actual song well), then songs only the
+        // general search found
+        if (songsRes != null) {
+            parseSearchResponse(songsRes, b, true);
+            b.songsCont = findContinuationToken(songsRes);
+        }
         if (allRes != null) {
             String geo = YtmVpn.extractGeoBlockReason(allRes);
             if (!geo.isEmpty()) { b.geoBlocked = true; b.geoReason = geo; }
             parseSearchResponse(allRes, b, false);
         }
-        if (songsRes != null) {
-            parseSearchResponse(songsRes, b, true);
-            b.songsCont = findContinuationToken(songsRes);
-        }
         rankSongs(cleanQ, b.tracks);
+        preferFeaturedArtists(b);
         try {
             List<Widgets.Item> mine = personalMatches(cleanQ, fMine.get(8, java.util.concurrent.TimeUnit.SECONDS), 3);
             for (int i = mine.size() - 1; i >= 0; i--) {
@@ -1241,6 +1436,13 @@ final class YouTubeMusic {
                 b.tracks.removeIf(t -> it.id.equals(t.id));
                 b.videos.removeIf(t -> it.id.equals(t.id));
                 b.tracks.add(0, it);
+            }
+        } catch (Exception ignored) {}
+        try {
+            for (Widgets.Item ch : fChannels.get(8, java.util.concurrent.TimeUnit.SECONDS)) {
+                // an artist already listed (same channel) isn't repeated as a channel
+                if (containsId(b.artists, ch.id) || (b.topResult != null && ch.id.equals(normalizeArtistBrowseId(b.topResult.id)))) continue;
+                b.channels.add(ch);
             }
         } catch (Exception ignored) {}
         // If songs are still empty but videos were found, promote videos into tracks so playback is never dead
@@ -1252,6 +1454,123 @@ final class YouTubeMusic {
             b.geoBlocked = true;
         }
         return b;
+    }
+
+    // ---------------------------------------------------------------- YouTube channels
+    /** YouTube's own web client: YouTube Music's search has no channel filter and barely indexes small channels. */
+    static final String WEB_CLIENT_VERSION = "2.20261124.01.00";
+    /** YouTube search filter "Type: Channel". */
+    static final String SEARCH_PARAMS_CHANNELS = "EgIQAg%3D%3D";
+
+    private static JSONObject webContext() throws Exception {
+        String hl = Locale.getDefault().getLanguage();
+        String gl = app == null ? "KR" : YtmVpn.effectiveGl(app);
+        return new JSONObject().put("client", new JSONObject()
+                .put("clientName", "WEB")
+                .put("clientVersion", WEB_CLIENT_VERSION)
+                .put("hl", hl == null || hl.isEmpty() ? "ko" : hl)
+                .put("gl", gl == null || gl.isEmpty() ? "KR" : gl));
+    }
+
+    /** Channels matching {@code query}, best match first (blocking; worker thread). Opened as channel pages. */
+    static List<Widgets.Item> searchChannelsSync(String query, int max) {
+        List<Widgets.Item> out = new ArrayList<>();
+        if (query == null || query.trim().isEmpty() || testFixtures != null) return out;
+        try {
+            JSONObject req = new JSONObject().put("context", webContext()).put("query", query.trim()).put("params", SEARCH_PARAMS_CHANNELS);
+            JSONObject res = postJson(API_BASE + "search?prettyPrint=false", req, null, false);
+            if (res != null) parseChannelSearch(res, out, max);
+        } catch (Exception ignored) {}
+        // a channel named exactly like the query goes first, whatever YouTube's ranking
+        String q = normName(query);
+        List<Widgets.Item> exact = new ArrayList<>();
+        for (Widgets.Item it : out) if (!q.isEmpty() && q.equals(normName(it.title))) exact.add(it);
+        out.removeAll(exact);
+        out.addAll(0, exact);
+        return out;
+    }
+
+    /** channelRenderer rows of a YouTube (web client) search response. */
+    static void parseChannelSearch(JSONObject res, List<Widgets.Item> out, int max) {
+        List<JSONObject> rows = new ArrayList<>();
+        collectByKey(res, "channelRenderer", rows);
+        for (JSONObject r : rows) {
+            if (out.size() >= max) break;
+            String id = r.optString("channelId", "");
+            String title = extractText(r.optJSONObject("title"));
+            if (!id.startsWith("UC") || title.isEmpty() || containsId(out, id)) continue;
+            // subscriberCountText holds the @handle, videoCountText the subscriber count (YouTube's own labels)
+            String handle = extractText(r.optJSONObject("subscriberCountText"));
+            String subs = extractText(r.optJSONObject("videoCountText"));
+            StringBuilder sub = new StringBuilder();
+            for (String x : new String[]{handle, subs}) {
+                if (x == null || x.isEmpty()) continue;
+                if (sub.length() > 0) sub.append(" · ");
+                sub.append(x);
+            }
+            String img = "";
+            JSONObject th = r.optJSONObject("thumbnail");
+            JSONArray ts = th == null ? null : th.optJSONArray("thumbnails");
+            if (ts != null && ts.length() > 0) img = ts.optJSONObject(ts.length() - 1).optString("url", "");
+            if (img.startsWith("//")) img = "https:" + img;
+            img = img.replaceAll("=s\\d+-", "=s544-");
+            Widgets.Item it = new Widgets.Item();
+            it.type = "ytm_artist";
+            it.id = id;
+            it.uri = "ytm:browse:" + id;
+            it.title = title;
+            it.subtitle = sub.toString();
+            it.image = img;
+            out.add(it);
+        }
+    }
+
+    /**
+     * A channel's own uploads, newest first (its "UU…" uploads list played as a queue, which YouTube Music serves
+     * for any channel; the page's "Videos" shelf only shows 10). Rows by other channels are dropped. Worker thread.
+     */
+    static List<Widgets.Item> fetchChannelUploadsSync(String channelId, int limit) {
+        List<Widgets.Item> out = new ArrayList<>();
+        String cid = normalizeArtistBrowseId(channelId);
+        if (!cid.startsWith("UC") || cid.length() < 10 || testFixtures != null) return out;
+        String uploads = "UU" + cid.substring(2);
+        String cont = "";
+        try {
+            for (int page = 0; page < 12 && out.size() < limit; page++) {
+                JSONObject req = new JSONObject().put("context", webRemixContext()).put("playlistId", uploads)
+                        .put("enablePersistentPlaylistPanel", true).put("isAudioOnly", true);
+                if (!cont.isEmpty()) req.put("continuation", cont);
+                JSONObject res = postJsonPreferAuth(API_BASE + "next?prettyPrint=false", req);
+                if (res == null) break;
+                int before = out.size();
+                addChannelRows(res, cid, out, limit);
+                String next = radioContinuation(res);
+                if (next.isEmpty() || next.equals(cont) || out.size() == before) break;
+                cont = next;
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    /** Queue rows of {@code res} uploaded by {@code channelId} (rows naming another channel are left out). */
+    static void addChannelRows(JSONObject res, String channelId, List<Widgets.Item> out, int limit) {
+        List<Player.Track> got = new ArrayList<>();
+        parseRadio(res, got, null, false);
+        for (Player.Track t : got) {
+            if (out.size() >= limit) break;
+            if (t.artistUri != null && t.artistUri.startsWith("ytm:browse:UC") && !t.artistUri.endsWith(channelId)) continue;
+            if (t.artistUri == null || t.artistUri.isEmpty()) t.artistUri = "ytm:browse:" + channelId;
+            if (containsId(out, t.id)) continue;
+            Widgets.Item it = new Widgets.Item();
+            it.type = "ytm_track";
+            it.id = t.id;
+            it.uri = t.uri;
+            it.title = t.name;
+            it.subtitle = t.artist;
+            it.image = t.art;
+            it.track = t;
+            out.add(it);
+        }
     }
 
     // ---------------------------------------------------------------- Artist search
@@ -1315,13 +1634,8 @@ final class YouTubeMusic {
                     }
                 }
                 if (!allSongs.isEmpty()) {
-                    JSONObject preq = new JSONObject().put("context", webRemixContext()).put("browseId", allSongs);
-                    JSONObject pres = postJsonPreferAuth(API_BASE + "browse?prettyPrint=false", preq);
-                    if (pres != null) {
-                        List<Widgets.Item> items = new ArrayList<>();
-                        extractAnyItemsRecursive(pres, items, 200);
-                        for (Widgets.Item it : items) if (it.track != null && !containsId(out, it.id)) out.add(it);
-                    }
+                    // the whole list, page after page (100 per page), not just its first page
+                    for (Widgets.Item it : fetchPlaylistAllSync(allSongs, 600)) if (!containsId(out, it.id)) out.add(it);
                 }
             } catch (Exception ignored) {}
             // keep only their songs: the page can carry other people's tracks (e.g. "Fans might also like")
@@ -1449,13 +1763,9 @@ final class YouTubeMusic {
                     b.topResult = top;
                     classifyIntoBundle(top, b, false);
                 }
-                // Top result often embeds 2-3 official top songs inside card.contents
+                // Top result often embeds 2-3 rows inside card.contents: songs, but also music videos / fan uploads
                 JSONArray sub = card.optJSONArray("contents");
-                if (sub != null) {
-                    List<Widgets.Item> subItems = new ArrayList<>();
-                    extractAnyItemsRecursive(sub, subItems, 6);
-                    for (Widgets.Item si : subItems) classifyIntoBundle(si, b, false);
-                }
+                if (sub != null) classifyLabelledRows(sub, b, 6);
             }
         }
 
@@ -1486,12 +1796,53 @@ final class YouTubeMusic {
             }
             return;
         }
+        // Current layout: every result in its own itemSectionRenderer, no titled shelves — each row says what it is
+        // ("노래 • …", "동영상 • …", "아티스트 • …"); taking them all as songs filled the song list with fancams
+        if (!songsOnly) {
+            classifyLabelledRows(res, b, 40);
+            return;
+        }
         // Fallback if InnerTube omitted musicShelfRenderer wrappers
         List<Widgets.Item> flat = new ArrayList<>();
         extractAnyItemsRecursive(res, flat, songsOnly ? 18 : 35);
         for (Widgets.Item it : flat) {
             if (!songsOnly || it.track != null) classifyIntoBundle(it, b, false);
         }
+    }
+
+    /** Search rows classified by their own type label (see {@link #searchRowKind}). */
+    private static void classifyLabelledRows(Object node, SearchBundle b, int max) {
+        List<JSONObject> rows = new ArrayList<>();
+        collectByKey(node, "musicResponsiveListItemRenderer", rows);
+        int n = 0;
+        for (JSONObject r : rows) {
+            if (n++ >= max) break;
+            String kind = searchRowKind(r);
+            if ("skip".equals(kind)) continue;
+            Widgets.Item it = parseListItemAny(r);
+            if (it == null) continue;
+            classifyIntoBundle(it, b, it.track != null && "video".equals(kind));
+        }
+    }
+
+    /**
+     * What a search row is, from its second column: "song" ("노래 • …", or a catalogue row without view counts),
+     * "video" ("동영상 • …" or anything showing views), "skip" (podcasts, episodes, profiles), or "other".
+     */
+    static String searchRowKind(JSONObject rli) {
+        JSONArray cols = rli == null ? null : rli.optJSONArray("flexColumns");
+        if (cols == null || cols.length() < 2) return "other";
+        JSONObject c1 = cols.optJSONObject(1);
+        JSONObject fc = c1 == null ? null : c1.optJSONObject("musicResponsiveListItemFlexColumnRenderer");
+        String sub = fc == null ? "" : extractText(fc.optJSONObject("text"));
+        String low = sub.toLowerCase(Locale.ROOT).trim();
+        String first = low.split("•|·")[0].trim();
+        if (first.equals("노래") || first.equals("song") || first.equals("曲")) return "song";
+        if (first.equals("동영상") || first.equals("video") || first.equals("動画")) return "video";
+        if (first.equals("에피소드") || first.equals("팟캐스트") || first.equals("프로필") || first.equals("episode")
+                || first.equals("podcast") || first.equals("profile") || first.equals("エピソード") || first.equals("ポッドキャスト")) return "skip";
+        if (low.contains("조회수") || low.contains("views") || low.contains("回視聴")) return "video";
+        return "song";
     }
 
     private static boolean isSongShelfTitle(String low) {
@@ -1560,7 +1911,14 @@ final class YouTubeMusic {
     }
 
     /** Resolves an artist's public YouTube Music channel browseId (UC...) by name when a track lacks artistUri. */
-    static void resolveArtistBrowseId(String artistName, Consumer<String> cb) {
+    static void resolveArtistBrowseId(String artistName, Consumer<String> cb) { resolveArtistBrowseId(artistName, null, cb); }
+
+    /**
+     * The channel of a song that came without an artist link. The song's own queue row is asked first (it links
+     * the uploader); otherwise only an artist or channel named EXACTLY like {@code artistName} is accepted —
+     * a name search for a barely known artist otherwise returns someone else entirely. "" when nothing matches.
+     */
+    static void resolveArtistBrowseId(String artistName, String videoId, Consumer<String> cb) {
         if (artistName == null || artistName.trim().isEmpty()) {
             Spotify.MAIN.post(() -> cb.accept(""));
             return;
@@ -1569,49 +1927,64 @@ final class YouTubeMusic {
         if (testFixtures != null) {
             List<Widgets.Item> list = testFixtures.apply("search:" + clean);
             String found = "";
-            if (list != null) {
-                for (Widgets.Item it : list) {
-                    if ("ytm_artist".equals(it.type) && it.id != null && !it.id.isEmpty()) { found = it.id; break; }
-                }
-            }
+            if (list != null) found = exactArtistId(list, clean);
             final String out = found;
             Spotify.MAIN.post(() -> cb.accept(out));
             return;
         }
+        final String vid = sanitizeVideoId(videoId == null ? "" : videoId);
         IO.execute(() -> {
             String found = "";
             try {
-                JSONObject req = new JSONObject()
-                        .put("context", webRemixContext())
-                        .put("query", clean)
-                        .put("params", "EgWKAQIgAWoKEAMQBBAJEAoQBQ==");
-                JSONObject res = postJsonPreferAuth(API_BASE + "search?prettyPrint=false", req);
-                if (res == null) {
-                    JSONObject req2 = new JSONObject().put("context", webRemixContext()).put("query", clean);
-                    res = postJsonPreferAuth(API_BASE + "search?prettyPrint=false", req2);
-                }
-                if (res != null) {
-                    List<Widgets.Item> all = new ArrayList<>();
-                    extractAnyItemsRecursive(res, all, 20);
-                    for (Widgets.Item it : all) {
-                        if ("ytm_artist".equals(it.type) && it.id != null && !it.id.isEmpty()) {
-                            found = normalizeArtistBrowseId(it.id);
-                            break;
-                        }
-                    }
-                    if (found.isEmpty()) {
-                        for (Widgets.Item it : all) {
-                            if (it.track != null && it.track.artistUri != null && it.track.artistUri.startsWith("ytm:browse:")) {
-                                found = normalizeArtistBrowseId(it.track.artistUri.substring(11));
-                                break;
-                            }
-                        }
+                if (!vid.isEmpty()) found = uploaderOf(vid);
+                if (found.isEmpty()) {
+                    for (String params : new String[]{"EgWKAQIgAWoKEAMQBBAJEAoQBQ==", null}) {
+                        JSONObject req = new JSONObject().put("context", webRemixContext()).put("query", clean);
+                        if (params != null) req.put("params", params);
+                        JSONObject res = postJsonPreferAuth(API_BASE + "search?prettyPrint=false", req);
+                        if (res == null) continue;
+                        List<Widgets.Item> all = new ArrayList<>();
+                        extractAnyItemsRecursive(res, all, 30);
+                        found = exactArtistId(all, clean);
+                        if (!found.isEmpty()) break;
                     }
                 }
+                if (found.isEmpty()) found = exactArtistId(searchChannelsSync(clean, 10), clean);
             } catch (Exception ignored) {}
             final String out = found;
             Spotify.MAIN.post(() -> cb.accept(out));
         });
+    }
+
+    /** The first artist / channel in {@code items} whose name equals {@code name} (ignoring case, spaces, punctuation). */
+    static String exactArtistId(List<Widgets.Item> items, String name) {
+        String want = normName(name);
+        if (want.isEmpty() || items == null) return "";
+        for (Widgets.Item it : items) {
+            if (!"ytm_artist".equals(it.type) || it.id == null || it.id.isEmpty()) continue;
+            if (want.equals(normName(it.title))) return normalizeArtistBrowseId(it.id);
+        }
+        return "";
+    }
+
+    /** The artist / channel linked from this video's own queue row ("" when the row links none). Worker thread. */
+    private static String uploaderOf(String vid) {
+        try {
+            JSONObject req = new JSONObject().put("context", webRemixContext()).put("videoId", vid).put("isAudioOnly", true);
+            JSONObject res = postJsonPreferAuth(API_BASE + "next?prettyPrint=false", req);
+            if (res == null) return "";
+            List<JSONObject> rows = new ArrayList<>();
+            collectRadioRows(res, rows, null);
+            for (JSONObject r : rows) {
+                if (!vid.equals(r.optString("videoId"))) continue;
+                Player.Track t = new Player.Track();
+                enrichTrackLinks(r.optJSONObject("longBylineText"), t);
+                enrichTrackLinks(r.optJSONObject("menu"), t);
+                if (t.artistUri != null && t.artistUri.startsWith("ytm:browse:")) return t.artistUri.substring(11);
+                break;
+            }
+        } catch (Exception ignored) {}
+        return "";
     }
 
     /** Strips library-only MPLA prefix (MPLAUC...) so artist pages load the FULL public channel (albums, singles, related). */
@@ -1665,8 +2038,18 @@ final class YouTubeMusic {
                 if (res != null) {
                     parseDetailResponse(res, d);
                 }
-                // If artist page came back without albums/singles shelves (e.g. topic channel), supplement via YTM search!
-                if ("ytm_artist".equals(d.type) && d.shelves.isEmpty() && d.title != null && !d.title.isEmpty()) {
+                if ("ytm_artist".equals(d.type) && res != null && isChannelPage(res, browseId)) {
+                    // a YouTube channel, not a YouTube Music artist: its own uploads, all of them (the page shows 10)
+                    d.channel = true;
+                    List<Widgets.Item> uploads = fetchChannelUploadsSync(browseId, 200);
+                    if (!uploads.isEmpty()) {
+                        d.tracks.clear();
+                        d.tracks.addAll(uploads);
+                    }
+                }
+                // If artist page came back without albums/singles shelves (e.g. topic channel), supplement via YTM
+                // search — only with albums credited to this artist (a name search also finds everyone else's)
+                if ("ytm_artist".equals(d.type) && !d.channel && d.shelves.isEmpty() && d.title != null && !d.title.isEmpty()) {
                     try {
                         JSONObject sreq = new JSONObject().put("context", webRemixContext()).put("query", d.title);
                         JSONObject sres = postJsonPreferAuth(API_BASE + "search?prettyPrint=false", sreq);
@@ -1676,17 +2059,55 @@ final class YouTubeMusic {
                             List<Widgets.Item> albs = new ArrayList<>();
                             List<Widgets.Item> pls = new ArrayList<>();
                             for (Widgets.Item it : all) {
-                                if ("ytm_album".equals(it.type) && !containsId(albs, it.id)) albs.add(it);
-                                else if ("ytm_playlist".equals(it.type) && !containsId(pls, it.id)) pls.add(it);
+                                if ("ytm_album".equals(it.type) && !containsId(albs, it.id) && creditsArtist(it.subtitle, d.title)) albs.add(it);
                             }
                             if (!albs.isEmpty()) d.shelves.put("앨범", albs);
-                            if (!pls.isEmpty()) d.shelves.put("재생목록", pls);
                         }
                     } catch (Exception ignored) {}
                 }
             } catch (Exception ignored) {}
             Spotify.MAIN.post(() -> cb.accept(d));
         });
+    }
+
+    /**
+     * Whether an artist-type page is really a plain YouTube channel: YouTube Music marks those pages
+     * MUSIC_PAGE_TYPE_USER_CHANNEL and gives them no "Songs" list, only a 10-video shelf.
+     */
+    static boolean isChannelPage(JSONObject res, String browseId) {
+        if (res == null || browseId == null || !normalizeArtistBrowseId(browseId).startsWith("UC")) return false;
+        List<JSONObject> songShelves = new ArrayList<>();
+        collectByKey(res, "musicShelfRenderer", songShelves);
+        if (!songShelves.isEmpty()) return false;
+        List<JSONObject> imm = new ArrayList<>();
+        collectByKey(res, "musicImmersiveHeaderRenderer", imm);
+        return imm.isEmpty();   // artists have the full-bleed immersive header; channels the plain visual one
+    }
+
+    /** Whether an album subtitle ("앨범 • Artist • 2001") names {@code artist}. */
+    static boolean creditsArtist(String subtitle, String artist) {
+        String want = normName(artist);
+        if (want.isEmpty() || subtitle == null) return false;
+        for (String part : subtitle.split("•|·|,|&")) if (want.equals(normName(part))) return true;
+        return false;
+    }
+
+    /** Release year of a YouTube Music album page ("Album • 2024" in its header), 0 when it has none. */
+    static int albumYearSync(String browseId) {
+        if (browseId == null || browseId.isEmpty() || testFixtures != null) return 0;
+        try {
+            JSONObject req = new JSONObject().put("context", webRemixContext()).put("browseId", browseId);
+            JSONObject res = postJson(API_BASE + "browse?prettyPrint=false", req, null, true);
+            if (res == null) return -1;
+            DetailData d = new DetailData();
+            d.browseId = browseId;
+            d.type = "ytm_album";
+            parseDetailResponse(res, d);
+            java.util.regex.Matcher mt = java.util.regex.Pattern.compile("\\b(19[0-9]{2}|20[0-9]{2})\\b").matcher(d.subtitle + " " + d.meta);
+            return mt.find() ? Integer.parseInt(mt.group(1)) : 0;
+        } catch (Exception e) {
+            return -1;
+        }
     }
 
     static void parseDetailResponse(JSONObject res, DetailData d) {
@@ -1797,6 +2218,8 @@ final class YouTubeMusic {
 
     private static void decorateAlbumTrack(Widgets.Item it, DetailData d, String headerArtist) {
         if (it == null || it.track == null) return;
+        // a playlist's header names whoever made the playlist, not the artist of its songs
+        if (!"ytm_album".equals(d.type) && !"ytm_artist".equals(d.type)) return;
         Player.Track t = it.track;
         if ((t.artist == null || t.artist.isEmpty() || "YouTube Music".equals(t.artist))
                 && headerArtist != null && !headerArtist.isEmpty() && !"YouTube Music".equals(headerArtist)) {
@@ -2225,6 +2648,7 @@ final class YouTubeMusic {
         tr.art = (thumb == null || thumb.isEmpty()) ? ("https://i.ytimg.com/vi/" + videoId + "/hqdefault.jpg") : thumb;
         tr.artSmall = tr.art;
         tr.duration = durationMs > 0 ? durationMs : 210_000L;
+        tr.durationGuessed = durationMs <= 0;
 
         Widgets.Item it = new Widgets.Item();
         it.type = "ytm_track";
@@ -2395,6 +2819,28 @@ final class YouTubeMusic {
     private static volatile long loadStampMs;
     private static volatile boolean loadRetryDone;
     private static volatile long preservePlayUntilMs;
+    private static volatile int lastPState = -99;
+    private static volatile long lastStateTickMs;
+    private static volatile long lastObservedPosMs = -1L;
+    private static volatile long lastProgressWallMs;
+    private static volatile int unexpectedPauseCount;
+    private static volatile long lastResumeAttemptMs;
+    private static volatile int stallReloadCount;
+    private static volatile long lastUserPauseMs;
+    private static volatile long lastPreserveNudgeMs;
+    private static volatile long lastWatchdogNudgeMs;
+    private static volatile boolean watchdogRunning;
+    /** Package-visible test hook for simulating an external audio interruption (call / other media app). */
+    static volatile boolean testExternalAudioActive;
+
+    static String diagPlaybackState() {
+        long now = SystemClock.elapsedRealtime();
+        long tickAge = lastStateTickMs > 0 ? Math.max(0L, (now - lastStateTickMs) / 1000L) : -1L;
+        return "want=" + wantPlaying + " gen=" + playGen + " started=" + (everStartedGen == playGen)
+                + " pState=" + lastPState + " web=" + (web != null) + " ready=" + webPageReady
+                + " pauseRetries=" + unexpectedPauseCount + " reloads=" + stallReloadCount
+                + " tickAge=" + tickAge + "s";
+    }
 
     /**
      * Hidden WebView hosting YouTube's official mobile HTML5 player (m.youtube.com/watch?v=...).
@@ -2423,7 +2869,20 @@ final class YouTubeMusic {
         @Override public boolean onInterceptTouchEvent(MotionEvent ev) { return false; }
     }
 
-    private static final String BRIDGE_JS = "(function(){"
+    /** Prevents YouTube mobile web from detecting background/screen-off via Page Visibility API. */
+    private static final String VISIBILITY_GUARD_JS = "(function(){"
+            + "if(window.__prismVisGuard)return;window.__prismVisGuard=true;"
+            + "try{Object.defineProperty(document,'hidden',{get:function(){return false;},configurable:true});}catch(e){}"
+            + "try{Object.defineProperty(document,'webkitHidden',{get:function(){return false;},configurable:true});}catch(e){}"
+            + "try{Object.defineProperty(document,'visibilityState',{get:function(){return 'visible';},configurable:true});}catch(e){}"
+            + "try{Object.defineProperty(document,'webkitVisibilityState',{get:function(){return 'visible';},configurable:true});}catch(e){}"
+            + "['visibilitychange','webkitvisibilitychange','pagehide','freeze'].forEach(function(ev){"
+            + "  try{window.addEventListener(ev,function(e){if(window.__prismWantPlay){e.stopImmediatePropagation();}},true);}catch(e){}"
+            + "  try{document.addEventListener(ev,function(e){if(window.__prismWantPlay){e.stopImmediatePropagation();}},true);}catch(e){}"
+            + "});"
+            + "})();";
+
+    private static final String BRIDGE_JS = VISIBILITY_GUARD_JS + "(function(){"
             + "if(window.__prismYtmHooked){return;}"
             + "window.__prismYtmHooked=true;"
             + "window.__prismTargetVid='';"
@@ -2442,6 +2901,8 @@ final class YouTubeMusic {
             + "window.__prismQualGen=-1;"
             + "window.__prismAdBlock=true;"
             + "window.__prismWasAd=false;"
+            + "window.__prismLastEvtLog=0;"
+            + "function logJs(m){try{var n=Date.now();if(n-window.__prismLastEvtLog<400)return;window.__prismLastEvtLog=n;PrismYtm.onLog(m);}catch(e){}}"
             + "(function(){try{"
             + "  if(!document.getElementById('prism-lite-css')){"
             + "    var st=document.createElement('style');st.id='prism-lite-css';"
@@ -2456,6 +2917,16 @@ final class YouTubeMusic {
             + "    navigator.mediaSession.playbackState='none';"
             + "  }}catch(e){}"
             + "}"
+            + "function dismissIdleDialog(){"
+            + "  try{"
+            + "    var dlg=document.querySelector('ytm-confirm-dialog-renderer,yt-confirm-dialog-renderer,.ytp-confirm-dialog');"
+            + "    if(dlg&&(dlg.offsetParent!==null||dlg.offsetWidth>0)){"
+            + "      var btn=dlg.querySelector('#confirm-button button,#confirm-button,.ytp-confirm-dialog-button,yt-button-renderer button,button');"
+            + "      if(btn){btn.click();logJs('idle_dialog_dismissed');return true;}"
+            + "    }"
+            + "  }catch(e){}"
+            + "  return false;"
+            + "}"
             + "function getP(){return document.getElementById('movie_player');}"
             + "function getV(){return document.querySelector('video.html5-main-video')||document.querySelector('video');}"
             + "function applyPan(force){"
@@ -2466,13 +2937,7 @@ final class YouTubeMusic {
             + "    var p=getP(),v=getV();"
             + "    if(p&&p.setVolume)p.setVolume(vol);"
             + "    if(v)v.volume=Math.max(0,Math.min(1,vol/100));"
-            + "    if(window.__prismPanner){window.__prismPanner.pan.value=pan;return;}"
-            + "    if(Math.abs(pan)>0.02&&v&&v.currentSrc&&v.currentSrc.indexOf('blob:')===0&&!v.__prismPanWired){"
-            + "      var AC=window.AudioContext||window.webkitAudioContext;"
-            + "      if(AC){var ac=new AC({latencyHint:'playback'});var src=ac.createMediaElementSource(v);"
-            + "        var pn=ac.createStereoPanner();pn.pan.value=pan;src.connect(pn);pn.connect(ac.destination);"
-            + "        window.__prismAc=ac;window.__prismPanner=pn;v.__prismPanWired=true;ac.resume();}"
-            + "    }"
+            // left / right balance is part of the equalizer's chain (window.__prismFx)
             + "  }catch(e){}"
             + "}"
             + "function preferHighAudio(p){"
@@ -2522,10 +2987,11 @@ final class YouTubeMusic {
             + "};"
             + "window.__prismPlay=function(){"
             + "  window.__prismWantPlay=true;window.__prismNudgeLeft=10;"
+            + "  dismissIdleDialog();"
             + "  var p=getP(),v=getV();"
             + "  try{if(p&&p.unMute)p.unMute();if(p&&p.setVolume)p.setVolume(window.__prismVol);if(p&&p.playVideo)p.playVideo();}catch(e){}"
             + "  try{if(v){v.muted=false;v.play().catch(function(){});}}catch(e){}"
-            + "  if(window.__prismAc)try{window.__prismAc.resume();}catch(e){}"
+            + "  if(window.__prismFx&&window.__prismFx.ctx)try{window.__prismFx.ctx.resume().catch(function(){});}catch(e){}"
             + "};"
             + "window.__prismPause=function(){"
             + "  window.__prismWantPlay=false;window.__prismNudgeLeft=0;"
@@ -2554,12 +3020,19 @@ final class YouTubeMusic {
             + "    var ad=!!(p&&(p.classList.contains('ad-showing')||p.classList.contains('ad-interrupting')));"
             + "    if(!ad&&window.__prismSawTarget&&isFinite(v.duration)&&v.duration>5){fireEnded();}"
             + "  });"
+            + "  v.addEventListener('pause',function(){"
+            + "    if(window.__prismWantPlay&&!v.ended){logJs('video_pause ct='+Math.round(v.currentTime||0)+' rs='+v.readyState+' ns='+v.networkState);}"
+            + "  });"
+            + "  v.addEventListener('stalled',function(){if(window.__prismWantPlay)logJs('video_stalled ct='+Math.round(v.currentTime||0)+' rs='+v.readyState);});"
+            + "  v.addEventListener('waiting',function(){if(window.__prismWantPlay)logJs('video_waiting ct='+Math.round(v.currentTime||0)+' rs='+v.readyState);});"
+            + "  v.addEventListener('error',function(){var ec=v.error?v.error.code:0;logJs('video_error code='+ec+' ct='+Math.round(v.currentTime||0));});"
             + "}"
             + "function tick(){"
             + "  suppressMS();"
             + "  var p=getP(),v=getV();"
             + "  hookVideo(v);"
             + "  if(!p&&!v)return;"
+            + "  if(window.__prismWantPlay&&dismissIdleDialog()){window.__prismPlay();}"
             + "  var ad=!!(p&&(p.classList.contains('ad-showing')||p.classList.contains('ad-interrupting')));"
             + "  var curVid='';"
             + "  try{if(p&&p.getVideoData)curVid=(p.getVideoData()&&p.getVideoData().video_id)||'';}catch(e){}"
@@ -2627,8 +3100,13 @@ final class YouTubeMusic {
             + "  if(!ad&&window.__prismSawTarget&&(pState===0||(v&&v.ended&&dur>5)||(dur>10&&ct>=dur-0.35&&playing))){"
             + "    fireEnded();return;"
             + "  }"
-            + "  try{PrismYtm.onState(window.__prismGen,playing,Math.round(ct*1000),Math.round(dur*1000),ad,adRem,canSkip);}catch(e){}"
+            + "  try{if(window.__prismFx)window.__prismFx.tick(p,v,curVid,ad);}catch(e){}"
+            + "  try{"
+            + "    if(PrismYtm.onStateEx)PrismYtm.onStateEx(window.__prismGen,playing,pState,Math.round(ct*1000),Math.round(dur*1000),ad,adRem,canSkip,!!document.hidden);"
+            + "    else PrismYtm.onState(window.__prismGen,playing,Math.round(ct*1000),Math.round(dur*1000),ad,adRem,canSkip);"
+            + "  }catch(e){}"
             + "}"
+            + "window.__prismTick=tick;"
             + "setInterval(tick,500);"
             + "tick();"
             + "})();";
@@ -2725,6 +3203,7 @@ final class YouTubeMusic {
     static void attachWeb(Activity a, ViewGroup root) {
         if (web == null || a == null || root == null) return;
         final boolean shouldResume = wantPlaying || SystemClock.elapsedRealtime() < preservePlayUntilMs;
+        PlaybackLog.add("YTM", "attachWeb resume=" + shouldResume + " g=" + playGen);
         if (webCtx != null) webCtx.setBaseContext(a);
         if (web.getParent() instanceof ViewGroup) ((ViewGroup) web.getParent()).removeView(web);
         videoShown = false;
@@ -2742,6 +3221,7 @@ final class YouTubeMusic {
         if (shouldResume && Player.ytm()) {
             wantPlaying = true;
             preservePlayUntilMs = SystemClock.elapsedRealtime() + 4000L;
+            scheduleWatchdog();
             web.evaluateJavascript("window.__prismPlay&&window.__prismPlay();", null);
             final int g = playGen;
             Spotify.MAIN.postDelayed(() -> {
@@ -2757,10 +3237,27 @@ final class YouTubeMusic {
         }
     }
 
+    /** Called when MainActivity enters background (screen off / app switch) so YtmWebView timers stay alive. */
+    static void onActivityBackground() {
+        if (!Player.ytm() || !wantPlaying) return;
+        preservePlayUntilMs = SystemClock.elapsedRealtime() + 5000L;
+        PlaybackLog.addAndFlush("ACT", "onPause ytm playing g=" + playGen + " pos=" + (Player.position() / 1000L) + "s");
+        if (web != null) {
+            try {
+                web.onResume();
+                web.resumeTimers();
+                web.evaluateJavascript("window.__prismWantPlay=true;window.__prismNudgeLeft=Math.max(window.__prismNudgeLeft||0,12);", null);
+            } catch (Throwable ignored) {}
+        }
+        scheduleWatchdog();
+    }
+
     /** Detaches from a dying Activity without stopping playback (Recents swipe / fold / rotation). */
     static void detachWeb(Activity a) {
         if (web == null) return;
-        if (wantPlaying || (Player.ytm() && Player.playing)) {
+        boolean keepPlaying = wantPlaying || (Player.ytm() && Player.playing);
+        PlaybackLog.addAndFlush("YTM", "detachWeb keep=" + keepPlaying + " g=" + playGen);
+        if (keepPlaying) {
             wantPlaying = true;
             preservePlayUntilMs = SystemClock.elapsedRealtime() + 5000L;
             try {
@@ -2771,11 +3268,35 @@ final class YouTubeMusic {
         if (web.getParent() instanceof ViewGroup && ((ViewGroup) web.getParent()).getContext() == a) {
             ((ViewGroup) web.getParent()).removeView(web);
         }
+        if (keepPlaying) {
+            try {
+                web.onResume();
+                web.resumeTimers();
+            } catch (Throwable ignored) {}
+            scheduleWatchdog();
+        }
+    }
+
+    /** Clean system-initiated pause (e.g. headphones unplugged / ACTION_AUDIO_BECOMING_NOISY). */
+    static void pauseFromSystem(String reason) {
+        if (!isYtm(Player.track)) return;
+        PlaybackLog.addAndFlush("YTM", "system pause: " + reason + " pos=" + (Player.position() / 1000L) + "s");
+        wantPlaying = false;
+        lastUserPauseMs = SystemClock.elapsedRealtime();
+        unexpectedPauseCount = 0;
+        Player.progress = Player.position();
+        Player.playing = false;
+        Player.stamp = SystemClock.elapsedRealtime();
+        if (web != null) {
+            try { web.evaluateJavascript("window.__prismPause&&window.__prismPause();", null); } catch (Throwable ignored) {}
+        }
+        sync();
     }
 
     /** Completely destroys the hidden WebView (used on sign-in/out cookie change or full shutdown when paused). */
     static void stopWeb() {
         webPageReady = false;
+        stopWatchdog();
         if (web == null) return;
         try {
             if (web.getParent() instanceof ViewGroup) ((ViewGroup) web.getParent()).removeView(web);
@@ -2830,6 +3351,14 @@ final class YouTubeMusic {
                 return true;
             }
 
+            @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                super.onPageStarted(view, url, favicon);
+                if (view != web || url == null) return;
+                if (url.contains("youtube.com")) {
+                    try { view.evaluateJavascript(VISIBILITY_GUARD_JS, null); } catch (Throwable ignored) {}
+                }
+            }
+
             @Override public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
                 if (view != web || url == null) return;
@@ -2837,6 +3366,28 @@ final class YouTubeMusic {
                     webPageReady = true;
                     injectBridgeAndSync(view);
                 }
+            }
+
+            @Override public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                boolean crash = detail != null && detail.didCrash();
+                PlaybackLog.addAndFlush("YTM", "renderProcessGone crash=" + crash + " want=" + wantPlaying + " pos=" + (Player.position() / 1000L) + "s");
+                if (view == web) {
+                    boolean shouldResume = wantPlaying && isYtm(Player.track);
+                    long resumePos = Player.position();
+                    webPageReady = false;
+                    try {
+                        if (view.getParent() instanceof ViewGroup) ((ViewGroup) view.getParent()).removeView(view);
+                        view.destroy();
+                    } catch (Throwable ignored) {}
+                    web = null;
+                    webCtx = null;
+                    if (shouldResume && !queue.isEmpty()) {
+                        Spotify.MAIN.postDelayed(() -> {
+                            if (wantPlaying && isYtm(Player.track)) start(resumePos);
+                        }, 300L);
+                    }
+                }
+                return true;
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
@@ -2869,10 +3420,36 @@ final class YouTubeMusic {
         final double sk = pendingSeekSec;
         final boolean wp = wantPlaying;
         final boolean ab = adBlockEnabled(app);
-        view.evaluateJavascript(BRIDGE_JS
+        // the page may have been reloaded (a fresh chain) or only moved to the next song (the same chain):
+        // either way it says again where it stands
+        view.evaluateJavascript(fxJs() + BRIDGE_JS
                 + "window.__prismSetAdBlock&&window.__prismSetAdBlock(" + ab + ");"
-                + "window.__prismSyncTarget&&window.__prismSyncTarget('" + vid + "'," + sk + "," + g + "," + wp + ");", null);
+                + "window.__prismSyncTarget&&window.__prismSyncTarget('" + vid + "'," + sk + "," + g + "," + wp + ");"
+                + "window.__prismFx&&window.__prismFx.resend();", null);
         applyChannelBalance();
+    }
+
+    private static String fxJsCache;
+    /** How much later than the player's clock the sound is heard because of the equalizer's chain (ms). */
+    static volatile int fxLatencyMs;
+
+    /** The equalizer's processing chain for the web player (res/raw/ytm_fx.js). */
+    private static String fxJs() {
+        if (fxJsCache != null) return fxJsCache;
+        if (app == null) return "";
+        try (java.io.InputStream in = app.getResources().openRawResource(R.raw.ytm_fx)) {
+            fxJsCache = Spotify.read(in) + "\n";
+        } catch (Exception e) {
+            fxJsCache = "";
+        }
+        return fxJsCache;
+    }
+
+    /** Hands the equalizer settings to the web player's processing chain. */
+    static void setFx(String json) {
+        Spotify.MAIN.post(() -> {
+            if (web != null) web.evaluateJavascript("window.__prismFx&&window.__prismFx.set(" + json + ");", null);
+        });
     }
 
     static void syncAdBlock() {
@@ -2894,7 +3471,15 @@ final class YouTubeMusic {
 
     static final class WebBridge {
         @JavascriptInterface public void onState(int gen, boolean isPlaying, long posMs, long durMs, boolean adShowing, int adRemainSec, boolean adSkippable) {
-            Spotify.MAIN.post(() -> handleWebState(gen, isPlaying, posMs, durMs, adShowing, adRemainSec, adSkippable));
+            Spotify.MAIN.post(() -> handleWebState(gen, isPlaying, isPlaying ? 1 : 2, posMs, durMs, adShowing, adRemainSec, adSkippable, false));
+        }
+
+        @JavascriptInterface public void onStateEx(int gen, boolean isPlaying, int pState, long posMs, long durMs, boolean adShowing, int adRemainSec, boolean adSkippable, boolean docHidden) {
+            Spotify.MAIN.post(() -> handleWebState(gen, isPlaying, pState, posMs, durMs, adShowing, adRemainSec, adSkippable, docHidden));
+        }
+
+        @JavascriptInterface public void onLog(String msg) {
+            if (msg != null && !msg.isEmpty()) PlaybackLog.add("YTM-JS", msg);
         }
 
         @JavascriptInterface public void onEnded(int gen) {
@@ -2904,16 +3489,130 @@ final class YouTubeMusic {
         @JavascriptInterface public void onPlayError(int gen, String reason) {
             Spotify.MAIN.post(() -> handleWebError(gen, reason));
         }
+
+        /** The equalizer's chain hooked on ("on") or could not be ("drm", "fail", "none"). */
+        @JavascriptInterface public void onFx(String state) {
+            SoundFx.webState = state == null ? "" : state;
+            Spotify.MAIN.post(Player::notifyAll0);
+        }
+
+        /** Extra delay of the equalizer's chain before the sound is heard (ms); lyrics wait that much. */
+        @JavascriptInterface public void onLatency(int ms) {
+            fxLatencyMs = Math.max(0, Math.min(1000, ms));
+        }
+
+        /** YouTube's loudness for this song and the level change applied (dB). */
+        @JavascriptInterface public void onLoud(String vid, double db, double applied) {
+            SoundFx.loudVid = vid == null ? "" : vid;
+            SoundFx.loudDb = (float) db;
+            SoundFx.loudApplied = (float) applied;
+            Spotify.MAIN.post(Player::notifyAll0);
+        }
+    }
+
+    private static boolean isExternalAudioInterrupt() {
+        if (testExternalAudioActive) return true;
+        if (app == null) return false;
+        try {
+            android.media.AudioManager am = (android.media.AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return false;
+            int mode = am.getMode();
+            if (mode == android.media.AudioManager.MODE_IN_CALL
+                    || mode == android.media.AudioManager.MODE_IN_COMMUNICATION
+                    || mode == android.media.AudioManager.MODE_RINGTONE) {
+                return true;
+            }
+            // When our own WebView video is paused, musicActive == true indicates another media app holds audio output
+            return am.isMusicActive();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static void reloadAtPosition(int gen, long posMs, String reason) {
+        if (gen != playGen || web == null || !wantPlaying) return;
+        String vid = sanitizeVideoId(activeVideoId);
+        if (vid.isEmpty()) return;
+        stallReloadCount++;
+        unexpectedPauseCount = 0;
+        long now = SystemClock.elapsedRealtime();
+        loadStampMs = now;
+        lastProgressWallMs = now;
+        lastStateTickMs = now;
+        everStartedGen = -1;
+        pendingSeekSec = Math.max(0L, posMs) / 1000.0;
+        webPageReady = false;
+        PlaybackLog.addAndFlush("YTM", reason + " -> reload #" + stallReloadCount + " vid=" + vid + " at " + (posMs / 1000L) + "s");
+        try {
+            web.onResume();
+            web.resumeTimers();
+            web.loadUrl("https://m.youtube.com/watch?v=" + vid);
+        } catch (Throwable ignored) {}
+    }
+
+    private static final Runnable WATCHDOG = new Runnable() {
+        @Override public void run() {
+            if (!wantPlaying || !isYtm(Player.track) || web == null) {
+                watchdogRunning = false;
+                return;
+            }
+            long now = SystemClock.elapsedRealtime();
+            long tickGap = lastStateTickMs > 0 ? now - lastStateTickMs : 0L;
+            if (tickGap > 7000L) {
+                if (now - lastWatchdogNudgeMs > 4500L) {
+                    lastWatchdogNudgeMs = now;
+                    PlaybackLog.addAndFlush("YTM", "watchdog: JS silent " + (tickGap / 1000L) + "s -> wake WebView");
+                    try {
+                        web.onResume();
+                        web.resumeTimers();
+                        web.evaluateJavascript("window.__prismTick&&window.__prismTick();window.__prismWantPlay&&window.__prismPlay&&window.__prismPlay();", null);
+                    } catch (Throwable ignored) {}
+                }
+                if (tickGap > 18000L && stallReloadCount < 2) {
+                    reloadAtPosition(playGen, Player.position(), "watchdog JS frozen " + (tickGap / 1000L) + "s");
+                }
+            } else if (everStartedGen == playGen && !Player.adPlaying && lastProgressWallMs > 0) {
+                long stallMs = now - lastProgressWallMs;
+                if (stallMs > 22000L && stallReloadCount < 2) {
+                    long seekPos = lastObservedPosMs >= 0 ? lastObservedPosMs : Player.position();
+                    reloadAtPosition(playGen, seekPos, "watchdog stalled " + (stallMs / 1000L) + "s");
+                } else if (stallMs > 12000L && now - lastWatchdogNudgeMs > 5000L) {
+                    lastWatchdogNudgeMs = now;
+                    PlaybackLog.addAndFlush("YTM", "watchdog: progress stalled " + (stallMs / 1000L) + "s at " + (lastObservedPosMs / 1000L) + "s pState=" + lastPState + " -> nudge");
+                    try {
+                        web.onResume();
+                        web.resumeTimers();
+                        web.evaluateJavascript("window.__prismPlay&&window.__prismPlay();", null);
+                    } catch (Throwable ignored) {}
+                }
+            }
+            Spotify.MAIN.postDelayed(this, 5000L);
+        }
+    };
+
+    private static void scheduleWatchdog() {
+        if (watchdogRunning || testFixtures != null) return;
+        watchdogRunning = true;
+        Spotify.MAIN.removeCallbacks(WATCHDOG);
+        Spotify.MAIN.postDelayed(WATCHDOG, 5000L);
+    }
+
+    private static void stopWatchdog() {
+        watchdogRunning = false;
+        Spotify.MAIN.removeCallbacks(WATCHDOG);
     }
 
     /** Handles YouTube player error / geo-block reported from YtmWebView, diagnosing KR IP accurately. */
     static void handleWebError(int gen, String reason) {
         if (gen != playGen || !isYtm(Player.track)) return;
+        Listen.onError();
         final String msg = reason == null ? "" : reason.trim();
+        PlaybackLog.addAndFlush("YTM", "playError g=" + gen + " msg=" + msg);
         YtmVpn.diagnosePlaybackFailure(app, msg, krBlocked -> {
             if (gen != playGen) return;
             if (krBlocked) {
                 wantPlaying = false;
+                stopWatchdog();
                 Player.playing = false;
                 Player.notifyAll0();
                 if (Player.activity != null) {
@@ -2927,12 +3626,22 @@ final class YouTubeMusic {
 
     /** Convenience overload for tests and callers without ad countdown metadata. */
     static void handleWebState(int gen, boolean isPlaying, long posMs, long durMs, boolean adShowing) {
-        handleWebState(gen, isPlaying, posMs, durMs, adShowing, 0, false);
+        handleWebState(gen, isPlaying, isPlaying ? 1 : 2, posMs, durMs, adShowing, 0, false, false);
     }
 
     /** Package-visible state handler (also directly exercised by Robolectric regression tests). */
     static void handleWebState(int gen, boolean isPlaying, long posMs, long durMs, boolean adShowing, int adRemainSec, boolean adSkippable) {
+        handleWebState(gen, isPlaying, isPlaying ? 1 : 2, posMs, durMs, adShowing, adRemainSec, adSkippable, false);
+    }
+
+    /** Full state handler distinguishing YouTube buffering (pState=3) vs unexpected pause (pState=2). */
+    static void handleWebState(int gen, boolean isPlaying, int pState, long posMs, long durMs, boolean adShowing, int adRemainSec, boolean adSkippable, boolean docHidden) {
         if (gen != playGen || !isYtm(Player.track)) return;
+        long now = SystemClock.elapsedRealtime();
+        lastStateTickMs = now;
+        int prevPState = lastPState;
+        lastPState = pState;
+
         boolean adChanged = (Player.adPlaying != adShowing)
                 || (adShowing && (Player.adRemainSec != Math.max(0, adRemainSec) || Player.adSkippable != adSkippable));
         Player.adPlaying = adShowing;
@@ -2940,36 +3649,117 @@ final class YouTubeMusic {
         Player.adSkippable = adShowing && adSkippable;
         if (!adShowing && durMs > 1000L && Player.track != null) {
             Player.track.duration = durMs;
+            Player.track.durationGuessed = false;
         }
         if (adShowing) {
+            lastProgressWallMs = now;
             if (adChanged) {
                 Player.notifyAll0();
                 if (app != null) LocalMusic.PlaybackService.update(app);
             }
             return;
         }
+        if (posMs >= 0 && (lastObservedPosMs < 0 || Math.abs(posMs - lastObservedPosMs) >= 300L)) {
+            lastObservedPosMs = posMs;
+            lastProgressWallMs = now;
+        }
         if (isPlaying && posMs > 100L) {
             if (everStartedGen != gen) {
                 everStartedGen = gen;
+                PlaybackLog.add("YTM", "started g=" + gen + " pos=" + (posMs / 1000L) + "s dur=" + (durMs / 1000L) + "s");
                 if (app != null) LocalMusic.PlaybackService.claimControl(app);
                 applyChannelBalance();
             }
+            if (unexpectedPauseCount > 0) {
+                PlaybackLog.addAndFlush("YTM", "auto-resume succeeded after " + unexpectedPauseCount + " tries");
+                unexpectedPauseCount = 0;
+            }
         }
-        boolean preserving = SystemClock.elapsedRealtime() < preservePlayUntilMs && wantPlaying;
+        // Ignore brief stale playing=true ticks immediately after an explicit user pause
+        if (!wantPlaying && isPlaying && now - lastUserPauseMs < 1500L) {
+            return;
+        }
+        boolean preserving = now < preservePlayUntilMs && wantPlaying;
         if (preserving && !isPlaying) {
-            if (web != null) web.evaluateJavascript("window.__prismPlay&&window.__prismPlay();", null);
+            if (web != null && now - lastPreserveNudgeMs >= 900L) {
+                lastPreserveNudgeMs = now;
+                web.evaluateJavascript("window.__prismPlay&&window.__prismPlay();", null);
+            }
             if (!Player.playing) { Player.playing = true; Player.notifyAll0(); }
             return;
         }
-        boolean allowPauseSync = !preserving && ((everStartedGen == gen) || !wantPlaying || (SystemClock.elapsedRealtime() - loadStampMs > 12000L));
-        boolean newPlaying = isPlaying || (!allowPauseSync && wantPlaying);
-        if (!isPlaying && allowPauseSync) wantPlaying = false;
+
+        // Never drop wantPlaying / WakeLock / ForegroundService while YouTube is buffering (pState=3)
+        boolean buffering = (pState == 3);
+        if (buffering && wantPlaying) {
+            if (prevPState != 3) {
+                PlaybackLog.add("YTM", "buffering g=" + gen + " pos=" + (posMs / 1000L) + "s");
+            }
+            long prevPos = Player.position();
+            boolean changed = adChanged || !Player.playing || (posMs >= 0 && Math.abs(posMs - prevPos) > 1200L);
+            Player.playing = true;
+            if (posMs >= 0) {
+                Player.progress = posMs;
+                Player.stamp = now;
+            }
+            if (changed) {
+                Player.notifyAll0();
+                if (app != null) LocalMusic.PlaybackService.update(app);
+            }
+            return;
+        }
+
+        boolean newPlaying;
+        if (!isPlaying && wantPlaying) {
+            if (everStartedGen != gen && now - loadStampMs <= 26000L) {
+                // Still within initial load + safety-reload grace window
+                newPlaying = true;
+            } else if (isExternalAudioInterrupt()) {
+                // Phone call or another media app took audio output: yield cleanly
+                PlaybackLog.addAndFlush("YTM", "external audio interrupt -> yield pause pos=" + (posMs / 1000L) + "s");
+                wantPlaying = false;
+                unexpectedPauseCount = 0;
+                stopWatchdog();
+                newPlaying = false;
+            } else {
+                // Spurious WebView/YouTube pause in background: attempt bounded auto-resume before giving up
+                if (lastResumeAttemptMs == 0L || now - lastResumeAttemptMs >= 1400L) {
+                    unexpectedPauseCount++;
+                    lastResumeAttemptMs = now;
+                    if (unexpectedPauseCount <= 3) {
+                        PlaybackLog.addAndFlush("YTM", "unexpected pause pState=" + pState + " pos=" + (posMs / 1000L)
+                                + "s hidden=" + docHidden + " -> auto-resume #" + unexpectedPauseCount);
+                        if (web != null) {
+                            try {
+                                web.onResume();
+                                web.resumeTimers();
+                                web.evaluateJavascript("window.__prismPlay&&window.__prismPlay();", null);
+                            } catch (Throwable ignored) {}
+                        }
+                    } else if (web != null && stallReloadCount < 1) {
+                        reloadAtPosition(gen, posMs >= 0 ? posMs : Player.position(), "auto-resume exhausted");
+                    }
+                }
+                if (unexpectedPauseCount <= 3 || (web != null && stallReloadCount == 1 && everStartedGen != gen)) {
+                    newPlaying = true;
+                } else {
+                    PlaybackLog.addAndFlush("YTM", "pause persisted after recovery -> stopped pos=" + (posMs / 1000L) + "s");
+                    wantPlaying = false;
+                    unexpectedPauseCount = 0;
+                    stopWatchdog();
+                    newPlaying = false;
+                }
+            }
+        } else {
+            newPlaying = isPlaying;
+        }
+
         long prevPos = Player.position();
         boolean changed = adChanged || (newPlaying != Player.playing) || (posMs >= 0 && Math.abs(posMs - prevPos) > 1200L);
         Player.playing = newPlaying;
         if (posMs >= 0) {
             Player.progress = posMs;
-            Player.stamp = SystemClock.elapsedRealtime();
+            Player.stamp = now;
         }
         if (changed) {
             Player.notifyAll0();
@@ -2981,6 +3771,7 @@ final class YouTubeMusic {
     static void handleWebEnded(int gen) {
         if (gen != playGen || endedHandledGen == gen || !isYtm(Player.track)) return;
         endedHandledGen = gen;
+        PlaybackLog.add("YTM", "ended g=" + gen + " idx=" + index + "/" + queue.size());
         onComplete();
     }
 
@@ -3106,13 +3897,18 @@ final class YouTubeMusic {
      * {@code alsoKnownAs} collects the counterparts' ids so they are recognised as duplicates later.
      */
     static void parseRadio(JSONObject res, List<Player.Track> out, java.util.Set<String> alsoKnownAs) {
+        parseRadio(res, out, alsoKnownAs, true);
+    }
+
+    /** {@code skipSelected}: leave out the row marked as playing (a radio's seed); a plain list keeps it. */
+    static void parseRadio(JSONObject res, List<Player.Track> out, java.util.Set<String> alsoKnownAs, boolean skipSelected) {
         List<JSONObject> rows = new ArrayList<>();
         collectRadioRows(res, rows, alsoKnownAs);
         for (JSONObject r : rows) {
             String vid = r.optString("videoId", "");
             if (vid.length() != 11) continue;
             // the row marked "selected" is the song the radio was started from, i.e. the one already playing
-            if (r.optBoolean("selected", false)) continue;
+            if (skipSelected && r.optBoolean("selected", false)) continue;
             String title = extractText(r.optJSONObject("title"));
             if (title.isEmpty()) continue;
             String byline = extractText(r.optJSONObject("shortBylineText"));
@@ -3279,25 +4075,34 @@ final class YouTubeMusic {
         final int gen = ++playGen;
         final Player.Track t = queue.get(index);
         final String vid = sanitizeVideoId(videoIdOf(t.uri));
+        final long now = SystemClock.elapsedRealtime();
         wantPlaying = true;
         activeVideoId = vid;
         pendingSeekSec = Math.max(0L, seekTo) / 1000.0;
         everStartedGen = -1;
         endedHandledGen = -1;
-        loadStampMs = SystemClock.elapsedRealtime();
+        loadStampMs = now;
         loadRetryDone = false;
+        lastPState = -99;
+        lastStateTickMs = now;
+        lastObservedPosMs = seekTo;
+        lastProgressWallMs = now;
+        unexpectedPauseCount = 0;
+        lastResumeAttemptMs = 0L;
+        stallReloadCount = 0;
+        PlaybackLog.add("YTM", "start g=" + gen + " vid=" + vid + " \"" + t.name + "\" pos=" + (seekTo / 1000L) + "s q=" + (index + 1) + "/" + queue.size());
 
         boolean changed = Player.track == null || !t.id.equals(Player.track.id);
         Player.clearAdState();
         Player.track = t;
         Player.playing = true;
         Player.progress = seekTo;
-        Player.stamp = SystemClock.elapsedRealtime();
+        Player.stamp = now;
         Player.deviceName = app == null ? "YouTube Music" : app.getString(R.string.this_device);
         Boolean knownLike = Player.LIKED_CACHE.get(t.id);
         Player.liked = knownLike != null && knownLike;
+        Listen.onStart(app, t, seekTo);
         if (changed) {
-            Recap.recordPlay(app, t);
             if (knownLike == null) fetchLikeStatus(t);
             for (Runnable r : new ArrayList<>(Player.trackListeners)) r.run();
         }
@@ -3306,8 +4111,10 @@ final class YouTubeMusic {
 
         if (vid.isEmpty()) {
             wantPlaying = false;
+            stopWatchdog();
             Player.playing = false;
             Player.notifyAll0();
+            PlaybackLog.addAndFlush("YTM", "start failed: empty vid");
             Player.toast(R.string.playback_failed);
             return;
         }
@@ -3316,11 +4123,18 @@ final class YouTubeMusic {
         ensureWeb();
         if (web == null) {
             wantPlaying = false;
+            stopWatchdog();
             Player.playing = false;
             Player.notifyAll0();
+            PlaybackLog.addAndFlush("YTM", "start failed: web null");
             Player.toast(R.string.playback_failed);
             return;
         }
+        try {
+            web.onResume();
+            web.resumeTimers();
+        } catch (Throwable ignored) {}
+        scheduleWatchdog();
         final String watchUrl = "https://m.youtube.com/watch?v=" + vid;
         if (webPageReady) {
             web.evaluateJavascript(
@@ -3340,34 +4154,54 @@ final class YouTubeMusic {
         Spotify.MAIN.postDelayed(() -> {
             if (gen != playGen || !wantPlaying || everStartedGen == gen || loadRetryDone || web == null) return;
             loadRetryDone = true;
+            long retryNow = SystemClock.elapsedRealtime();
+            loadStampMs = retryNow;
+            lastProgressWallMs = retryNow;
+            lastStateTickMs = retryNow;
             webPageReady = false;
+            PlaybackLog.addAndFlush("YTM", "initial load timeout 12s -> reload g=" + gen + " vid=" + vid);
+            try {
+                web.onResume();
+                web.resumeTimers();
+            } catch (Throwable ignored) {}
             web.loadUrl(watchUrl);
         }, 12000L);
     }
 
+    /** Volume stays at the app's level; left / right balance and the rest go through the equalizer's chain. */
     static void applyChannelBalance() {
         if (web == null || app == null) return;
-        float[] lr = BitPerfect.channelGains(app);
-        int volPct = Math.max(0, Math.min(100, Math.round(Math.max(lr[0], lr[1]) * 100f)));
-        float pan = Math.max(-1f, Math.min(1f, lr[1] - lr[0]));
         Spotify.MAIN.post(() -> {
-            if (web != null) {
-                web.evaluateJavascript("window.__prismSetBalance&&window.__prismSetBalance(" + volPct + "," + pan + ");", null);
-            }
+            if (web != null) web.evaluateJavascript("window.__prismSetBalance&&window.__prismSetBalance(100,0);", null);
         });
+        SoundFx.push(app);
     }
 
     private static void onComplete() {
+        Listen.willEnd(Listen.END);
         if (UnifiedPlaylist.onBackendTrackEnded()) return;
         if ("track".equals(Player.repeat)) { start(0); return; }
         if (index + 1 < queue.size()) { index++; start(0); }
         else if ("context".equals(Player.repeat) && !queue.isEmpty()) { index = 0; start(0); }
-        else { wantPlaying = false; Player.playing = false; Player.progress = 0; sync(); }
+        else {
+            Listen.onStopped();
+            PlaybackLog.addAndFlush("YTM", "queue ended size=" + queue.size() + " rep=" + Player.repeat);
+            wantPlaying = false;
+            stopWatchdog();
+            Player.playing = false;
+            Player.progress = 0;
+            sync();
+        }
     }
+
+    /** The song on now has really begun playing (not just loading). */
+    static boolean audioStarted() { return everStartedGen == playGen; }
 
     static void stopForOther() {
         playGen++;
         wantPlaying = false;
+        unexpectedPauseCount = 0;
+        stopWatchdog();
         Player.clearAdState();
         if (web != null) {
             web.evaluateJavascript("window.__prismPause&&window.__prismPause();", null);
@@ -3386,11 +4220,27 @@ final class YouTubeMusic {
             if (!queue.isEmpty()) start(Player.progress);
             return;
         }
+        long now = SystemClock.elapsedRealtime();
         wantPlaying = !Player.playing;
+        unexpectedPauseCount = 0;
+        lastResumeAttemptMs = 0L;
+        if (wantPlaying) {
+            lastProgressWallMs = now;
+            lastStateTickMs = now;
+            PlaybackLog.add("YTM", "user resume pos=" + (Player.position() / 1000L) + "s");
+        } else {
+            lastUserPauseMs = now;
+            stopWatchdog();
+            PlaybackLog.addAndFlush("YTM", "user pause pos=" + (Player.position() / 1000L) + "s");
+        }
         Player.progress = Player.position();
         Player.playing = wantPlaying;
-        Player.stamp = SystemClock.elapsedRealtime();
+        Player.stamp = now;
         if (web != null) {
+            if (wantPlaying) {
+                try { web.onResume(); web.resumeTimers(); } catch (Throwable ignored) {}
+                scheduleWatchdog();
+            }
             web.evaluateJavascript(wantPlaying
                     ? "window.__prismPlay&&window.__prismPlay();"
                     : "window.__prismPause&&window.__prismPause();", null);
@@ -3418,8 +4268,11 @@ final class YouTubeMusic {
     static void seek(long ms) {
         if (Player.adPlaying) return;
         long clamped = Math.max(0L, ms);
+        long now = SystemClock.elapsedRealtime();
         Player.progress = clamped;
-        Player.stamp = SystemClock.elapsedRealtime();
+        Player.stamp = now;
+        lastObservedPosMs = clamped;
+        lastProgressWallMs = now;
         if (web != null) {
             web.evaluateJavascript("window.__prismSeek&&window.__prismSeek(" + (clamped / 1000.0) + ");", null);
         }

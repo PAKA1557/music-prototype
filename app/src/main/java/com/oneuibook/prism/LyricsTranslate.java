@@ -31,10 +31,12 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Lyrics machine translation (9.5.31, off by default). Only lines of lyrics whose source has no translation of its
- * own are translated, into the app's language, and they are labelled as machine translation.
+ * Lyrics machine translation. Runs only when the translate button under the lyrics is pressed (mod; it was a
+ * settings switch before), and only for lyrics whose source has no translation of its own, into the app's language.
  *  • device — Android's on-device translation (android.view.translation, Android 12+). Whether a phone has a
  *             translation service, and for which languages, depends on the phone; nothing leaves the device.
+ *  • mlkit  — Google ML Kit inside the app (mod, MlKitTranslate): works without the phone's service or a key;
+ *             each language's model is downloaded once, then the lyrics stay on the phone.
  *  • deepl / google / papago — the official APIs with the user's own key (stored encrypted, sent only to that service).
  * YouTube Music's in-app lyrics translation has no public API, so it isn't one of the engines.
  */
@@ -42,21 +44,22 @@ final class LyricsTranslate {
     private LyricsTranslate() {}
 
     static final String PREF_ENGINE = "lyr_mt_engine";
-    static final String OFF = "off", DEVICE = "device", DEEPL = "deepl", GOOGLE = "google", PAPAGO = "papago";
-    static final String[] ENGINES = {OFF, DEVICE, DEEPL, GOOGLE, PAPAGO};
+    static final String OFF = "off", DEVICE = "device", MLKIT = "mlkit", DEEPL = "deepl", GOOGLE = "google", PAPAGO = "papago";
+    /** Engines offered in settings; the translate button decides when to translate, so there is no "off" (mod). */
+    static final String[] ENGINES = {MLKIT, DEVICE, DEEPL, GOOGLE, PAPAGO};
     static final String KEY_DEEPL = "mt_deepl_key", KEY_GOOGLE = "mt_google_key", KEY_PAPAGO_ID = "mt_papago_id", KEY_PAPAGO_SECRET = "mt_papago_secret";
 
     static String engine(Context c) {
         if (c == null) c = Img.appContext;
-        if (c == null) return OFF;
-        return MainActivity.prefs(c).getString(PREF_ENGINE, OFF);
+        if (c == null) return MLKIT;
+        String e = MainActivity.prefs(c).getString(PREF_ENGINE, MLKIT);
+        return OFF.equals(e) ? MLKIT : e;   // "off" from before the translate button: ML Kit
     }
-
-    static boolean enabled(Context c) { return !OFF.equals(engine(c)); }
 
     static String engineName(Context c, String e) {
         switch (e) {
             case DEVICE: return c.getString(R.string.mt_engine_device);
+            case MLKIT: return c.getString(R.string.mt_engine_mlkit);
             case DEEPL: return "DeepL";
             case GOOGLE: return "Google Cloud Translation";
             case PAPAGO: return "Papago (NAVER Cloud)";
@@ -89,6 +92,7 @@ final class LyricsTranslate {
         try {
             switch (e) {
                 case DEVICE: out = device(c, src, target); break;
+                case MLKIT: out = MlKitTranslate.translate(c, src, target); break;
                 case DEEPL: out = deepl(c, src, target); break;
                 case GOOGLE: out = google(c, src, target); break;
                 case PAPAGO: out = papago(c, src, target); break;

@@ -377,12 +377,12 @@ final class LocalMusic {
         if (bpBypass) {
             // Attaching AudioEffect (EQ/NPU) forces AudioFlinger out of BIT_PERFECT / direct USB into 48kHz mixer!
             try { Eq.release(); } catch (Throwable ignored) {}
-            try { NpuAudio.release(); } catch (Throwable ignored) {}
+            try { Tone.release(); } catch (Throwable ignored) {}
             try { mp.setPreferredDevice(BitPerfect.activeDevice); } catch (Throwable ignored) {}
         } else {
             // 10-band equalizer & Bit-Perfect Assist ride on this player's audio session
             try { Eq.attach(app, mp.getAudioSessionId()); } catch (Throwable ignored) {}
-            try { NpuAudio.attachLocalSession(app, mp.getAudioSessionId()); } catch (Throwable ignored) {}
+            try { Tone.attachLocalSession(app, mp.getAudioSessionId()); } catch (Throwable ignored) {}
             applyChannelBalance();
         }
         mp.setWakeMode(app, android.os.PowerManager.PARTIAL_WAKE_LOCK);
@@ -397,11 +397,20 @@ final class LocalMusic {
         mp.setOnPreparedListener(p -> {
             if (seekTo > 0) p.seekTo((int) seekTo);
             if (requestFocus()) p.start();
+            else PlaybackLog.addAndFlush("LOCAL", "focus denied on prepared");
             sync();
         });
         mp.setOnCompletionListener(p -> onComplete());
-        mp.setOnErrorListener((p, w, x) -> { Player.toast(R.string.playback_failed); return true; });
+        mp.setOnErrorListener((p, w, x) -> {
+            Listen.onError();
+            PlaybackLog.addAndFlush("LOCAL", "MediaPlayer error what=" + w + " extra=" + x);
+            Player.toast(R.string.playback_failed);
+            return true;
+        });
         mp.prepareAsync();
+        pausedByTransientFocus = false;
+        ducked = false;
+        PlaybackLog.add("LOCAL", "start " + t.name + " pos=" + (seekTo / 1000L) + "s");
         boolean changed = Player.track == null || !t.id.equals(Player.track.id);
         Player.track = t;
         Player.playing = true;
@@ -409,8 +418,8 @@ final class LocalMusic {
         Player.stamp = SystemClock.elapsedRealtime();
         Player.deviceName = app.getString(R.string.this_device);
         Player.liked = false;
+        Listen.onStart(app, t, seekTo);
         if (changed) {
-            Recap.recordPlay(app, t);
             for (Runnable r : new ArrayList<>(Player.trackListeners)) r.run();
         }
         Player.notifyAll0();
@@ -421,10 +430,13 @@ final class LocalMusic {
         if (mp == null || app == null) return;
         if (BitPerfect.enabled(app) && BitPerfect.isActive()) return;
         float[] lr = BitPerfect.channelGains(app);
-        try { mp.setVolume(lr[0], lr[1]); } catch (Throwable ignored) {}
+        float scale = ducked ? 0.25f : 1f;
+        try { mp.setVolume(lr[0] * scale, lr[1] * scale); } catch (Throwable ignored) {}
     }
 
     private static void onComplete() {
+        Listen.willEnd(Listen.END);
+        PlaybackLog.add("LOCAL", "complete idx=" + index + "/" + queue.size() + " rep=" + Player.repeat);
         if (UnifiedPlaylist.onBackendTrackEnded()) return;
         if ("track".equals(Player.repeat)) { start(0); return; }
         if (index + 1 < queue.size()) { index++; start(0); }
@@ -437,8 +449,16 @@ final class LocalMusic {
             index++;
             start(0);
         }
-        else { Player.playing = false; Player.progress = 0; sync(); }
+        else { Listen.onStopped(); PlaybackLog.addAndFlush("LOCAL", "queue ended"); Player.playing = false; Player.progress = 0; sync(); }
     }
+
+    /** The device player is really playing (prepared and not paused). */
+    static boolean audioPlaying() {
+        try { return mp != null && mp.isPlaying(); } catch (IllegalStateException e) { return false; }
+    }
+
+    private static volatile boolean pausedByTransientFocus;
+    private static volatile boolean ducked;
 
     private static boolean requestFocus() {
         if (am == null) am = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
@@ -446,8 +466,36 @@ final class LocalMusic {
             focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
                     .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
                     .setOnAudioFocusChangeListener(ch -> {
-                        if (ch == AudioManager.AUDIOFOCUS_LOSS || ch == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                        if (ch == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                            boolean wasPlaying = audioPlaying();
+                            if (wasPlaying) {
+                                pausedByTransientFocus = true;
+                                try { mp.pause(); } catch (IllegalStateException ignored) {}
+                                PlaybackLog.addAndFlush("LOCAL", "focus loss transient -> pause");
+                            }
+                            sync();
+                        } else if (ch == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                            ducked = true;
+                            applyChannelBalance();
+                            PlaybackLog.add("LOCAL", "focus duck");
+                        } else if (ch == AudioManager.AUDIOFOCUS_GAIN) {
+                            if (ducked) {
+                                ducked = false;
+                                applyChannelBalance();
+                            }
+                            if (pausedByTransientFocus) {
+                                pausedByTransientFocus = false;
+                                if (mp != null && isLocal(Player.track) && !audioPlaying()) {
+                                    try { mp.start(); } catch (IllegalStateException ignored) {}
+                                    PlaybackLog.addAndFlush("LOCAL", "focus regained -> resume");
+                                    sync();
+                                }
+                            }
+                        } else if (ch == AudioManager.AUDIOFOCUS_LOSS) {
+                            pausedByTransientFocus = false;
+                            ducked = false;
                             try { if (mp != null && mp.isPlaying()) mp.pause(); } catch (IllegalStateException ignored) {}
+                            PlaybackLog.addAndFlush("LOCAL", "focus loss -> pause");
                             sync();
                         }
                     }).build();
@@ -455,9 +503,20 @@ final class LocalMusic {
         return am.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
     }
 
+    static void pauseFromSystem(String reason) {
+        pausedByTransientFocus = false;
+        ducked = false;
+        if (!isLocal(Player.track)) return;
+        try { if (mp != null && mp.isPlaying()) mp.pause(); } catch (IllegalStateException ignored) {}
+        PlaybackLog.addAndFlush("LOCAL", "system pause: " + reason);
+        sync();
+    }
+
     /** Copies MediaPlayer state into the shared Player fields and refreshes UI + notification. */
     /** Hand-off to Spotify: stop the device player completely and give up audio focus. */
     static void stopForOther() {
+        pausedByTransientFocus = false;
+        ducked = false;
         if (mp == null) return;
         release();
         if (am != null && focus != null) am.abandonAudioFocusRequest(focus);
@@ -480,10 +539,16 @@ final class LocalMusic {
     }
 
     static void toggle() {
+        pausedByTransientFocus = false;
         if (mp == null) { if (!queue.isEmpty()) start(Player.progress); return; }
         try {
-            if (mp.isPlaying()) mp.pause();
-            else if (requestFocus()) mp.start();
+            if (mp.isPlaying()) {
+                mp.pause();
+                PlaybackLog.addAndFlush("LOCAL", "user pause");
+            } else if (requestFocus()) {
+                mp.start();
+                PlaybackLog.add("LOCAL", "user resume");
+            }
         } catch (IllegalStateException ignored) {}
         sync();
     }
@@ -560,13 +625,28 @@ final class LocalMusic {
         static boolean inApp() { return SpotifyWeb.ready() && (SpotifyWeb.deviceId.equals(Player.deviceId) || Player.deviceId == null); }
 
         private android.os.PowerManager.WakeLock wake;
+        private android.net.wifi.WifiManager.WifiLock wifiLock;
+        private boolean noisyRegistered;
+        private Boolean lastFgPlaying;
+        private final android.content.BroadcastReceiver noisyRx = new android.content.BroadcastReceiver() {
+            @Override public void onReceive(Context context, Intent intent) {
+                if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent == null ? null : intent.getAction())) {
+                    PlaybackLog.addAndFlush("SVC", "ACTION_AUDIO_BECOMING_NOISY");
+                    if (YouTubeMusic.isYtm(Player.track)) YouTubeMusic.pauseFromSystem("noisy");
+                    else if (isLocal(Player.track)) LocalMusic.pauseFromSystem("noisy");
+                    else if (Player.playing) Player.toggle();
+                }
+            }
+        };
 
         static void update(Context c) {
             if (c == null || Player.track == null || !(isLocal(Player.track) || YouTubeMusic.isYtm(Player.track) || inApp())) return;
             Intent i = new Intent(c, PlaybackService.class);
             try {
                 if (running == null) c.startForegroundService(i); else running.post();
-            } catch (Exception ignored) {}
+            } catch (Exception e) {
+                PlaybackLog.addAndFlush("SVC", "startForegroundService failed: " + e.getClass().getSimpleName());
+            }
         }
 
         /**
@@ -597,6 +677,8 @@ final class LocalMusic {
         @Override public void onCreate() {
             super.onCreate();
             running = this;
+            PlaybackLog.init(this);
+            PlaybackLog.add("SVC", "onCreate");
             NotificationManager nm = getSystemService(NotificationManager.class);
             nm.createNotificationChannel(new NotificationChannel(CH, getString(R.string.playback_channel), NotificationManager.IMPORTANCE_LOW));
             session = new MediaSession(this, "prism");
@@ -607,8 +689,8 @@ final class LocalMusic {
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
             session.setCallback(new MediaSession.Callback() {
                 // route through Player so both on-device and in-app Spotify playback respond
-                @Override public void onPlay() { if (!Player.playing) Player.toggle(); }
-                @Override public void onPause() { if (Player.playing) Player.toggle(); }
+                @Override public void onPlay() { PlaybackLog.add("SVC", "session onPlay"); if (!Player.playing) Player.toggle(); }
+                @Override public void onPause() { PlaybackLog.addAndFlush("SVC", "session onPause"); if (Player.playing) Player.toggle(); }
                 @Override public void onSkipToNext() { Player.next(); }
                 @Override public void onSkipToPrevious() { Player.prev(); }
                 @Override public void onSeekTo(long pos) { Player.seek(pos); }
@@ -617,20 +699,27 @@ final class LocalMusic {
                     if (A_SHUFFLE.equals(action)) Player.toggleShuffle();
                     else if (A_REPEAT.equals(action)) Player.cycleRepeat();
                     post();
-                }            });
+                }
+            });
             session.setActive(true);
+            try {
+                android.content.IntentFilter nf = new android.content.IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+                if (Build.VERSION.SDK_INT >= 33) registerReceiver(noisyRx, nf, Context.RECEIVER_NOT_EXPORTED);
+                else registerReceiver(noisyRx, nf);
+                noisyRegistered = true;
+            } catch (Throwable ignored) {}
         }
 
         @Override public int onStartCommand(Intent intent, int flags, int startId) {
             String a = intent == null ? null : intent.getAction();
-            if ("toggle".equals(a)) Player.toggle();
+            if ("toggle".equals(a)) { PlaybackLog.add("SVC", "notif toggle"); Player.toggle(); }
             else if ("next".equals(a)) Player.next();
             else if ("prev".equals(a)) Player.prev();
             else if (A_SHUFFLE.equals(a)) Player.toggleShuffle();
             else if (A_REPEAT.equals(a)) Player.cycleRepeat();
             else if ("dismiss".equals(a)) {
                 // paused notification swiped away with the app closed: release the player as well
-                if (!uiOpen() && !Player.playing) { shutDown(); return START_NOT_STICKY; }
+                if (!uiOpen() && !Player.playing) { PlaybackLog.addAndFlush("SVC", "notif dismiss -> shutDown"); shutDown(); return START_NOT_STICKY; }
                 return START_NOT_STICKY;
             }
             post();
@@ -658,7 +747,8 @@ final class LocalMusic {
             if (t == null) return;
             Bitmap art = Img.cached(t.art);
             if (art == null && t.art != null) Img.load(t.art, b -> { if (b != null && Player.track == t) post(); });
-            holdWake(Player.playing && (inApp() || YouTubeMusic.isYtm(Player.track)));
+            boolean keepAwake = Player.playing && (inApp() || YouTubeMusic.isYtm(Player.track));
+            holdWake(keepAwake);
             // keep local STREAM_MUSIC volume routing active when backgrounded during in-app Spotify playback
             session.setPlaybackToLocal(new AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -683,7 +773,7 @@ final class LocalMusic {
                     .build());
             PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
             Notification n = new Notification.Builder(this, CH)
-                    .setSmallIcon(R.drawable.ic_stat_blank)
+                    .setSmallIcon(R.drawable.ic_stat_logo)
                     .setContentTitle(t.name)
                     .setContentText(artistLine)
                     .setLargeIcon(art)
@@ -700,17 +790,39 @@ final class LocalMusic {
                     .build();
             if (Build.VERSION.SDK_INT >= 29) startForeground(7, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
             else startForeground(7, n);
+            if (lastFgPlaying == null || lastFgPlaying != Player.playing) {
+                lastFgPlaying = Player.playing;
+                PlaybackLog.add("SVC", Player.playing ? "fg active" : "fg detach (paused)");
+            }
             if (!Player.playing) stopForeground(STOP_FOREGROUND_DETACH);
         }
 
-        /** The WebView player needs the CPU kept awake while the screen is off. */
+        /** The WebView player needs both CPU and Wi-Fi kept awake while the screen is off. */
         private void holdWake(boolean on) {
             if (on && wake == null) {
-                wake = ((android.os.PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "prism:playback");
-                wake.acquire(6 * 60 * 60 * 1000L);
+                try {
+                    wake = ((android.os.PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "prism:playback");
+                    wake.setReferenceCounted(false);
+                    wake.acquire(6 * 60 * 60 * 1000L);
+                    PlaybackLog.add("SVC", "wake+wifi acquire");
+                } catch (Throwable ignored) {}
             } else if (!on && wake != null) {
-                if (wake.isHeld()) wake.release();
+                try { if (wake.isHeld()) wake.release(); } catch (Throwable ignored) {}
                 wake = null;
+                PlaybackLog.add("SVC", "wake+wifi release");
+            }
+            if (on && wifiLock == null) {
+                try {
+                    android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                    if (wm != null) {
+                        wifiLock = wm.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "prism:wifi");
+                        wifiLock.setReferenceCounted(false);
+                        wifiLock.acquire();
+                    }
+                } catch (Throwable ignored) {}
+            } else if (!on && wifiLock != null) {
+                try { if (wifiLock.isHeld()) wifiLock.release(); } catch (Throwable ignored) {}
+                wifiLock = null;
             }
         }
 
@@ -718,6 +830,7 @@ final class LocalMusic {
         static void stopNow() {
             PlaybackService s = running;
             if (s == null) return;
+            PlaybackLog.addAndFlush("SVC", "stopNow");
             s.holdWake(false);
             try { if (session != null) session.setActive(false); } catch (Exception ignored) {}
             s.stopForeground(STOP_FOREGROUND_REMOVE);
@@ -733,11 +846,13 @@ final class LocalMusic {
          */
         @Override public void onTaskRemoved(Intent rootIntent) {
             super.onTaskRemoved(rootIntent);
+            PlaybackLog.addAndFlush("SVC", "onTaskRemoved playing=" + Player.playing);
             if (!Player.playing) shutDown();
         }
 
         /** Stops the player sources too, so no control is left pointing at a dead player. */
         static void shutDown() {
+            PlaybackLog.addAndFlush("SVC", "shutDown");
             try { if (isLocal(Player.track)) { stopForOther(); Player.playing = false; } } catch (Exception ignored) {}
             try { if (YouTubeMusic.isYtm(Player.track)) { YouTubeMusic.stopForOther(); Player.playing = false; } } catch (Exception ignored) {}
             if (SpotifyWeb.web != null && !uiOpen()) SpotifyWeb.stop();
@@ -746,6 +861,11 @@ final class LocalMusic {
         }
 
         @Override public void onDestroy() {
+            PlaybackLog.addAndFlush("SVC", "onDestroy");
+            if (noisyRegistered) {
+                try { unregisterReceiver(noisyRx); } catch (Throwable ignored) {}
+                noisyRegistered = false;
+            }
             holdWake(false);
             running = null;
             if (session != null) session.release();

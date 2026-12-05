@@ -20,6 +20,8 @@ final class Player {
     static final class Track {
         String id, uri, name, artist, album, albumUri, artistUri, art, artSmall;
         long duration;
+        /** {@code duration} is a stand-in (the listing gave none); the player fills in the real one once it loads. */
+        boolean durationGuessed;
         /** On-device songs only: track number within the album (0 = none), disc, and when it was added. */
         int trackNo, disc;
         /** Merged multi-disc album: the album name without "Disc N" (null for ordinary albums). */
@@ -209,6 +211,7 @@ final class Player {
     }
 
     static void next() {
+        Listen.willEnd(Listen.NEXT);
         if (UnifiedPlaylist.isActive()) { UnifiedPlaylist.next(); return; }
         if (local()) { LocalMusic.next(); return; }
         if (ytm()) { YouTubeMusic.next(); return; }
@@ -222,6 +225,7 @@ final class Player {
     }
 
     static void prev() {
+        if (position() > 3000 && (local() || ytm())) Listen.willEnd(Listen.PICK); else Listen.willEnd(Listen.PREV);
         if (UnifiedPlaylist.isActive()) { UnifiedPlaylist.prev(); return; }
         if (local()) { LocalMusic.prev(); return; }
         if (ytm()) { YouTubeMusic.prev(); return; }

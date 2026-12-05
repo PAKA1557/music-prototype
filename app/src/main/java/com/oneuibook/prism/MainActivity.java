@@ -29,7 +29,7 @@ import java.util.Locale;
 import java.util.Random;
 
 public final class MainActivity extends Activity implements Dock.Listener, Header.Listener {
-    static final String VERSION = "9.5.31";
+    static final String VERSION = "v305";   // = "v" + versionCode (AndroidManifest.xml); bump_version.sh raises both
 
     FrameLayout root;
     Glass.Backdrop backdrop;
@@ -60,6 +60,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         SharedPreferences p = prefs(this);
+        PlaybackLog.init(getApplicationContext());
         Ui.init(this, p);
         Spotify.init(p);
         AudioInfo.init(this);
@@ -182,7 +183,8 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         }
         handleIntent(getIntent());
         // new release on GitHub? (at most once a day, can be turned off in Settings → About)
-        if (state == null) root.postDelayed(() -> Updater.autoCheck(this), 3000);
+        // release years / genres for the Recap, looked up quietly in the background
+        if (state == null) root.postDelayed(() -> RecapMeta.fill(this, null), 20000);
         // tablet: the sidebar stays open across rotation / fold re-creation (only where the tablet UI applies)
         if (sidebarWanted) root.post(() -> { if (tabletUi()) openSidebar(false); });
         if (state != null) {
@@ -312,6 +314,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         FrameStats.sync(this);
         super.onResume();
         Player.activity = this;
+        if (Player.track != null) PlaybackLog.add("ACT", "onResume playing=" + Player.playing + " pos=" + (Player.position() / 1000L) + "s");
         Player.start(this);
         syncAutoAodReceiver();
     }
@@ -324,6 +327,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             try { unregisterReceiver(autoAodScreenOffRx); } catch (Throwable ignored) {}
             autoAodRxRegistered = false;
         }
+        YouTubeMusic.onActivityBackground();
         if (Player.playing && Player.track != null && Player.onThisPhone()) {
             LocalMusic.PlaybackService.claimControl(getApplicationContext());
         }
@@ -521,7 +525,9 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         FrameStats.scrolled();
         if (p != currentPage()) return;
         updateScrollChrome(p);
-        if (dock.inSearch()) { dock.hideIme(); return; }
+        // only a scroll by the user puts the keyboard away: suggestions / results redrawn while typing move the
+        // page too, and used to close the keyboard after every few letters
+        if (dock.inSearch()) { if (p.userScrolling()) dock.hideIme(); return; }
         if ((dy > 0) != (collapseAcc > 0)) collapseAcc = 0;
         collapseAcc += dy;
         if (y < Ui.dp(60)) dock.setCollapsed(false);
@@ -689,13 +695,19 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         searchPage.show();
         searchPage.setAlpha(0f);
         searchPage.setTranslationY(Ui.dp(16));
-        searchPage.animate().alpha(1f).translationY(0).setDuration(320).setInterpolator(Ui.EMPHASIZED).start();
+        // the tab underneath is fully covered once the search page is in: stop drawing it (scrolling results
+        // used to redraw both pages every frame)
+        NavStack under = tabs[tab];
+        searchPage.animate().alpha(1f).translationY(0).setDuration(320).setInterpolator(Ui.EMPHASIZED)
+                .withEndAction(() -> { if (searching && tabs[tab] == under) under.setVisibility(View.INVISIBLE); }).start();
         dock.setSearchMode(true);
         syncHeader();
     }
 
     @Override public void onExitSearch() {
         searching = false;
+        for (NavStack t : tabs) if (t != null && t.getVisibility() == View.INVISIBLE) t.setVisibility(View.VISIBLE);
+        tabs[tab].setVisibility(View.VISIBLE);
         dock.setSearchMode(false);
         if (searchPage != null) {
             Pages.SearchPage s = searchPage;
@@ -770,13 +782,14 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     }
 
     @Override protected void onDestroy() {
+        PlaybackLog.addAndFlush("ACT", "onDestroy finishing=" + isFinishing() + " playing=" + Player.playing);
         FrameStats.stop();
         if (autoAodRxRegistered) {
             try { unregisterReceiver(autoAodScreenOffRx); } catch (Throwable ignored) {}
             autoAodRxRegistered = false;
         }
         if (Player.activity == this) Player.activity = null;
-        if (isFinishing() && !Player.playing) NpuAudio.release();
+        if (isFinishing() && !Player.playing) Tone.release();
         // closing the app (Recents swipe / back) while Spotify plays in-app: the player keeps running in this process
         // under the media service, like any music app. Paused, or a re-creation: just let go of this window.
         if (isFinishing() && !(Player.playing && (LocalMusic.PlaybackService.inApp() || Player.ytm()))) {
@@ -828,6 +841,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
         if (result != RESULT_OK || data == null || data.getData() == null) return;
+        if (code == RecapBackup.REQ_IMPORT) { RecapBackup.onPicked(this, data.getData()); return; }
         if (code == 78 && playlistCoverCb != null) {
             java.util.function.Consumer<Uri> cb = playlistCoverCb;
             playlistCoverCb = null;
@@ -866,6 +880,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         super.onRequestPermissionsResult(code, perms, results);
         if (code == 41) LocalMusic.load(this, this::reloadAll);
         if (code == 42) AudioInfo.init(this, true);
+        if (code == RecapArt.REQ_PHOTOS && currentPage() instanceof Pages.RecapPage) ((Pages.RecapPage) currentPage()).onPhotosAnswered();
     }
 
     void openAod() {
@@ -890,6 +905,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     @Override public void onBackPressed() {
         if (aod != null && aod.isOpen()) { aod.close(); return; }
         if (GlassMenu.dismissAny(root)) return;
+        if (RecapStory.dismiss(root)) return;
         if (np.getVisibility() == View.VISIBLE && playerP > 0.5f) { np.close(); return; }
         if (searching) { onExitSearch(); return; }
         if (tabs[tab].pop()) return;
@@ -1090,9 +1106,12 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     }
 
     /** Resolves a YouTube Music artist channel by name and opens YtmDetailPage when a track lacks artistUri. */
-    void openYtmArtistByName(String artistName) {
+    void openYtmArtistByName(String artistName) { openYtmArtistByName(artistName, null); }
+
+    /** {@code trackUri}: the song in question, whose own listing names its uploader exactly (preferred over the name). */
+    void openYtmArtistByName(String artistName, String trackUri) {
         if (artistName == null || artistName.trim().isEmpty()) return;
-        YouTubeMusic.resolveArtistBrowseId(artistName, bid -> {
+        YouTubeMusic.resolveArtistBrowseId(artistName, YouTubeMusic.videoIdOf(trackUri), bid -> {
             if (isFinishing() || isDestroyed()) return;
             if (bid != null && !bid.isEmpty()) {
                 openUri("ytm:browse:" + bid, artistName);
@@ -1219,7 +1238,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
                 if (tr.artistUri != null && tr.artistUri.startsWith("ytm:browse:")) {
                     e.add(new GlassMenu.Entry(getString(R.string.go_artist), Icons.ARTIST, false, () -> openUri(tr.artistUri, tr.artist)));
                 } else if (tr.artist != null && !tr.artist.isEmpty() && !"YouTube Music".equals(tr.artist)) {
-                    e.add(new GlassMenu.Entry(getString(R.string.go_artist), Icons.ARTIST, false, () -> openYtmArtistByName(tr.artist)));
+                    e.add(new GlassMenu.Entry(getString(R.string.go_artist), Icons.ARTIST, false, () -> openYtmArtistByName(tr.artist, tr.uri)));
                 }
                 String vid = YouTubeMusic.videoIdOf(tr.uri);
                 if (!vid.isEmpty()) {

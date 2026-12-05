@@ -191,16 +191,6 @@
     <string name="unfold_tablet">タブレットUI（上部タブ・サイドバー）</string>
     <string name="unfold_note">フォルダブルを開いた内側の画面に適用されます。タブレットUIではタブバーにサイドバーボタンが表示されます。</string>
     <string name="sidebar">サイドバー</string>
-    <string name="upd_group">アップデート</string>
-    <string name="upd_check">アップデートを確認</string>
-    <string name="upd_auto">アップデートを自動で確認</string>
-    <string name="upd_latest">最新バージョンです</string>
-    <string name="upd_available">新しいバージョン %1$s</string>
-    <string name="upd_now">アップデート</string>
-    <string name="upd_later">後で</string>
-    <string name="upd_downloading">アップデートをダウンロード中…</string>
-    <string name="upd_allow">NowAndThenからのインストールを許可してから、もう一度アップデートを押してください。</string>
-    <string name="upd_failed">アップデートを確認できませんでした</string>
     <string name="eq_title">イコライザー</string>
     <string name="eq_use">イコライザーを使う</string>
     <string name="eq_bands">10バンド</string>
@@ -217,7 +207,7 @@
     <string name="eq_jazz">ジャズ</string>
     <string name="eq_classical">クラシック</string>
     <string name="eq_electronic">エレクトロニック</string>
-    <string name="eq_note">デバイス内の音楽に適用されます。Spotifyは保護されたウェブオーディオで再生されるため、イコライザーは適用されません。ビットパーフェクト出力中はイコライザーを含むすべての処理が行われません。</string>
+    <string name="eq_note">端末の曲とYouTube Musicの両方に適用されます。音色プリセットと一緒にオンにすると両方が重なります。USB DACのビットパーフェクト再生中はオフです。</string>
     <string name="sort_track">トラック番号</string>
     <string name="sort_title">タイトル</string>
     <string name="sort_artist">アーティスト</string>
@@ -267,55 +257,55 @@
     <string name="pl_move_down">下へ移動</string>
     <string name="pl_relogin_scope">プレイリスト編集権限が必要です。設定から Spotify に再ログインしてください。</string>
     <string name="create">作成</string>
-    <string name="npu_group">NPU 高音質化</string>
-    <string name="npu_title">NPU 高音質化</string>
+    <string name="npu_group">音色</string>
+    <string name="npu_title">音色プリセットを使う</string>
     <string name="npu_supported">対応チップセット検出 · %1$s</string>
     <string name="npu_unsupported">非対応チップセット (%1$s) · Snapdragon 8 Gen 2 / Dimensity 8400・9300 / Exynos 2400 / Tensor G4 以降が必要</string>
     <string name="npu_active">有効 · %1$s (%2$s)</string>
     <string name="npu_note">Snapdragon 8 Gen 2・Dimensity 8400/9300・Exynos 2400・Tensor G4 以降の端末でマルチバンド高域補完・ダイナミックレンジ拡張を適用します。</string>
-    <string name="bpa_title">ビットパーフェクト アシスト</string>
+    <string name="bpa_title">イコライザー</string>
     <string name="bpa_sub_on">オン · %1$s</string>
     <string name="bpa_sub_off">オフ</string>
     <string name="bpa_sub_unsupported">非対応チップセット</string>
-    <string name="bpa_profile">補正プロファイル</string>
+    <string name="bpa_profile">音色プリセット</string>
     <string name="bpa_prof_natural">ナチュラル</string>
-    <string name="bpa_prof_studio">スタジオマスター</string>
-    <string name="bpa_prof_vocal">ボーカルクリア</string>
-    <string name="bpa_prof_air">ハイレゾエアー</string>
-    <string name="bpa_prof_custom">カスタム</string>
-    <string name="bpa_tuning">詳細 NPU 補正強度</string>
-    <string name="bpa_strength">全体補正強度</string>
-    <string name="bpa_air">高域ハーモニック補完 (8–20 kHz)</string>
-    <string name="bpa_dyn">ダイナミックレンジ拡張</string>
-    <string name="bpa_vocal">ボーカル・中域明瞭度</string>
-    <string name="bpa_limiter">クリッピング防止リミッター</string>
+    <string name="bpa_prof_studio">スタジオ</string>
+    <string name="bpa_prof_vocal">ボーカル</string>
+    <string name="bpa_prof_air">エアー</string>
+    <string name="bpa_prof_custom">マイ設定</string>
+    <string name="bpa_tuning">細かい調整</string>
+    <string name="bpa_strength">全体の強さ</string>
+    <string name="bpa_air">高音（空気感）</string>
+    <string name="bpa_dyn">パンチ感</string>
+    <string name="bpa_vocal">ボーカル</string>
+    <string name="bpa_limiter">音割れを防ぐ</string>
     <string name="bpa_output">現在の出力オーディオ</string>
     <string name="bpa_hires_state">Hi-Res 状態</string>
     <string name="hires_none">標準オーディオ</string>
     <string name="hires_active">Hi-Res オーディオ有効</string>
     <string name="hires_blue">Hi-Res+ オーディオ有効（2条件）</string>
     <string name="hires_master">Hi-Res マスター（3条件すべて有効）</string>
-    <string name="bpa_open_detail">ビットパーフェクト アシスト詳細設定</string>
-    <string name="bpa_enable">ビットパーフェクト アシストをオン</string>
-    <string name="bpa_disable">ビットパーフェクト アシストをオフ</string>
+    <string name="bpa_open_detail">イコライザーを開く</string>
+    <string name="bpa_enable">音色プリセットをオン</string>
+    <string name="bpa_disable">音色プリセットをオフ</string>
     <string name="bpa_supported_socs">対応チップセット一覧</string>
     <string name="bpa_supported_socs_sub">全%1$d種対応</string>
     <string name="bpa_family">%1$s 系</string>
     <string name="bpa_family_unknown">型番未公開</string>
     <string name="bpa_current_device">現在の端末</string>
-    <string name="bpa_hires_glow">Hi-Res 3段階グローエフェクト</string>
+    <string name="bpa_hires_glow">カバーエフェクト</string>
     <string name="bpa_hires_glow_note">Hi-Res 再生時のジャケット周囲グロー（ゴールド・ブルー・レインボー）とマスター背景を表示します。</string>
     <string name="bpa_engine_attached">DSP エンジン有効 · %1$s</string>
-    <string name="bpa_space">ステレオ音場拡張</string>
-    <string name="bpa_bass">サブベース深度</string>
-    <string name="bpa_harmonics">ハーモニックモード</string>
-    <string name="bpa_harm_studio">スタジオ</string>
-    <string name="bpa_harm_crystal">クリスタル</string>
-    <string name="bpa_harm_tube">真空管ウォーム</string>
-    <string name="bpa_per_device">出力機器ごとに設定を自動記憶</string>
-    <string name="bpa_ab_hold">長押しで原音(Bypass)とリアルタイム比較</string>
-    <string name="bpa_ab_bypassing">原音再生中 (Bypass)</string>
-    <string name="bpa_curve">リアルタイム周波数特性</string>
+    <string name="bpa_space">広がり</string>
+    <string name="bpa_bass">低音</string>
+    <string name="bpa_harmonics">音の傾向</string>
+    <string name="bpa_harm_studio">標準</string>
+    <string name="bpa_harm_crystal">明るく</string>
+    <string name="bpa_harm_tube">あたたかく</string>
+    <string name="bpa_per_device">イヤホン・スピーカーごとに記憶</string>
+    <string name="bpa_ab_hold">押している間は原音で比較</string>
+    <string name="bpa_ab_bypassing">原音を再生中</string>
+    <string name="bpa_curve">音色カーブ</string>
     <string name="follow">フォロー</string>
     <string name="following">フォロー中</string>
     <string name="follow_relogin">フォロー権限が必要です。設定から Spotify に再ログインしてください。</string>
@@ -331,7 +321,10 @@
     <string name="exp_because">%1$s をよく聴くあなたへ</string>
     <string name="exp_fresh_tracks">おすすめのトラック</string>
     <string name="exp_discover_albums">好みのアルバム</string>
+    <string name="lyrics_from">歌詞の出典: %1$s</string>
+    <string name="lyrics_source_usual">出典の既定値 %1$s</string>
     <string name="lyrics_sync_offset">同期微調整</string>
+    <string name="lyrics_bt_timing">Bluetoothタイミング (全曲)</string>
     <string name="lyrics_ko_trans">韓国語訳字幕を表示</string>
     <string name="lyrics_ko_trans_note">機械翻訳は使わず、歌詞ソース自体に韓国語訳トラックが含まれている場合のみ原詞の下に表示します。</string>
     <string name="lyrics_providers">歌詞ソース</string>
@@ -399,7 +392,7 @@
     <string name="mv_unavailable">この曲のミュージックビデオが見つかりませんでした</string>
     <string name="auto_mv">MVがある場合は自動で切替</string>
     <string name="bpa_signal_path">オーディオ信号経路</string>
-    <string name="bpa_dac_section">USB DAC・ハードウェア出力</string>
+    <string name="bpa_dac_section">USB DAC出力</string>
     <string name="bpa_output_mode">出力モード</string>
     <string name="bpa_mode_auto">自動 (ビットパーフェクト)</string>
     <string name="bpa_mode_direct">USB ダイレクト</string>
@@ -420,10 +413,10 @@
     <string name="bpa_filter_sharp">シャープロールオフ</string>
     <string name="bpa_filter_slow">スローロールオフ</string>
     <string name="bpa_filter_min">ミニマムフェーズ</string>
-    <string name="bpa_replaygain">音量均一化 (ReplayGain)</string>
-    <string name="bpa_crossfeed">ヘッドホン クロスフィード</string>
-    <string name="bpa_mono">モノラルダウンミックス</string>
-    <string name="bpa_balance">左右チャンネルバランス</string>
+    <string name="bpa_replaygain">曲ごとの音量をそろえる</string>
+    <string name="bpa_crossfeed">ヘッドホンをスピーカーのように</string>
+    <string name="bpa_mono">モノラルで聴く</string>
+    <string name="bpa_balance">左右バランス</string>
     <string name="bpa_balance_center">中央</string>
     <string name="bpa_dac_specs">DAC ハードウェア</string>
     <string name="open_in_ytm">YouTube Music で開く</string>
@@ -485,16 +478,28 @@
     <string name="mt_engine">翻訳エンジン</string>
     <string name="mt_engine_off">オフ</string>
     <string name="mt_engine_device">端末内翻訳</string>
+    <string name="lyr_translate">翻訳</string>
+    <string name="lyr_translating">翻訳中…</string>
+    <string name="mt_failed">この歌詞を翻訳できませんでした。</string>
+    <string name="mt_need_wifi">翻訳モデルは Wi-Fi でダウンロードします。Wi-Fi に接続するか、設定 → 歌詞でほかのネットワークも許可してください。</string>
+    <string name="mt_need_key">設定 → 歌詞で翻訳エンジンのキーを入力してください。</string>
+    <string name="mt_engine_mlkit">端末内翻訳 (ML Kit)</string>
+    <string name="mt_mlkit_wifi">Wi-Fi のときだけモデルをダウンロード</string>
+    <string name="mt_mlkit_models">ダウンロード済みモデル</string>
+    <string name="mt_mlkit_delete">削除</string>
+    <string name="mt_mlkit_delete_msg">ダウンロードした翻訳モデルを削除しますか？次に歌詞を翻訳するときに再度ダウンロードします。</string>
+    <string name="mt_mlkit_note">Google ML Kit がアプリ内で翻訳します。キーも端末の翻訳サービスも不要です。言語ごとに最初の一度だけ翻訳モデル（約 30 MB）をダウンロードし、その後は歌詞が端末の外に出ることはありません。英語以外の言語同士は英語を経由して翻訳するため、表現が不自然になることがあります。</string>
     <string name="mt_key">API キー</string>
     <string name="mt_key_help_deepl">ご自身の DeepL API キーを入力してください（無料キーは「:fx」で終わります）。暗号化して保存し、DeepL にだけ送信します。</string>
     <string name="mt_key_help_google">ご自身の Google Cloud Translation API キーを入力してください。暗号化して保存し、Google にだけ送信します。</string>
     <string name="mt_key_help_papago">NAVER Cloud Platform（Papago Translation）で発行した値を入力してください。暗号化して保存し、NAVER Cloud にだけ送信します。</string>
     <string name="mt_device_unavailable">この端末には端末内翻訳サービスがないため翻訳されません。別のエンジンを選んでください。</string>
-    <string name="mt_note">初期設定はオフです。オンにすると、ソースに独自の翻訳がない歌詞だけをアプリの言語に機械翻訳して各行の下に表示します。端末内翻訳は端末の外に送信しません。DeepL・Google・Papago はご自身のキーで歌詞の文をそのサービスに送信します。YouTube Music アプリの歌詞翻訳は公開 API がないため使えません。</string>
+    <string name="mt_note">歌詞は原文で開きます。再生バーの上の翻訳ボタンを押すと各行の下に翻訳を表示します。ソースに独自の翻訳があればそれを、なければここで選んだエンジンでアプリの言語に機械翻訳します。ML Kit と端末内翻訳は端末の外に送信しません。DeepL・Google・Papago はご自身のキーで歌詞の文をそのサービスに送信します。YouTube Music アプリの歌詞翻訳は公開 API がないため使えません。</string>
     <string name="diag_group">診断</string>
     <string name="frame_meter">フレーム計測</string>
     <string name="frame_meter_note">画面ごとのフレーム時間を記録します。オンにして普段どおり使ってから結果を確認してください。</string>
     <string name="frame_report">フレーム計測結果</string>
+    <string name="playback_log">再生ログ</string>
     <string name="diag_export">診断情報をエクスポート</string>
     <string name="diag_export_note">リキャップ・探索・ジャンルについてYouTube Musicの応答とフレーム計測結果をダウンロードフォルダに保存します。再生履歴は含まれますがログイン情報は含まれません。</string>
     <string name="diag_collecting">診断情報を収集中…</string>
@@ -513,4 +518,241 @@
     <string name="ytm_radio_of">%1$s のラジオ</string>
     <string name="av_audio">曲</string>
     <string name="av_video">動画</string>
+    <string name="channels">チャンネル</string>
+    <string name="channel_uploads">アップロード動画</string>
+    <string name="n_videos">動画 %1$d 本</string>
+    <string name="recap_recent_device">最近の再生</string>
+    <string name="recap_official_app_only">最新の公式 Recap は YouTube Music アプリでのみ開けます。代わりにこのアプリでの再生履歴を表示します。</string>
+    <string name="backup_export">再生履歴をバックアップ</string>
+    <string name="backup_import">再生履歴を復元</string>
+    <string name="backup_note">リキャップはこのアプリで聴いた音楽から作られ、記録はこの端末だけにあります。バックアップするとダウンロードに1つのファイルとして保存されます。同じファイルを2回復元しても記録は増えません。</string>
+    <string name="backup_failed">バックアップできませんでした: %1$s</string>
+    <string name="backup_saved_title">再生履歴をバックアップしました</string>
+    <string name="backup_imported">復元しました: 新しい再生記録 %1$d 件</string>
+    <string name="backup_import_failed">復元できませんでした: %1$s</string>
+    <string name="rc_albums">アルバム</string>
+    <string name="rc_all_time">全期間</string>
+    <string name="rc_artist_share">アーティスト別の割合</string>
+    <string name="rc_artist_trend">アーティスト別の推移</string>
+    <string name="rc_artists">アーティスト</string>
+    <string name="rc_basics">基本の再生統計</string>
+    <string name="rc_by_day">日別の再生</string>
+    <string name="rc_by_hour">時間帯別</string>
+    <string name="rc_by_month">月別の推移</string>
+    <string name="rc_by_weekday">曜日別</string>
+    <string name="rc_card_saved">写真 › NowAndThen に保存しました</string>
+    <string name="rc_completion">最後まで聴いた割合</string>
+    <string name="rc_concentration">集中度(トップ10の割合)</string>
+    <string name="rc_consistent">いちばん継続して聴いた</string>
+    <string name="rc_daily_avg">1日平均</string>
+    <string name="rc_days">%1$d日</string>
+    <string name="rc_days_away">%1$d日ぶり</string>
+    <string name="rc_days_listened">%1$d日</string>
+    <string name="rc_decades">リリース年代</string>
+    <string name="rc_discovery">発見と再発見</string>
+    <string name="rc_discovery_share">新しい音楽の割合</string>
+    <string name="rc_diversity">多様性</string>
+    <string name="rc_empty">この期間に聴いた曲はまだありません。このアプリで聴いた曲(YouTube Music・端末の曲)がここに集まります。</string>
+    <string name="rc_estimate_note">この期間の一部は正確な記録の前の集計から計算しています。以前の集計は曲を読み込んだだけで1回と数え、古い月が消えている場合があるため、その部分は推定値です。</string>
+    <string name="rc_genre_note">曲のメインアーティストから推定したジャンルです(MusicBrainz)。</string>
+    <string name="rc_genres_consent">ジャンルはMusicBrainz(musicbrainz.org)にアーティスト名で1秒に1件ずつ問い合わせ、結果はこの端末に保存します。送るのはアーティスト名だけです。リリース年はYouTube Musicのアルバムページから取得します。オンにしますか?</string>
+    <string name="rc_genres_decades">ジャンルとリリース年代</string>
+    <string name="rc_genres_off">トップジャンル・リリース年代・新旧の割合には、再生記録以外の曲情報が必要です。</string>
+    <string name="rc_genres_turn_on">ジャンルとリリース年を取得</string>
+    <string name="rc_h">%1$d時間</string>
+    <string name="rc_h_m">%1$d時間%2$d分</string>
+    <string name="rc_in_a_row">%1$d回連続</string>
+    <string name="rc_longest_session">最長の連続再生</string>
+    <string name="rc_m">%1$d分</string>
+    <string name="rc_milestones">マイルストーン</string>
+    <string name="rc_minutes_word">分</string>
+    <string name="rc_monthly_artists">月別アーティスト順位</string>
+    <string name="rc_monthly_genres">月別ジャンル</string>
+    <string name="rc_most_repeated">いちばんリピートした曲</string>
+    <string name="rc_ms_artists">聴いたアーティスト %1$s 組</string>
+    <string name="rc_ms_hours">累計 %1$s 時間</string>
+    <string name="rc_ms_plays">累計 %1$s 回再生</string>
+    <string name="rc_new_artists">新しく見つけたアーティスト</string>
+    <string name="rc_new_tracks">新しく見つけた曲</string>
+    <string name="rc_new_vs_old">新曲 : 旧曲</string>
+    <string name="rc_not_yet">まだありません</string>
+    <string name="rc_others">その他</string>
+    <string name="rc_over_days">%1$d日間</string>
+    <string name="rc_patterns">聴き方のパターン</string>
+    <string name="rc_patterns_none">時間帯・曜日・セッション・スキップ・完走は正確な再生記録から計算します。次に聴く曲から記録されます。</string>
+    <string name="rc_patterns_note">%1$s からの正確な記録に基づきます。30秒または曲の半分で1回、その前に次へ進むとスキップ、90%%以上で完走です。</string>
+    <string name="rc_peak_hour">%1$s ごろがいちばん多い</string>
+    <string name="rc_peak_weekday">%1$s がいちばん多い</string>
+    <string name="rc_play_all">再生</string>
+    <string name="rc_playlist">リキャップのプレイリスト</string>
+    <string name="rc_playlist_desc">リキャップから作成</string>
+    <string name="rc_playlist_note">この期間のトップ%1$d曲をすぐ再生、またはプレイリストとして保存できます。</string>
+    <string name="rc_playlist_saved">「%1$s」を保存しました</string>
+    <string name="rc_plays">再生回数</string>
+    <string name="rc_recap_of">%1$s リキャップ</string>
+    <string name="rc_rediscovered">久しぶりに聴いた曲</string>
+    <string name="rc_repeat_share">リピート再生の割合</string>
+    <string name="rc_save_playlist">プレイリストに保存</string>
+    <string name="rc_scope">このアプリで聴いたYouTube Musicと端末の曲を集計します。正確な記録の開始: %1$s。</string>
+    <string name="rc_season_label">%1$d年 %2$s</string>
+    <string name="rc_share_card">カードを共有</string>
+    <string name="rc_shuffle_share">シャッフル再生の割合</string>
+    <string name="rc_skip_rate">スキップ率</string>
+    <string name="rc_story_artist_time">%1$s分 · 全体の%2$s</string>
+    <string name="rc_story_best_new">いちばん聴いた新曲</string>
+    <string name="rc_story_clock">曜日では%1$s</string>
+    <string name="rc_story_clock_kicker">いちばん聴いた時間</string>
+    <string name="rc_story_days">%1$d日と%2$d時間です</string>
+    <string name="rc_story_discovery_kicker">新しい音楽に出会いました</string>
+    <string name="rc_story_diversity">多様性 %1$d/100 · トップ10の割合 %2$s</string>
+    <string name="rc_story_habits">聴き方のくせ</string>
+    <string name="rc_story_intro">どんな音楽と過ごしたか振り返りましょう。</string>
+    <string name="rc_story_intro_kicker">わたしのリキャップ</string>
+    <string name="rc_story_new_artists">組の新しいアーティスト</string>
+    <string name="rc_story_new_tracks">新曲%1$d曲 · 再生時間の%2$s</string>
+    <string name="rc_story_persona_kicker">あなたのリスナータイプ</string>
+    <string name="rc_story_unique">異なる曲</string>
+    <string name="rc_story_of_artists">%1$d人の中から</string>
+    <string name="rc_story_of_songs">%1$d曲の中から</string>
+    <string name="rc_hooked_months">月ごとにそばにいたアーティスト</string>
+    <string name="rc_hooked_songs">何度も繰り返し聴いた曲</string>
+    <string name="rc_story_plays">%1$d回再生 · %2$d曲</string>
+    <string name="rc_story_streak">日連続で聴きました</string>
+    <string name="rc_story_time_kicker">聴いた時間</string>
+    <string name="rc_story_top_artist">いちばん聴いたアーティスト</string>
+    <string name="rc_story_top_track">いちばん聴いた曲</string>
+    <string name="rc_hooked_kicker">ハマっていた音楽を振り返ってみましょう</string>
+    <string name="rc_more_periods">他の期間を表示</string>
+    <string name="rc_fewer_periods">閉じる</string>
+    <string name="rc_quiz_kicker">クイズ</string>
+    <string name="rc_quiz_artist">いちばん聴いたアーティストは？</string>
+    <string name="rc_quiz_right">正解！さすがです。</string>
+    <string name="rc_quiz_wrong">正解は%1$sでした</string>
+    <string name="rc_bubbles_title">%1$d組のアーティストを聴きました</string>
+    <string name="rc_bubbles_foot">いちばん大きいのは%1$s・全体の%2$s</string>
+    <string name="rc_compare_kicker">%1$sと比べてみましょう</string>
+    <string name="rc_compare_more">%1$sより%2$d%%多く聴きました</string>
+    <string name="rc_compare_less">%1$sより%2$d%%少なめでした</string>
+    <string-array name="rc_prev_name">
+        <item>先月</item>
+        <item>前の季節</item>
+        <item>去年</item>
+        <item></item>
+    </string-array>
+    <string name="rc_story_track_plays">%1$d回再生</string>
+    <string name="rc_streak">最長連続日数</string>
+    <string name="rc_summary_kicker">わたしのリキャップ</string>
+    <string name="rc_taste">好みと変化</string>
+    <string name="rc_taste_note">多様性は再生時間がアーティストにどれだけ均等に分かれているかです(100=完全に均等)。新曲は聴いた年にリリースされた曲です。</string>
+    <string name="rc_this_app">このアプリ</string>
+    <string name="rc_top_albums_n">トップ%1$dアルバム</string>
+    <string name="rc_top_artists_n">トップ%1$dアーティスト</string>
+    <string name="rc_top_day">いちばん聴いた日</string>
+    <string name="rc_top_genres">トップジャンル</string>
+    <string name="rc_top_new_tracks">見つけてからいちばん聴いた曲</string>
+    <string name="rc_top_tracks">トップ曲</string>
+    <string name="rc_top_tracks_n">トップ%1$d曲</string>
+    <string name="rc_total_time">合計再生時間</string>
+    <string name="rc_turn_on">オン</string>
+    <string name="rc_unique_tracks">聴いた曲数</string>
+    <string name="rc_watch_story">ストーリーを見る</string>
+    <string name="rc_year_known">再生時間の%1$sについてリリース年がわかっています。</string>
+    <string name="rc_year_label">%1$d年</string>
+    <string name="rc_your_recap">わたしのリキャップ</string>
+    <string name="rc_ytm_playlists">YouTube Music のリキャップ</string>
+    <string name="rc_ytm_playlists_note">以前YouTube Musicがライブラリに保存したリキャップです。上の統計とは別の、YouTube独自のリストです。</string>
+    <string-array name="rc_kinds">
+        <item>月</item>
+        <item>季節</item>
+        <item>年</item>
+        <item>全期間</item>
+    </string-array>
+    <string-array name="rc_seasons">
+        <item>冬</item>
+        <item>春</item>
+        <item>夏</item>
+        <item>秋</item>
+    </string-array>
+    <string-array name="rc_vs_prev">
+        <item>先月比</item>
+        <item>前の季節比</item>
+        <item>前年比</item>
+        <item></item>
+    </string-array>
+    <string-array name="rc_weekdays">
+        <item>月</item>
+        <item>火</item>
+        <item>水</item>
+        <item>木</item>
+        <item>金</item>
+        <item>土</item>
+        <item>日</item>
+    </string-array>
+    <string-array name="rc_weekdays_long">
+        <item>月曜日</item>
+        <item>火曜日</item>
+        <item>水曜日</item>
+        <item>木曜日</item>
+        <item>金曜日</item>
+        <item>土曜日</item>
+        <item>日曜日</item>
+    </string-array>
+    <string-array name="rc_personas">
+        <item>リピートの達人</item>
+        <item>冒険家</item>
+        <item>一途</item>
+        <item>夜型</item>
+        <item>ミラクルモーニング</item>
+        <item>雑食</item>
+        <item>ヘビーリスナー</item>
+        <item>トレンドセッター</item>
+    </string-array>
+    <string-array name="rc_persona_notes">
+        <item>気に入った曲は何度でも聴き返しました。</item>
+        <item>初めて聴く音楽に多くの時間を使いました。</item>
+        <item>少数のアーティストが再生の大半を占めました。</item>
+        <item>夜遅くにいちばん音楽を聴きました。</item>
+        <item>音楽で一日を始めました。</item>
+        <item>たくさんのアーティストを幅広く聴きました。</item>
+        <item>本当にたくさんの時間を音楽と過ごしました。</item>
+        <item>出たばかりの新曲をいち早く聴きました。</item>
+    </string-array>
+    <string name="rc_genres_consent_short">ジャンルはMusicBrainzにアーティスト名で問い合わせます(アーティスト名のみ、1秒に1回)。リリース年はYouTube Musicのアルバムページから取得します。結果はこの端末に保存されます。</string>
+    <string name="fx_now">現在の状態</string>
+    <string name="fx_status_ytm">YouTube Musicに適用中（このアプリの音だけ）</string>
+    <string name="fx_status_drm">この曲は保護されたストリームのため効果をかけられません</string>
+    <string name="fx_status_failed">この端末のWebプレーヤーでは効果をかけられませんでした</string>
+    <string name="fx_status_waiting">再生が始まると適用されます</string>
+    <string name="fx_status_local">端末の曲に適用中 · %1$s</string>
+    <string name="fx_status_bitperfect">USB DACのビットパーフェクト再生中はオフです</string>
+    <string name="fx_headphones">ヘッドホン</string>
+    <string name="fx_headphones_note">ヘッドホンをスピーカーのように：反対側の音を少し遅らせ、低音中心に混ぜてスピーカーのように聴き疲れを減らします。モノラルで聴く：左右を合わせて両側から同じ音を出します。YouTube Musicのみ。</string>
+    <string name="fx_level">音量</string>
+    <string name="fx_level_note">曲ごとの音量をそろえる：YouTubeが曲ごとに測った音量を使い、大きい曲は下げ、小さい曲は最大6dBまで上げます。YouTube Musicのみ。</string>
+    <string name="fx_level_now">この曲：%1$s</string>
+    <string name="fx_note">イコライザーはこのアプリの音にだけかかります。他のアプリや端末全体の音は変えません。端末のイコライザーと併用すると効果が重なります。</string>
+    <string name="eq_bands_title">10バンド</string>
+    <string name="eq_title_bands">10バンドを手動で調整</string>
+    <string name="sound_original">原音</string>
+    <string name="tone_peak">最大 %1$s · %2$s</string>
+    <string name="rc_type_q">あなたのタイプは?</string>
+    <string-array name="rc_type_hello">
+        <item>もう一回!</item>
+        <item>次はどこへ?</item>
+        <item>これ一筋</item>
+        <item>まだ起きてる?</item>
+        <item>おはよう!</item>
+        <item>なんでも好き!</item>
+        <item>今日も来たよ</item>
+    </string-array>
+    <string name="rc_ids_title">リスナーID</string>
+    <string name="rc_ids_entry">マイリスナーID</string>
+    <string name="rc_ids_progress">8種中%1$d種</string>
+    <string name="rc_ids_hint">月・季節・年が終わるたびに、その期間のリスナータイプのIDが発行されます。年間IDはゴールド版です。</string>
+    <string name="rc_ids_history">発行履歴</string>
+    <string name="rc_ids_issued">%1$s発行</string>
+    <string name="rc_ids_added">リスナーIDに追加されました</string>
+    <string name="rc_ids_later">期間が終わるとIDが発行されます</string>
+    <string name="rc_ids_empty">まだIDはありません。今月が終わると最初のIDが発行されます。</string>
+    <string name="rc_rank_n">%1$d位</string>
 </resources>

@@ -100,12 +100,20 @@ final class NowPlaying extends FrameLayout {
     private boolean oneui;
     private final FrameLayout panelHost;
     private final LyricsView lyrics;
+    /** Translate button centred under the lyrics, just above the seek bar (mod). */
+    private final LinearLayout transBtn;
+    private final Icons.IconView transIcon;
+    private final TextView transText;
+    /** Translation lines shown under the lyrics: off when the app starts, then as the button left it. */
+    static boolean showTrans;
+    private boolean translating;
     private final ScrollView queueScroll;
     private final LinearLayout queueList;
 
     private long lastElapsedSec = -1L, lastRemainSec = -1L;
     private String lastBadgeLabel = null;
     private int lastBadgeTier = -1;
+    private boolean lastBadgeActive;
     private boolean tickerRunning;
 
     private final Runnable ticker = new Runnable() {
@@ -249,6 +257,22 @@ final class NowPlaying extends FrameLayout {
         content.addView(panelHost);
         lyrics = new LyricsView(m);
         panelHost.addView(lyrics, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        transBtn = new LinearLayout(m);
+        transBtn.setOrientation(LinearLayout.HORIZONTAL);
+        transBtn.setGravity(Gravity.CENTER);
+        transBtn.setPadding(Ui.dp(14), 0, Ui.dp(16), 0);
+        transIcon = new Icons.IconView(m, Icons.GLOBE, 16, 0xF2FFFFFF);
+        transBtn.addView(transIcon, new LinearLayout.LayoutParams(Ui.dp(18), Ui.dp(18)));
+        transText = Ui.text(m, m.getString(R.string.lyr_translate), 14f, Ui.medium, 0xF2FFFFFF);
+        LinearLayout.LayoutParams ttl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ttl.leftMargin = Ui.dp(6);
+        transBtn.addView(transText, ttl);
+        transBtn.setContentDescription(m.getString(R.string.lyr_translate));
+        transBtn.setOnClickListener(v -> toggleTranslation());
+        transBtn.setVisibility(GONE);
+        LayoutParams tbl = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(36), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        tbl.bottomMargin = Ui.dp(4);
+        panelHost.addView(transBtn, tbl);
         queueScroll = new ScrollView(m);
         queueScroll.setVerticalScrollBarEnabled(false);
         queueScroll.setOnScrollChangeListener((v, x, y, ox, oy) -> FrameStats.scrolled());
@@ -1002,7 +1026,7 @@ final class NowPlaying extends FrameLayout {
         if (art.width() <= 1) return;
         float bgMix = Ui.clamp((openP - 0.3f) / 0.5f, 0f, 1f);
         if (bgMix > 0.01f && mode < 0.99f) {
-            if (hiResTier > AudioInfo.TIER_NONE && NpuAudio.glowEnabled(getContext())) {
+            if (hiResTier > AudioInfo.TIER_NONE && Tone.glowEnabled(getContext())) {
                 drawHiResAura(c, radius, bgMix * (1f - mode));
             }
             shadow.setShadowLayer(Ui.dpf(26), 0, Ui.dpf(12), Ui.alpha(0xFF000000, 0.35f * bgMix * (1f - mode)));
@@ -1138,7 +1162,7 @@ final class NowPlaying extends FrameLayout {
         prismM.postTranslate(cx, cy);
         prismSweep.setLocalMatrix(prismM);
         prismPaint.setShader(prismSweep);
-        boolean glowOn = NpuAudio.glowEnabled(getContext());
+        boolean glowOn = Tone.glowEnabled(getContext());
         float boost = !glowOn ? 1f : (hiResTier == AudioInfo.TIER_MASTER ? 1.55f : (hiResTier == AudioInfo.TIER_BLUE ? 1.25f : (hiResTier == AudioInfo.TIER_GOLD ? 1.12f : 1f)));
         prismPaint.setAlpha(Math.min(255, (int) ((lightArt ? 40 : 56) * boost)));
         c.drawRect(rect, prismPaint);
@@ -1453,7 +1477,7 @@ final class NowPlaying extends FrameLayout {
         AudioInfo.OutputSpec spec = AudioInfo.current(getContext());
         int tier = AudioInfo.hiResTier(getContext(), spec);
         hiResTier = tier;
-        float wantMasterBg = (tier == AudioInfo.TIER_MASTER && NpuAudio.glowEnabled(getContext())) ? 1f : 0f;
+        float wantMasterBg = (tier == AudioInfo.TIER_MASTER && Tone.glowEnabled(getContext())) ? 1f : 0f;
         if (Math.abs(wantMasterBg - masterBgP) > 0.01f && (masterBgAnim == null || !masterBgAnim.isRunning())) {
             if (getVisibility() == VISIBLE && openP > 0.5f) {
                 masterBgAnim = Ui.animate(masterBgP, wantMasterBg, 750, Ui.ONEUI_SINE_80, a -> {
@@ -1471,25 +1495,23 @@ final class NowPlaying extends FrameLayout {
             lastBadgeLabel = adLbl;
             lastBadgeTier = AudioInfo.TIER_GOLD;
             if (changed) {
-                audioBadge.update(adLbl, AudioInfo.TIER_GOLD);
+                audioBadge.update(adLbl, AudioInfo.TIER_GOLD, false);
                 if (!GlassMenu.isSourceHidden(audioBadge)) audioBadge.setVisibility(VISIBLE);
                 content.requestLayout();
             }
             return;
         }
-        // Just the tier, in words: the codec / bit depth / sample-rate detail lives in the sheet the badge opens.
-        // (It used to print the whole output spec, e.g. "HI-RES+ · SSC-UHQ 24bit/96kHz", which read like a log line.)
-        String label = "";
-        if (tier == AudioInfo.TIER_MASTER) label = "Master";
-        else if (tier == AudioInfo.TIER_BLUE) label = "Hi-Res+";
-        else if (tier == AudioInfo.TIER_GOLD) label = "Hi-Res";
-        else if (spec.external && spec.codec != null && !spec.codec.isEmpty()) label = spec.codec;
-        boolean show = !label.isEmpty();
-        boolean changed = !label.equals(lastBadgeLabel) || tier != lastBadgeTier;
+        // "EQ": opens the equalizer sheet; dimmed while nothing changes the sound. The output detail (codec,
+        // bit depth, sample rate) and the chosen preset live in the sheet it opens.
+        String label = "EQ";
+        boolean active = soundActive(getContext());
+        boolean show = true;
+        boolean changed = !label.equals(lastBadgeLabel) || tier != lastBadgeTier || active != lastBadgeActive;
         lastBadgeLabel = label;
         lastBadgeTier = tier;
+        lastBadgeActive = active;
         if (changed) {
-            audioBadge.update(label, tier);
+            audioBadge.update(label, tier, !active);
             if (!GlassMenu.isSourceHidden(audioBadge)) {
                 audioBadge.setVisibility(show ? VISIBLE : GONE);
             }
@@ -1497,7 +1519,20 @@ final class NowPlaying extends FrameLayout {
         }
     }
 
-    /** Inline glass sheet on tapping the codec/Hi-Res badge: quick info, Bit-Perfect Assist toggle & profiles. */
+    /** Something in the equalizer is changing the sound right now. */
+    static boolean soundActive(Context c) {
+        if (BitPerfect.activeRate > 0) return false;
+        return Tone.enabled(c) || Eq.on(c) || BitPerfect.mono(c) || BitPerfect.crossfeed(c) || BitPerfect.replayGain(c);
+    }
+
+    /** The chosen preset in words: the tone preset, else the 10-band preset, else "원음" (shown in the sheet). */
+    static String soundLabel(Context c) {
+        if (Tone.enabled(c) && BitPerfect.activeRate <= 0) return Tone.presetName(c);
+        if (Eq.on(c) && BitPerfect.activeRate <= 0) return Eq.presetName(c);
+        return c.getString(R.string.sound_original);
+    }
+
+    /** Inline glass sheet on tapping the badge: output info, the tone preset switch and presets, the equalizer. */
     private void audioInfoSheet(View v) {
         Context c = getContext();
         AudioInfo.OutputSpec spec = AudioInfo.current(c);
@@ -1512,34 +1547,32 @@ final class NowPlaying extends FrameLayout {
                 : (tier == AudioInfo.TIER_GOLD ? R.string.hires_active : R.string.hires_none));
         e.add(new GlassMenu.Entry(c.getString(tierRes), Icons.WAVE, tier > AudioInfo.TIER_NONE, () -> {}));
 
-        if (NpuAudio.isSupported()) {
-            boolean on = NpuAudio.enabled(c);
+        {
+            boolean on = Tone.enabled(c);
             GlassMenu.Entry toggle = new GlassMenu.Entry(
-                    c.getString(on ? R.string.bpa_disable : R.string.bpa_enable) + " (" + NpuAudio.strength(c) + "%)",
+                    c.getString(on ? R.string.bpa_disable : R.string.bpa_enable) + " (" + Tone.strength(c) + "%)",
                     Icons.HEADPHONES, on, () -> {
-                        NpuAudio.setEnabled(c, !on);
+                        Tone.setEnabled(c, !on);
                         refreshAudioBadge();
                     });
             toggle.checkable = true;
             e.add(toggle);
-            String curProf = NpuAudio.profile(c);
-            for (int i = 0; i < NpuAudio.PROFILES.length; i++) {
+            String curProf = Tone.profile(c);
+            for (int i = 0; i < Tone.PROFILES.length; i++) {
                 final int idx = i;
-                GlassMenu.Entry pe = new GlassMenu.Entry(c.getString(NpuAudio.PROFILE_NAMES[i]), 0,
-                        on && NpuAudio.PROFILES[i].equals(curProf), () -> {
-                            NpuAudio.setProfile(c, idx);
-                            if (!NpuAudio.enabled(c)) NpuAudio.setEnabled(c, true);
+                GlassMenu.Entry pe = new GlassMenu.Entry(c.getString(Tone.PROFILE_NAMES[i]), 0,
+                        on && Tone.PROFILES[i].equals(curProf), () -> {
+                            Tone.setProfile(c, idx);
+                            if (!Tone.enabled(c)) Tone.setEnabled(c, true);
                             refreshAudioBadge();
                         });
                 pe.checkable = true;
                 e.add(pe);
             }
-        } else {
-            e.add(new GlassMenu.Entry(NpuAudio.status(c), Icons.INFO, false, () -> {}));
         }
-        boolean glowOn = NpuAudio.glowEnabled(c);
+        boolean glowOn = Tone.glowEnabled(c);
         GlassMenu.Entry glowE = new GlassMenu.Entry(c.getString(R.string.bpa_hires_glow), Icons.APPEARANCE, glowOn, () -> {
-            MainActivity.prefs(c).edit().putBoolean(NpuAudio.PREF_HIRES_GLOW, !glowOn).apply();
+            MainActivity.prefs(c).edit().putBoolean(Tone.PREF_HIRES_GLOW, !glowOn).apply();
             refreshAudioBadge();
             invalidate();
         });
@@ -1547,7 +1580,7 @@ final class NowPlaying extends FrameLayout {
         e.add(glowE);
         e.add(new GlassMenu.Entry(c.getString(R.string.bpa_open_detail), Icons.SETTINGS, false, () -> {
             close();
-            main.push(new Settings.BitPerfectAssistPage(main));
+            main.push(new Settings.EqualizerPage(main));
         }));
         GlassMenu.sheet(main, anchorOf(v), sheetTitle, e, v);
     }
@@ -1607,10 +1640,64 @@ final class NowPlaying extends FrameLayout {
         panelHost.setVisibility(panel == 0 ? INVISIBLE : VISIBLE);
         lyrics.setVisibility(panel == 1 ? VISIBLE : GONE);
         queueScroll.setVisibility(panel == 2 ? VISIBLE : GONE);
+        syncTransBtn();
+    }
+
+    /** Shows the translate button when the lyrics have something to translate (or translations of their own). */
+    private void syncTransBtn() {
+        Lyrics.Result r = lyrics.result();
+        boolean can = panel == 1 && r != null && lyrics.trackId != null && Lyrics.translatable(getContext(), r);
+        transBtn.setVisibility(can ? VISIBLE : GONE);
+        if (!can) return;
+        boolean on = showTrans && !translating;
+        int fg = on ? 0xFF161616 : 0xF2FFFFFF;
+        transText.setText(translating ? R.string.lyr_translating : R.string.lyr_translate);
+        transText.setTextColor(fg);
+        transIcon.setColor(fg);
+        transBtn.setBackground(Ui.round(on ? 0xF0FFFFFF : 0x38FFFFFF, 100));
+        transBtn.setSelected(on);
+    }
+
+    private void toggleTranslation() {
+        if (translating) return;
+        showTrans = !showTrans;
+        if (showTrans) translateIfNeeded(true);
+        lyrics.relayout();
+        syncTransBtn();
+    }
+
+    /** The lyrics have no translation of their own: machine-translate them (button, or a new song while it's on). */
+    private void translateIfNeeded(boolean tapped) {
+        Lyrics.Result r = lyrics.result();
+        String id = lyrics.trackId;
+        if (r == null || id == null || Lyrics.hasTranslations(r)) return;
+        translating = true;
+        syncTransBtn();
+        Lyrics.translateNow(id, r, ok -> {
+            translating = false;
+            boolean same = lyrics.result() == r;
+            if (ok && same) lyrics.relayout();
+            if (!ok && tapped && same) {
+                showTrans = false;
+                android.widget.Toast.makeText(getContext(), translateFailure(), android.widget.Toast.LENGTH_LONG).show();
+            }
+            syncTransBtn();
+        });
+    }
+
+    private String translateFailure() {
+        Context c = getContext();
+        String e = LyricsTranslate.engine(c);
+        if (!LyricsTranslate.ready(c, e))
+            return c.getString(LyricsTranslate.DEVICE.equals(e) ? R.string.mt_device_unavailable : R.string.mt_need_key);
+        if (LyricsTranslate.MLKIT.equals(e) && MlKitTranslate.wifiOnly(c) && !MlKitTranslate.onWifi(c)) return c.getString(R.string.mt_need_wifi);
+        return c.getString(R.string.mt_failed);
     }
 
     private void loadLyrics() {
         lyrics.set(null, getContext().getString(R.string.loading));   // cached lyrics replace this synchronously
+        translating = false;
+        syncTransBtn();
         if (!Settings.pref(getContext(), "lyrics", true)) { lyrics.set(null, getContext().getString(R.string.lyrics_off)); return; }
         final Player.Track t = Player.track;
         // settings changes clear the lyrics cache: reload this pane right away instead of keeping stale lines
@@ -1622,6 +1709,8 @@ final class NowPlaying extends FrameLayout {
             if (now == null || t == null || !java.util.Objects.equals(t.id, now.id)) return;
             lyrics.set(r, getContext().getString(R.string.no_lyrics));
             lyrics.trackId = t.id;
+            syncTransBtn();
+            if (showTrans) translateIfNeeded(false);
             tick();
         });
     }
@@ -1995,7 +2084,7 @@ final class NowPlaying extends FrameLayout {
         if (t.artistUri != null && !t.artistUri.isEmpty()) {
             e.add(new GlassMenu.Entry(c.getString(R.string.go_artist), Icons.ARTIST, false, () -> { close(); main.openUri(t.artistUri, t.artist); }));
         } else if (YouTubeMusic.isYtm(t) && t.artist != null && !t.artist.isEmpty() && !"YouTube Music".equals(t.artist)) {
-            e.add(new GlassMenu.Entry(c.getString(R.string.go_artist), Icons.ARTIST, false, () -> { close(); main.openYtmArtistByName(t.artist); }));
+            e.add(new GlassMenu.Entry(c.getString(R.string.go_artist), Icons.ARTIST, false, () -> { close(); main.openYtmArtistByName(t.artist, t.uri); }));
         }
         if (!Player.local()) {
             e.add(new GlassMenu.Entry(c.getString(Player.liked ? R.string.unlike : R.string.like), Player.liked ? Icons.HEART_FILL : Icons.HEART, false, Player::toggleLike));
@@ -2009,6 +2098,13 @@ final class NowPlaying extends FrameLayout {
         e.add(new GlassMenu.Entry(c.getString(R.string.set_lyrics), Icons.LYRICS, false, () -> setPanel(1)));
         if (panel == 1 && t.id != null) {
             long curOff = Lyrics.syncOffsetMs(c, t.id);
+            // where these lyrics came from, and whether the offset is the song's own or its source's usual one
+            Lyrics.Result lr = lyrics.result();
+            if (lr != null && lr.source != null && !lr.source.isEmpty()) {
+                String src = c.getString(R.string.lyrics_from, lr.source);
+                if (!Lyrics.hasOwnOffset(c, t.id) && curOff != 0) src += " · " + c.getString(R.string.lyrics_source_usual, String.format(java.util.Locale.US, "%+.2fs", curOff / 1000f));
+                e.add(new GlassMenu.Entry(src, Icons.INFO, false, () -> {}));
+            }
             e.add(new GlassMenu.Entry(c.getString(R.string.lyrics_sync_offset) + " -0.25s (" + String.format(java.util.Locale.US, "%+.2fs", curOff / 1000f) + ")", Icons.CLOCK, false, () -> {
                 Lyrics.setSyncOffsetMs(c, t.id, curOff - 250L);
                 lyrics.invalidate();
@@ -2017,9 +2113,21 @@ final class NowPlaying extends FrameLayout {
                 Lyrics.setSyncOffsetMs(c, t.id, curOff + 250L);
                 lyrics.invalidate();
             }));
+            if (Lyrics.bluetoothOut(c)) {
+                // for every song while on Bluetooth: earlier / later
+                long bt = Lyrics.btOffsetMs(c);
+                e.add(new GlassMenu.Entry(c.getString(R.string.lyrics_bt_timing) + " -0.1s (" + String.format(java.util.Locale.US, "%+.2fs", bt / 1000f) + ")", Icons.CLOCK, false, () -> {
+                    Lyrics.setBtOffsetMs(c, bt - 100L);
+                    lyrics.invalidate();
+                }));
+                e.add(new GlassMenu.Entry(c.getString(R.string.lyrics_bt_timing) + " +0.1s", Icons.CLOCK, false, () -> {
+                    Lyrics.setBtOffsetMs(c, bt + 100L);
+                    lyrics.invalidate();
+                }));
+            }
         }
         e.add(new GlassMenu.Entry(c.getString(R.string.aod_title), Icons.AOD, false, main::openAod));
-        e.add(new GlassMenu.Entry(c.getString(R.string.eq_title), Icons.WAVE, false, () -> { close(); main.push(new Settings.EqPage(main)); }));
+        e.add(new GlassMenu.Entry(c.getString(R.string.eq_title), Icons.WAVE, false, () -> { close(); main.push(new Settings.EqualizerPage(main)); }));
         GlassMenu.sheet(main, anchorOf(v), c.getString(R.string.more_actions), e, v);
     }
 
@@ -2033,7 +2141,7 @@ final class NowPlaying extends FrameLayout {
         }
         if (YouTubeMusic.isYtm(t) && t.artist != null && !t.artist.isEmpty() && !"YouTube Music".equals(t.artist)) {
             close();
-            main.openYtmArtistByName(t.artist);
+            main.openYtmArtistByName(t.artist, t.uri);
         }
     }
 
@@ -2202,11 +2310,14 @@ final class NowPlaying extends FrameLayout {
 
         boolean hasText() { return text != null && !text.isEmpty(); }
 
-        void update(String t, int newTier) {
+        private boolean dim;
+
+        void update(String t, int newTier, boolean dimmed) {
             if (t == null) t = "";
-            if (t.equals(text) && newTier == tier) return;
+            if (t.equals(text) && newTier == tier && dimmed == dim) return;
             text = t;
             tier = newTier;
+            dim = dimmed;
             requestLayout();
             invalidate();
         }
@@ -2220,6 +2331,12 @@ final class NowPlaying extends FrameLayout {
 
         @Override protected void onDraw(Canvas c) {
             if (text.isEmpty() || getWidth() <= 0) return;
+            int layer = dim ? c.saveLayerAlpha(0, 0, getWidth(), getHeight(), 120) : -1;
+            drawBadge(c);
+            if (layer >= 0) c.restoreToCount(layer);
+        }
+
+        private void drawBadge(Canvas c) {
             float w = getWidth(), h = getHeight(), rad = h / 2f;
             float pad = Ui.dpf(1);
             r.set(pad, pad, w - pad, h - pad);
@@ -2701,6 +2818,16 @@ final class NowPlaying extends FrameLayout {
         private LinearGradient fadeShader;
         private int fadeH = -1;
 
+        Lyrics.Result result() { return res; }
+
+        /** Translation lines switched on/off or filled in: lay the lines out again and keep the current one in place. */
+        void relayout() {
+            laidW = -1;
+            ensureLayouts();
+            if (current >= 0 && SystemClock.uptimeMillis() > manualUntil) offset.snap(targetOffset());
+            invalidate();
+        }
+
         boolean showing(Player.Track t) {
             return t != null && res != null && trackId != null && trackId.equals(t.id);
         }
@@ -2730,9 +2857,8 @@ final class NowPlaying extends FrameLayout {
         }
 
         private long effectivePos(long rawPos) {
-            Player.Track t = Player.track;
-            long off = t == null ? 0L : Lyrics.syncOffsetMs(getContext(), t.id);
-            return Math.max(0L, rawPos + off);
+            // the sound is heard after the player's clock (Bluetooth, the equalizer chain): the lyrics wait for it
+            return Math.max(0L, rawPos + Lyrics.playbackOffsetMs(getContext(), Player.track));
         }
 
         void setPosition(long rawPos) {
@@ -2826,7 +2952,7 @@ final class NowPlaying extends FrameLayout {
             laidW = w;
             layouts.clear();
             transLayouts.clear();
-            boolean showKoTrans = Lyrics.showKoreanSubtitles(getContext());
+            boolean showKoTrans = showTrans;
             for (Lyrics.Line l : res.lines) {
                 String s = l.text.isEmpty() ? "♪" : l.text;
                 layouts.add(StaticLayout.Builder.obtain(s, 0, s.length(), tp, w).setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0, 1.05f).build());

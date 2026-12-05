@@ -191,16 +191,6 @@
     <string name="unfold_tablet">태블릿 UI (위쪽 탭·사이드바)</string>
     <string name="unfold_note">폴더블을 펼친 안쪽 화면에 적용돼요. 태블릿 UI에서는 탭바에 사이드바 버튼이 생겨요.</string>
     <string name="sidebar">사이드바</string>
-    <string name="upd_group">업데이트</string>
-    <string name="upd_check">업데이트 확인</string>
-    <string name="upd_auto">자동으로 업데이트 확인</string>
-    <string name="upd_latest">최신 버전이에요</string>
-    <string name="upd_available">새 버전 %1$s</string>
-    <string name="upd_now">업데이트</string>
-    <string name="upd_later">나중에</string>
-    <string name="upd_downloading">업데이트를 내려받는 중…</string>
-    <string name="upd_allow">NowAndThen의 앱 설치를 허용한 뒤 다시 업데이트를 눌러 주세요.</string>
-    <string name="upd_failed">업데이트를 확인하지 못했어요</string>
     <string name="eq_title">이퀄라이저</string>
     <string name="eq_use">이퀄라이저 사용</string>
     <string name="eq_bands">10밴드</string>
@@ -217,7 +207,7 @@
     <string name="eq_jazz">재즈</string>
     <string name="eq_classical">클래식</string>
     <string name="eq_electronic">일렉트로닉</string>
-    <string name="eq_note">기기 음악 재생에 적용돼요. Spotify는 보호된 웹 오디오로 재생돼 이퀄라이저가 적용되지 않아요. 비트퍼펙트 출력 중에는 이퀄라이저를 포함한 모든 처리가 빠져요.</string>
+    <string name="eq_note">기기 음악과 YouTube Music 재생 모두에 적용돼요. 음색 프리셋과 같이 켜면 둘이 겹쳐서 적용돼요. USB DAC 비트퍼펙트 재생 중에는 꺼져요.</string>
     <string name="sort_track">트랙 번호</string>
     <string name="sort_title">제목</string>
     <string name="sort_artist">아티스트</string>
@@ -267,55 +257,55 @@
     <string name="pl_move_down">아래로 이동</string>
     <string name="pl_relogin_scope">플레이리스트 편집 권한이 필요해요. 설정에서 Spotify를 다시 로그인해 주세요.</string>
     <string name="create">만들기</string>
-    <string name="npu_group">NPU 음질 향상</string>
-    <string name="npu_title">NPU 음질 향상</string>
+    <string name="npu_group">음색 보정</string>
+    <string name="npu_title">음색 보정 사용</string>
     <string name="npu_supported">지원 칩셋 감지 · %1$s</string>
     <string name="npu_unsupported">미지원 칩셋 (%1$s) · 스냅드래곤 8 2세대 / 디멘시티 8400·9300 / 엑시노스 2400 / 텐서 G4 이상 필요</string>
     <string name="npu_active">활성화됨 · %1$s (%2$s)</string>
     <string name="npu_note">스냅드래곤 8 2세대(SM8550), 디멘시티 8400·9300, 엑시노스 2400(S5E9945), 구글 텐서 G4 이상 기기에서 다중대역 고역 복원·다이내믹 레인지 확장을 적용해 선명도를 높여요.</string>
-    <string name="bpa_title">비트퍼펙트 어시스트</string>
+    <string name="bpa_title">이퀄라이저</string>
     <string name="bpa_sub_on">켜짐 · %1$s</string>
     <string name="bpa_sub_off">꺼짐</string>
     <string name="bpa_sub_unsupported">미지원 칩셋</string>
-    <string name="bpa_profile">보정 프로파일</string>
+    <string name="bpa_profile">음색 프리셋</string>
     <string name="bpa_prof_natural">내추럴</string>
-    <string name="bpa_prof_studio">스튜디오 마스터</string>
-    <string name="bpa_prof_vocal">보컬 클리어</string>
-    <string name="bpa_prof_air">하이레즈 에어</string>
-    <string name="bpa_prof_custom">사용자 지정</string>
-    <string name="bpa_tuning">상세 NPU 보정 강도</string>
-    <string name="bpa_strength">전체 보정 강도</string>
-    <string name="bpa_air">고역 하모닉 복원 (8–20 kHz)</string>
-    <string name="bpa_dyn">다이내믹 레인지 확장</string>
-    <string name="bpa_vocal">보컬·중역 명료도</string>
-    <string name="bpa_limiter">소프트 리미터</string>
+    <string name="bpa_prof_studio">스튜디오</string>
+    <string name="bpa_prof_vocal">보컬</string>
+    <string name="bpa_prof_air">에어</string>
+    <string name="bpa_prof_custom">내 설정</string>
+    <string name="bpa_tuning">세부 조정</string>
+    <string name="bpa_strength">전체 강도</string>
+    <string name="bpa_air">고음 (공기감)</string>
+    <string name="bpa_dyn">펀치감</string>
+    <string name="bpa_vocal">보컬</string>
+    <string name="bpa_limiter">소리 깨짐 방지</string>
     <string name="bpa_output">현재 출력 오디오</string>
     <string name="bpa_hires_state">Hi-Res 상태</string>
     <string name="hires_none">표준 오디오</string>
     <string name="hires_active">Hi-Res 오디오</string>
     <string name="hires_blue">Hi-Res+</string>
     <string name="hires_master">Hi-Res 마스터</string>
-    <string name="bpa_open_detail">비트퍼펙트 어시스트 상세 설정</string>
-    <string name="bpa_enable">비트퍼펙트 어시스트 켜기</string>
-    <string name="bpa_disable">비트퍼펙트 어시스트 끄기</string>
+    <string name="bpa_open_detail">이퀄라이저 열기</string>
+    <string name="bpa_enable">음색 보정 켜기</string>
+    <string name="bpa_disable">음색 보정 끄기</string>
     <string name="bpa_supported_socs">지원 칩셋 종류</string>
     <string name="bpa_supported_socs_sub">총 %1$d종 지원</string>
     <string name="bpa_family">%1$s 계열</string>
     <string name="bpa_family_unknown">모델명 미공개</string>
     <string name="bpa_current_device">현재 기기</string>
-    <string name="bpa_hires_glow">Hi-Res 커버 글로우</string>
+    <string name="bpa_hires_glow">커버 이펙트</string>
     <string name="bpa_hires_glow_note">Hi-Res 재생 시 커버 외곽 글로우와 마스터 배경 효과를 표시해요.</string>
     <string name="bpa_engine_attached">DSP 엔진 활성 · %1$s</string>
-    <string name="bpa_space">스테레오 공간감 확장</string>
-    <string name="bpa_bass">서브베이스 깊이</string>
-    <string name="bpa_harmonics">하모닉 익사이터 모드</string>
-    <string name="bpa_harm_studio">스튜디오</string>
-    <string name="bpa_harm_crystal">크리스탈</string>
-    <string name="bpa_harm_tube">진공관 웜</string>
-    <string name="bpa_per_device">출력 기기별 설정 자동 기억</string>
-    <string name="bpa_ab_hold">길게 눌러 원음(Bypass)과 실시간 비교</string>
-    <string name="bpa_ab_bypassing">원음 재생 중 (Bypass)</string>
-    <string name="bpa_curve">실시간 주파수 응답</string>
+    <string name="bpa_space">공간감</string>
+    <string name="bpa_bass">저음</string>
+    <string name="bpa_harmonics">음색 성향</string>
+    <string name="bpa_harm_studio">기본</string>
+    <string name="bpa_harm_crystal">밝게</string>
+    <string name="bpa_harm_tube">따뜻하게</string>
+    <string name="bpa_per_device">이어폰·스피커마다 따로 기억</string>
+    <string name="bpa_ab_hold">누르고 있으면 원음으로 비교</string>
+    <string name="bpa_ab_bypassing">원음 재생 중</string>
+    <string name="bpa_curve">음색 곡선</string>
     <string name="follow">팔로우</string>
     <string name="following">팔로잉</string>
     <string name="follow_relogin">팔로우 권한이 필요해요. 설정에서 Spotify를 다시 로그인해 주세요.</string>
@@ -331,7 +321,10 @@
     <string name="exp_because">%1$s 기반 추천</string>
     <string name="exp_fresh_tracks">지금 추천하는 트랙</string>
     <string name="exp_discover_albums">추천 앨범</string>
+    <string name="lyrics_from">가사 출처: %1$s</string>
+    <string name="lyrics_source_usual">출처 기본값 %1$s</string>
     <string name="lyrics_sync_offset">싱크 미세 조정</string>
+    <string name="lyrics_bt_timing">블루투스 타이밍 (모든 곡)</string>
     <string name="lyrics_ko_trans">한국어 번역 자막 표시</string>
     <string name="lyrics_ko_trans_note">기계 번역 대신, 자막 소스에 한국어 번역 자막이 함께 포함된 경우에만 원문 아래에 작게 표시해요.</string>
     <string name="lyrics_providers">가사 조회 소스</string>
@@ -399,7 +392,7 @@
     <string name="mv_unavailable">이 곡의 뮤직비디오를 찾지 못했어요</string>
     <string name="auto_mv">뮤직비디오가 있으면 자동으로 전환</string>
     <string name="bpa_signal_path">오디오 신호 경로</string>
-    <string name="bpa_dac_section">USB DAC 및 하드웨어 출력</string>
+    <string name="bpa_dac_section">USB DAC 출력</string>
     <string name="bpa_output_mode">출력 모드</string>
     <string name="bpa_mode_auto">자동 (비트퍼펙트)</string>
     <string name="bpa_mode_direct">USB 다이렉트</string>
@@ -420,10 +413,10 @@
     <string name="bpa_filter_sharp">샤프 롤오프</string>
     <string name="bpa_filter_slow">슬로우 롤오프</string>
     <string name="bpa_filter_min">미니멈 페이즈</string>
-    <string name="bpa_replaygain">음량 평준화 (ReplayGain)</string>
-    <string name="bpa_crossfeed">헤드폰 크로스피드</string>
-    <string name="bpa_mono">모노 다운믹스</string>
-    <string name="bpa_balance">좌/우 채널 밸런스</string>
+    <string name="bpa_replaygain">곡마다 음량 맞추기</string>
+    <string name="bpa_crossfeed">헤드폰을 스피커처럼</string>
+    <string name="bpa_mono">모노로 듣기</string>
+    <string name="bpa_balance">좌우 밸런스</string>
     <string name="bpa_balance_center">중앙</string>
     <string name="bpa_dac_specs">DAC 하드웨어</string>
     <string name="open_in_ytm">YouTube Music에서 열기</string>
@@ -492,16 +485,28 @@
     <string name="mt_engine">번역 엔진</string>
     <string name="mt_engine_off">끄기</string>
     <string name="mt_engine_device">기기 내 번역</string>
+    <string name="lyr_translate">번역</string>
+    <string name="lyr_translating">번역 중…</string>
+    <string name="mt_failed">이 가사를 번역하지 못했어요.</string>
+    <string name="mt_need_wifi">번역 모델은 Wi-Fi에서 받아요. Wi-Fi에 연결하거나 설정 → 가사에서 다른 네트워크도 허용해 주세요.</string>
+    <string name="mt_need_key">설정 → 가사에서 번역 엔진의 키를 넣어 주세요.</string>
+    <string name="mt_engine_mlkit">기기 내 번역 (ML Kit)</string>
+    <string name="mt_mlkit_wifi">Wi-Fi에서만 모델 받기</string>
+    <string name="mt_mlkit_models">받은 번역 모델</string>
+    <string name="mt_mlkit_delete">삭제</string>
+    <string name="mt_mlkit_delete_msg">받은 번역 모델을 지울까요? 다음에 가사를 번역할 때 다시 받아요.</string>
+    <string name="mt_mlkit_note">Google ML Kit가 앱 안에서 번역해요. 키도, 휴대폰의 번역 서비스도 필요 없어요. 언어마다 처음 한 번 번역 모델(약 30MB)을 받고, 그다음부터 가사는 휴대폰 밖으로 나가지 않아요. 영어가 아닌 언어끼리는 영어를 거쳐 번역해서 표현이 어색할 수 있어요.</string>
     <string name="mt_key">API 키</string>
     <string name="mt_key_help_deepl">본인 DeepL API 키를 넣어 주세요(무료 키는 \":fx\"로 끝나요). 암호화해 저장하고 DeepL에만 보내요.</string>
     <string name="mt_key_help_google">본인 Google Cloud Translation API 키를 넣어 주세요. 암호화해 저장하고 Google에만 보내요.</string>
     <string name="mt_key_help_papago">네이버 클라우드 플랫폼(Papago Translation)에서 발급받은 값을 넣어 주세요. 암호화해 저장하고 네이버 클라우드에만 보내요.</string>
     <string name="mt_device_unavailable">이 휴대폰에는 기기 내 번역 서비스가 없어 번역되지 않아요. 다른 엔진을 골라 주세요.</string>
-    <string name="mt_note">기본은 꺼짐이에요. 켜면 가사 소스에 자체 번역이 없는 가사만 앱 언어로 기계 번역해 각 줄 아래에 보여줘요. 기기 내 번역은 휴대폰 밖으로 보내지 않고, DeepL·Google·파파고는 본인 키로 가사 문장을 그 서비스에 보내요. 유튜브 뮤직 앱의 가사 번역은 공개 API가 없어 여기서 쓸 수 없어요.</string>
+    <string name="mt_note">가사는 원문으로 열려요. 재생 바 위의 번역 버튼을 누르면 각 줄 아래에 번역을 보여줘요. 가사 소스에 자체 번역이 있으면 그걸, 없으면 여기서 고른 엔진으로 앱 언어로 기계 번역해요. ML Kit와 기기 내 번역은 휴대폰 밖으로 보내지 않고, DeepL·Google·파파고는 본인 키로 가사 문장을 그 서비스에 보내요. 유튜브 뮤직 앱의 가사 번역은 공개 API가 없어 여기서 쓸 수 없어요.</string>
     <string name="diag_group">진단</string>
     <string name="frame_meter">프레임 측정</string>
     <string name="frame_meter_note">화면마다 프레임이 얼마나 걸리는지 기록해요. 켜 두고 평소처럼 쓴 뒤 결과를 확인하세요.</string>
     <string name="frame_report">프레임 측정 결과</string>
+    <string name="playback_log">재생 로그</string>
     <string name="diag_export">진단 정보 내보내기</string>
     <string name="diag_export_note">리캡·탐색·장르에 대해 YouTube Music이 보내 준 응답과 프레임 측정 결과를 다운로드 폴더에 저장해요. 감상 기록은 들어가지만 로그인 정보는 들어가지 않아요.</string>
     <string name="diag_collecting">진단 정보를 모으는 중이에요…</string>
@@ -520,4 +525,241 @@
     <string name="ytm_radio_of">%1$s 기반 믹스</string>
     <string name="av_audio">노래</string>
     <string name="av_video">동영상</string>
+    <string name="channels">채널</string>
+    <string name="channel_uploads">업로드한 영상</string>
+    <string name="n_videos">영상 %1$d개</string>
+    <string name="recap_recent_device">최근 듣기 기록</string>
+    <string name="recap_official_app_only">최신 공식 리캡은 YouTube Music 앱에서만 열립니다(다른 앱 요청은 YouTube가 거절). 대신 이 앱에서 들은 기록을 보여드려요.</string>
+    <string name="backup_export">감상 기록 백업</string>
+    <string name="backup_import">감상 기록 복원</string>
+    <string name="backup_note">리캡은 이 앱에서 들은 음악으로 만들어지고, 기록은 이 휴대폰에만 있어요. 백업하면 다운로드 폴더에 파일 하나로 저장돼요. 같은 파일을 두 번 복원해도 기록이 늘지 않아요.</string>
+    <string name="backup_failed">백업하지 못했어요: %1$s</string>
+    <string name="backup_saved_title">감상 기록을 백업했어요</string>
+    <string name="backup_imported">복원했어요: 새 재생 기록 %1$d개 추가</string>
+    <string name="backup_import_failed">복원하지 못했어요: %1$s</string>
+    <string name="rc_albums">앨범</string>
+    <string name="rc_all_time">전체 기간</string>
+    <string name="rc_artist_share">아티스트별 청취 비중</string>
+    <string name="rc_artist_trend">아티스트별 청취 추이</string>
+    <string name="rc_artists">아티스트</string>
+    <string name="rc_basics">기본 청취 통계</string>
+    <string name="rc_by_day">일별 청취</string>
+    <string name="rc_by_hour">시간대별 청취량</string>
+    <string name="rc_by_month">월별 청취량 변화</string>
+    <string name="rc_by_weekday">요일별 청취량</string>
+    <string name="rc_card_saved">사진 › NowAndThen 폴더에 저장했어요</string>
+    <string name="rc_completion">곡 완주율</string>
+    <string name="rc_concentration">청취 집중도 (Top 10 아티스트 비중)</string>
+    <string name="rc_consistent">가장 꾸준히 들은 아티스트</string>
+    <string name="rc_daily_avg">일평균 청취 시간</string>
+    <string name="rc_days">%1$d일</string>
+    <string name="rc_days_away">%1$d일 만에 다시</string>
+    <string name="rc_days_listened">%1$d일 들음</string>
+    <string name="rc_decades">발매 연대</string>
+    <string name="rc_discovery">발견과 재발견</string>
+    <string name="rc_discovery_share">새 음악 청취 비율</string>
+    <string name="rc_diversity">취향 다양성</string>
+    <string name="rc_empty">이 기간에 들은 곡이 아직 없어요. 이 앱에서 들은 곡(YouTube Music, 기기 음악)이 여기 모여요.</string>
+    <string name="rc_estimate_note">이 기간 일부는 정확한 기록 전에 남아 있던 집계로 계산했어요. 예전 집계는 곡을 불러오기만 해도 1회로 셌고 오래된 달은 지워졌을 수 있어서, 그 부분은 추정치예요.</string>
+    <string name="rc_genre_note">곡의 대표 아티스트 기준 추정 장르예요 (MusicBrainz).</string>
+    <string name="rc_genres_consent">장르는 MusicBrainz(musicbrainz.org)에 아티스트 이름으로 1초에 한 명씩 조회하고, 결과는 이 휴대폰에 저장해요. 보내는 것은 아티스트 이름뿐이에요. 발매 연도는 YouTube Music 앨범 페이지에서 가져와요. 켤까요?</string>
+    <string name="rc_genres_decades">장르와 발매 연대</string>
+    <string name="rc_genres_off">Top 장르, 발매 연대, 신곡·구곡 비율은 감상 기록 밖의 곡 정보가 필요해요.</string>
+    <string name="rc_genres_turn_on">장르·발매 연도 정보 켜기</string>
+    <string name="rc_h">%1$d시간</string>
+    <string name="rc_h_m">%1$d시간 %2$d분</string>
+    <string name="rc_in_a_row">연속 %1$d번 재생</string>
+    <string name="rc_longest_session">최장 청취 세션</string>
+    <string name="rc_m">%1$d분</string>
+    <string name="rc_milestones">청취 마일스톤</string>
+    <string name="rc_minutes_word">분</string>
+    <string name="rc_monthly_artists">월별 아티스트 순위</string>
+    <string name="rc_monthly_genres">월별 장르 변화</string>
+    <string name="rc_most_repeated">최다 반복 재생 곡</string>
+    <string name="rc_ms_artists">들은 아티스트 %1$s명</string>
+    <string name="rc_ms_hours">누적 %1$s시간</string>
+    <string name="rc_ms_plays">누적 %1$s회 재생</string>
+    <string name="rc_new_artists">새로 발견한 아티스트</string>
+    <string name="rc_new_tracks">새로 발견한 곡</string>
+    <string name="rc_new_vs_old">신곡 : 구곡</string>
+    <string name="rc_not_yet">아직 없음</string>
+    <string name="rc_others">그 외</string>
+    <string name="rc_over_days">%1$d일 기준</string>
+    <string name="rc_patterns">청취 패턴</string>
+    <string name="rc_patterns_none">시간대·요일·세션·스킵·완주 통계는 정확한 재생 기록으로 계산해요. 다음에 듣는 곡부터 쌓여요.</string>
+    <string name="rc_patterns_note">%1$s부터의 정확한 기록 기준이에요. 30초 또는 곡의 절반을 들으면 1회, 그 전에 다음 곡으로 넘기면 스킵, 90%% 이상 들으면 완주예요.</string>
+    <string name="rc_peak_hour">%1$s에 가장 많이 들었어요</string>
+    <string name="rc_peak_weekday">%1$s에 가장 많이 들었어요</string>
+    <string name="rc_play_all">재생</string>
+    <string name="rc_playlist">리캡 플레이리스트</string>
+    <string name="rc_playlist_desc">리캡으로 만든 플레이리스트</string>
+    <string name="rc_playlist_note">이 기간 Top %1$d곡을 바로 듣거나 플레이리스트로 저장할 수 있어요.</string>
+    <string name="rc_playlist_saved">"%1$s" 저장했어요</string>
+    <string name="rc_plays">재생 횟수</string>
+    <string name="rc_recap_of">%1$s 리캡</string>
+    <string name="rc_rediscovered">오랜만에 다시 들은 곡</string>
+    <string name="rc_repeat_share">반복 재생 비중</string>
+    <string name="rc_save_playlist">플레이리스트로 저장</string>
+    <string name="rc_scope">이 앱에서 들은 YouTube Music과 기기 음악을 집계해요. 정확한 기록 시작: %1$s.</string>
+    <string name="rc_season_label">%1$d %2$s</string>
+    <string name="rc_share_card">요약 카드 공유</string>
+    <string name="rc_shuffle_share">셔플 재생 비중</string>
+    <string name="rc_skip_rate">스킵률</string>
+    <string name="rc_story_artist_time">%1$s분 · 전체의 %2$s</string>
+    <string name="rc_story_best_new">가장 많이 들은 새 곡</string>
+    <string name="rc_story_clock">요일로는 %1$s</string>
+    <string name="rc_story_clock_kicker">가장 많이 들은 시간</string>
+    <string name="rc_story_days">%1$d일 %2$d시간이에요</string>
+    <string name="rc_story_discovery_kicker">새로운 음악을 찾아 나섰어요</string>
+    <string name="rc_story_diversity">다양성 %1$d/100 · Top 10 아티스트 비중 %2$s</string>
+    <string name="rc_story_habits">당신의 청취 습관</string>
+    <string name="rc_story_intro">어떤 음악과 함께했는지 돌아볼게요.</string>
+    <string name="rc_story_intro_kicker">나의 리캡</string>
+    <string name="rc_story_new_artists">명의 새 아티스트</string>
+    <string name="rc_story_new_tracks">새 곡 %1$d곡 · 청취 시간의 %2$s</string>
+    <string name="rc_story_persona_kicker">당신의 리스너 유형</string>
+    <string name="rc_story_unique">서로 다른 곡</string>
+    <string name="rc_story_of_artists">%1$d명 중에서</string>
+    <string name="rc_story_of_songs">%1$d곡 중에서</string>
+    <string name="rc_hooked_months">달마다 곁에 있던 아티스트</string>
+    <string name="rc_hooked_songs">계속 반복해서 들은 곡</string>
+    <string name="rc_story_plays">%1$d회 재생 · 서로 다른 곡 %2$d곡</string>
+    <string name="rc_story_streak">일 연속으로 들었어요</string>
+    <string name="rc_story_time_kicker">이만큼 들었어요</string>
+    <string name="rc_story_top_artist">가장 많이 들은 아티스트</string>
+    <string name="rc_story_top_track">가장 많이 들은 곡</string>
+    <string name="rc_hooked_kicker">푹 빠져 있던 음악을 정리해 볼까요?</string>
+    <string name="rc_more_periods">다른 기간 펼치기</string>
+    <string name="rc_fewer_periods">접기</string>
+    <string name="rc_quiz_kicker">퀴즈</string>
+    <string name="rc_quiz_artist">가장 많이 들은 아티스트는?</string>
+    <string name="rc_quiz_right">정답이에요! 역시 잘 아시네요.</string>
+    <string name="rc_quiz_wrong">정답은 %1$s였어요</string>
+    <string name="rc_bubbles_title">%1$d명의 아티스트를 들었어요</string>
+    <string name="rc_bubbles_foot">가장 큰 원은 %1$s · 전체의 %2$s</string>
+    <string name="rc_compare_kicker">%1$s과 비교해 볼까요?</string>
+    <string name="rc_compare_more">%1$s보다 %2$d%% 더 들었어요</string>
+    <string name="rc_compare_less">%1$s보다 %2$d%% 덜 들었어요</string>
+    <string-array name="rc_prev_name">
+        <item>지난달</item>
+        <item>지난 계절</item>
+        <item>작년</item>
+        <item></item>
+    </string-array>
+    <string name="rc_story_track_plays">%1$d번 들었어요</string>
+    <string name="rc_streak">최장 연속 청취 일수</string>
+    <string name="rc_summary_kicker">나의 리캡</string>
+    <string name="rc_taste">취향과 변화</string>
+    <string name="rc_taste_note">다양성은 청취 시간이 아티스트에 얼마나 고르게 퍼졌는지예요(100 = 완전히 고름). 신곡은 들은 해에 발매된 곡이에요.</string>
+    <string name="rc_this_app">이 앱</string>
+    <string name="rc_top_albums_n">Top %1$d 앨범</string>
+    <string name="rc_top_artists_n">Top %1$d 아티스트</string>
+    <string name="rc_top_day">최다 청취일</string>
+    <string name="rc_top_genres">Top 장르</string>
+    <string name="rc_top_new_tracks">첫 청취 이후 가장 많이 들은 곡</string>
+    <string name="rc_top_tracks">Top 곡</string>
+    <string name="rc_top_tracks_n">Top %1$d 곡</string>
+    <string name="rc_total_time">총 청취 시간</string>
+    <string name="rc_turn_on">켜기</string>
+    <string name="rc_unique_tracks">고유 청취 곡</string>
+    <string name="rc_watch_story">스토리 보기</string>
+    <string name="rc_year_known">청취 시간의 %1$s에 대해 발매 연도를 알아요.</string>
+    <string name="rc_year_label">%1$d년</string>
+    <string name="rc_your_recap">나의 리캡</string>
+    <string name="rc_ytm_playlists">YouTube Music 리캡 재생목록</string>
+    <string name="rc_ytm_playlists_note">YouTube Music이 예전에 보관함에 저장해 둔 리캡 재생목록이에요. 위 통계와는 별개인 YouTube 자체 목록이에요.</string>
+    <string-array name="rc_kinds">
+        <item>월간</item>
+        <item>계절</item>
+        <item>연간</item>
+        <item>전체</item>
+    </string-array>
+    <string-array name="rc_seasons">
+        <item>겨울</item>
+        <item>봄</item>
+        <item>여름</item>
+        <item>가을</item>
+    </string-array>
+    <string-array name="rc_vs_prev">
+        <item>지난달 대비</item>
+        <item>지난 계절 대비</item>
+        <item>작년 대비</item>
+        <item></item>
+    </string-array>
+    <string-array name="rc_weekdays">
+        <item>월</item>
+        <item>화</item>
+        <item>수</item>
+        <item>목</item>
+        <item>금</item>
+        <item>토</item>
+        <item>일</item>
+    </string-array>
+    <string-array name="rc_weekdays_long">
+        <item>월요일</item>
+        <item>화요일</item>
+        <item>수요일</item>
+        <item>목요일</item>
+        <item>금요일</item>
+        <item>토요일</item>
+        <item>일요일</item>
+    </string-array>
+    <string-array name="rc_personas">
+        <item>반복 장인</item>
+        <item>모험가</item>
+        <item>한 우물만</item>
+        <item>야행성</item>
+        <item>미라클모닝</item>
+        <item>잡식성</item>
+        <item>헤비리스너</item>
+        <item>트렌드세터</item>
+    </string-array>
+    <string-array name="rc_persona_notes">
+        <item>마음에 든 곡은 몇 번이고 다시 들었어요.</item>
+        <item>처음 듣는 음악에 많은 시간을 썼어요.</item>
+        <item>몇몇 아티스트가 청취의 대부분을 차지했어요.</item>
+        <item>늦은 밤에 음악을 가장 많이 들었어요.</item>
+        <item>음악으로 하루를 시작했어요.</item>
+        <item>여러 아티스트를 고르게 들었어요.</item>
+        <item>정말 많은 시간을 음악과 함께했어요.</item>
+        <item>나온 지 얼마 안 된 신곡을 누구보다 빨리 들었어요.</item>
+    </string-array>
+    <string name="rc_genres_consent_short">장르는 MusicBrainz에 아티스트 이름으로 조회해요(아티스트 이름만, 1초에 한 번). 발매 연도는 YouTube Music 앨범 페이지에서 가져와요. 결과는 이 휴대폰에 저장돼요.</string>
+    <string name="fx_now">지금 적용 상태</string>
+    <string name="fx_status_ytm">YouTube Music 재생에 적용 중 (이 앱 소리에만)</string>
+    <string name="fx_status_drm">이 곡은 보호된 스트림이라 효과를 걸 수 없어요</string>
+    <string name="fx_status_failed">이 기기의 웹 플레이어에서 효과를 걸지 못했어요</string>
+    <string name="fx_status_waiting">재생이 시작되면 적용돼요</string>
+    <string name="fx_status_local">기기 음악에 적용 중 · %1$s</string>
+    <string name="fx_status_bitperfect">USB DAC 비트퍼펙트 재생 중이라 꺼져 있어요</string>
+    <string name="fx_headphones">헤드폰</string>
+    <string name="fx_headphones_note">헤드폰을 스피커처럼: 반대쪽 소리를 아주 조금 늦게, 낮은 음 위주로 섞어서 스피커로 듣는 것처럼 덜 피곤하게 해요. 모노로 듣기: 좌우를 합쳐 양쪽에 같은 소리를 내요. 둘 다 YouTube Music에서만 돼요.</string>
+    <string name="fx_level">음량</string>
+    <string name="fx_level_note">곡마다 음량 맞추기: YouTube가 곡마다 잰 음량 값을 보고, 큰 곡은 줄이고 작은 곡은 최대 6dB까지 키워 곡 사이 크기를 비슷하게 맞춰요. YouTube Music에서만 돼요.</string>
+    <string name="fx_level_now">지금 곡: %1$s</string>
+    <string name="fx_note">이퀄라이저는 이 앱의 소리에만 걸려요. 다른 앱이나 휴대폰 전체 소리는 바꾸지 않아요. 휴대폰 자체 이퀄라이저(사운드 설정)를 같이 쓰면 효과가 겹쳐요.</string>
+    <string name="eq_bands_title">10밴드</string>
+    <string name="eq_title_bands">10밴드 직접 조정</string>
+    <string name="sound_original">원음</string>
+    <string name="tone_peak">최대 %1$s · %2$s</string>
+    <string name="rc_type_q">당신의 유형은?</string>
+    <string-array name="rc_type_hello">
+        <item>한 번 더!</item>
+        <item>어디로 가 볼까?</item>
+        <item>난 이것만 들어</item>
+        <item>아직 안 자?</item>
+        <item>좋은 아침!</item>
+        <item>뭐든 좋아!</item>
+        <item>오늘도 왔어</item>
+    </string-array>
+    <string name="rc_ids_title">리스너 ID</string>
+    <string name="rc_ids_entry">내 리스너 ID</string>
+    <string name="rc_ids_progress">8개 중 %1$d개 모음</string>
+    <string name="rc_ids_hint">한 달, 한 계절, 한 해가 끝날 때마다 그 기간의 리스너 유형으로 ID가 발급돼요. 연간 ID는 골드 에디션이에요.</string>
+    <string name="rc_ids_history">발급 기록</string>
+    <string name="rc_ids_issued">%1$s 발급</string>
+    <string name="rc_ids_added">리스너 ID 도감에 추가됐어요</string>
+    <string name="rc_ids_later">기간이 끝나면 리스너 ID가 발급돼요</string>
+    <string name="rc_ids_empty">아직 발급된 ID가 없어요. 이번 달이 끝나면 첫 ID가 발급돼요.</string>
+    <string name="rc_rank_n">%1$d위</string>
 </resources>

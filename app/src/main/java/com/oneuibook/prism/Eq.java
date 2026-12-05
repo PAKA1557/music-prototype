@@ -74,6 +74,8 @@ final class Eq {
 
     /** Builds the effect on first use, then pushes the current curve; disabled = no processing at all. */
     static void apply(Context c) {
+        // YouTube Music gets the same bands inside its own player
+        SoundFx.push(c);
         if (session <= 0) return;
         boolean enable = on(c);
         try {
@@ -97,6 +99,12 @@ final class Eq {
             // devices without DynamicsProcessing support for this session: play unprocessed
             release();
         }
+    }
+
+    /** The chosen preset's name, or "내 설정" for a curve of one's own. */
+    static String presetName(Context c) {
+        int i = prefs(c).getInt(PREF_PRESET, 0);
+        return i >= 0 && i < PRESET_NAMES.length ? c.getString(PRESET_NAMES[i]) : c.getString(R.string.bpa_prof_custom);
     }
 
     static String label(int hz) { return hz >= 1000 ? (hz / 1000) + "k" : String.valueOf(hz); }

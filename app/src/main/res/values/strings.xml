@@ -191,16 +191,6 @@
     <string name="unfold_tablet">Tablet layout (top tabs and sidebar)</string>
     <string name="unfold_note">Applies on the inner screen of a foldable. The tablet layout adds the sidebar button to the tab bar.</string>
     <string name="sidebar">Sidebar</string>
-    <string name="upd_group">Updates</string>
-    <string name="upd_check">Check for updates</string>
-    <string name="upd_auto">Check for updates automatically</string>
-    <string name="upd_latest">You have the latest version</string>
-    <string name="upd_available">New version %1$s</string>
-    <string name="upd_now">Update</string>
-    <string name="upd_later">Later</string>
-    <string name="upd_downloading">Downloading the update…</string>
-    <string name="upd_allow">Allow installs from NowAndThen, then tap Update again.</string>
-    <string name="upd_failed">Couldn\'t check for updates</string>
     <string name="eq_title">Equalizer</string>
     <string name="eq_use">Use equalizer</string>
     <string name="eq_bands">10 bands</string>
@@ -217,7 +207,7 @@
     <string name="eq_jazz">Jazz</string>
     <string name="eq_classical">Classical</string>
     <string name="eq_electronic">Electronic</string>
-    <string name="eq_note">Applies to on-device music. Spotify plays as protected web audio that the equalizer can\'t reach. Bit-perfect output skips all processing, including the equalizer.</string>
+    <string name="eq_note">Applies to songs on this phone and to YouTube Music. With the tone preset also on, the two add up. Off during bit-perfect USB DAC playback.</string>
     <string name="sort_track">Track number</string>
     <string name="sort_title">Title</string>
     <string name="sort_artist">Artist</string>
@@ -267,55 +257,55 @@
     <string name="pl_move_down">Move down</string>
     <string name="pl_relogin_scope">Playlist edit permission is needed. Please sign in to Spotify again in Settings.</string>
     <string name="create">Create</string>
-    <string name="npu_group">NPU Audio Enhancement</string>
-    <string name="npu_title">NPU Audio Enhancer</string>
+    <string name="npu_group">Tone</string>
+    <string name="npu_title">Use tone preset</string>
     <string name="npu_supported">Supported SoC detected · %1$s</string>
     <string name="npu_unsupported">Unsupported SoC (%1$s) · Requires Snapdragon 8 Gen 2 / Dimensity 8400·9300 / Exynos 2400 / Tensor G4 or newer</string>
     <string name="npu_active">Active · %1$s (%2$s)</string>
     <string name="npu_note">Enhances clarity with multi-band high-frequency restoration and dynamic range processing on Snapdragon 8 Gen 2+, Dimensity 8400/9300+, Exynos 2400+, and Tensor G4+ devices.</string>
-    <string name="bpa_title">Bit-Perfect Assist</string>
+    <string name="bpa_title">Equalizer</string>
     <string name="bpa_sub_on">On · %1$s</string>
     <string name="bpa_sub_off">Off</string>
     <string name="bpa_sub_unsupported">Unsupported SoC</string>
-    <string name="bpa_profile">Enhancement profile</string>
+    <string name="bpa_profile">Tone preset</string>
     <string name="bpa_prof_natural">Natural</string>
-    <string name="bpa_prof_studio">Studio Master</string>
-    <string name="bpa_prof_vocal">Vocal Clarity</string>
-    <string name="bpa_prof_air">Hi-Res Air</string>
-    <string name="bpa_prof_custom">Custom</string>
-    <string name="bpa_tuning">Detailed NPU tuning</string>
-    <string name="bpa_strength">Master strength</string>
-    <string name="bpa_air">High-frequency air (8–20 kHz)</string>
-    <string name="bpa_dyn">Dynamic range expansion</string>
-    <string name="bpa_vocal">Vocal &amp; mid clarity</string>
-    <string name="bpa_limiter">Soft anti-clipping limiter</string>
+    <string name="bpa_prof_studio">Studio</string>
+    <string name="bpa_prof_vocal">Vocal</string>
+    <string name="bpa_prof_air">Air</string>
+    <string name="bpa_prof_custom">My setting</string>
+    <string name="bpa_tuning">Fine tuning</string>
+    <string name="bpa_strength">Overall amount</string>
+    <string name="bpa_air">Treble (air)</string>
+    <string name="bpa_dyn">Punch</string>
+    <string name="bpa_vocal">Vocals</string>
+    <string name="bpa_limiter">Prevent distortion</string>
     <string name="bpa_output">Current audio output</string>
     <string name="bpa_hires_state">Hi-Res status</string>
     <string name="hires_none">Standard audio</string>
     <string name="hires_active">Hi-Res Audio active</string>
     <string name="hires_blue">Hi-Res+ Audio active (2 conditions)</string>
     <string name="hires_master">Hi-Res Master (all 3 active)</string>
-    <string name="bpa_open_detail">Open Bit-Perfect Assist settings</string>
-    <string name="bpa_enable">Enable Bit-Perfect Assist</string>
-    <string name="bpa_disable">Disable Bit-Perfect Assist</string>
+    <string name="bpa_open_detail">Open equalizer</string>
+    <string name="bpa_enable">Turn tone preset on</string>
+    <string name="bpa_disable">Turn tone preset off</string>
     <string name="bpa_supported_socs">Supported chipsets</string>
     <string name="bpa_supported_socs_sub">%1$d chipsets supported</string>
     <string name="bpa_family">%1$s family</string>
     <string name="bpa_family_unknown">Model number not public</string>
     <string name="bpa_current_device">This device</string>
-    <string name="bpa_hires_glow">Hi-Res 3-tier glow effects</string>
+    <string name="bpa_hires_glow">Cover effect</string>
     <string name="bpa_hires_glow_note">Shows the cover glow aura (Gold / Blue / Rainbow) and luxury Master backdrop during Hi-Res playback.</string>
     <string name="bpa_engine_attached">DSP engine active · %1$s</string>
-    <string name="bpa_space">Stereo soundstage width</string>
-    <string name="bpa_bass">Sub-bass depth</string>
-    <string name="bpa_harmonics">Harmonic exciter mode</string>
-    <string name="bpa_harm_studio">Studio</string>
-    <string name="bpa_harm_crystal">Crystal</string>
-    <string name="bpa_harm_tube">Warm Tube</string>
-    <string name="bpa_per_device">Remember tuning per output device</string>
-    <string name="bpa_ab_hold">Hold to compare with original (Bypass)</string>
-    <string name="bpa_ab_bypassing">Playing original (Bypass)</string>
-    <string name="bpa_curve">Live frequency response</string>
+    <string name="bpa_space">Width</string>
+    <string name="bpa_bass">Bass</string>
+    <string name="bpa_harmonics">Character</string>
+    <string name="bpa_harm_studio">Neutral</string>
+    <string name="bpa_harm_crystal">Brighter</string>
+    <string name="bpa_harm_tube">Warmer</string>
+    <string name="bpa_per_device">Remember for each headphone / speaker</string>
+    <string name="bpa_ab_hold">Hold to compare with the original</string>
+    <string name="bpa_ab_bypassing">Playing the original</string>
+    <string name="bpa_curve">Tone curve</string>
     <string name="follow">Follow</string>
     <string name="following">Following</string>
     <string name="follow_relogin">Follow permission is needed. Please sign in to Spotify again in Settings.</string>
@@ -331,7 +321,10 @@
     <string name="exp_because">Because you listen to %1$s</string>
     <string name="exp_fresh_tracks">Recommended tracks</string>
     <string name="exp_discover_albums">Albums for your taste</string>
+    <string name="lyrics_from">Lyrics: %1$s</string>
+    <string name="lyrics_source_usual">source\'s usual %1$s</string>
     <string name="lyrics_sync_offset">Sync offset</string>
+    <string name="lyrics_bt_timing">Bluetooth timing (all songs)</string>
     <string name="lyrics_ko_trans">Show Korean subtitle track</string>
     <string name="lyrics_ko_trans_note">Displays native Korean subtitle tracks embedded in lyric sources under non-Korean lyrics (no machine translation).</string>
     <string name="lyrics_providers">Lyrics sources</string>
@@ -399,7 +392,7 @@
     <string name="mv_unavailable">No music video found for this song</string>
     <string name="auto_mv">Auto-switch to music video when available</string>
     <string name="bpa_signal_path">Audio signal path</string>
-    <string name="bpa_dac_section">USB DAC &amp; Hardware output</string>
+    <string name="bpa_dac_section">USB DAC output</string>
     <string name="bpa_output_mode">Output mode</string>
     <string name="bpa_mode_auto">Auto (Bit-Perfect)</string>
     <string name="bpa_mode_direct">USB Direct</string>
@@ -420,10 +413,10 @@
     <string name="bpa_filter_sharp">Sharp Roll-off</string>
     <string name="bpa_filter_slow">Slow Roll-off</string>
     <string name="bpa_filter_min">Minimum Phase</string>
-    <string name="bpa_replaygain">Volume leveling (ReplayGain)</string>
-    <string name="bpa_crossfeed">Headphone crossfeed</string>
-    <string name="bpa_mono">Mono downmix</string>
-    <string name="bpa_balance">Channel balance (L / R)</string>
+    <string name="bpa_replaygain">Even out song volume</string>
+    <string name="bpa_crossfeed">Headphones like speakers</string>
+    <string name="bpa_mono">Listen in mono</string>
+    <string name="bpa_balance">Left / right balance</string>
     <string name="bpa_balance_center">Center</string>
     <string name="bpa_dac_specs">DAC hardware</string>
     <string name="open_in_ytm">Open in YouTube Music</string>
@@ -492,16 +485,28 @@
     <string name="mt_engine">Translation engine</string>
     <string name="mt_engine_off">Off</string>
     <string name="mt_engine_device">On-device translation</string>
+    <string name="lyr_translate">Translate</string>
+    <string name="lyr_translating">Translating…</string>
+    <string name="mt_failed">Couldn\'t translate these lyrics.</string>
+    <string name="mt_need_wifi">The translation model downloads on Wi-Fi. Connect to Wi-Fi, or allow other networks in Settings → Lyrics.</string>
+    <string name="mt_need_key">Enter the key for the translation engine in Settings → Lyrics.</string>
+    <string name="mt_engine_mlkit">On-device translation (ML Kit)</string>
+    <string name="mt_mlkit_wifi">Download models on Wi-Fi only</string>
+    <string name="mt_mlkit_models">Downloaded models</string>
+    <string name="mt_mlkit_delete">Delete</string>
+    <string name="mt_mlkit_delete_msg">Delete the downloaded translation models? They are downloaded again the next time lyrics need them.</string>
+    <string name="mt_mlkit_note">Google ML Kit translates inside the app, with no key and no translation service of the phone\'s own. The first time a language is needed, its model (about 30 MB) is downloaded once; after that the lyrics never leave the phone. Languages other than English are translated through English, so the wording can be stiff.</string>
     <string name="mt_key">API key</string>
     <string name="mt_key_help_deepl">Your own DeepL API key (free keys end with \":fx\"). Stored encrypted and sent only to DeepL.</string>
     <string name="mt_key_help_google">Your own Google Cloud Translation API key. Stored encrypted and sent only to Google.</string>
     <string name="mt_key_help_papago">From NAVER Cloud Platform (Papago Translation). Stored encrypted and sent only to NAVER Cloud.</string>
     <string name="mt_device_unavailable">This phone has no on-device translation service, so nothing will be translated. Choose another engine.</string>
-    <string name="mt_note">Off by default. When on, lyrics lines whose source has no translation of their own are machine-translated into the app\'s language and shown under each line. On-device translation keeps everything on the phone; DeepL, Google and Papago send the lyrics text to that service with your own key. YouTube Music\'s in-app lyrics translation has no public API, so it can\'t be used here.</string>
+    <string name="mt_note">Lyrics open without translations. The Translate button above the seek bar shows translations under each line: the source\'s own if it has them, otherwise a machine translation into the app\'s language with the engine chosen here. ML Kit and on-device translation keep everything on the phone; DeepL, Google and Papago send the lyrics text to that service with your own key. YouTube Music\'s in-app lyrics translation has no public API, so it can\'t be used here.</string>
     <string name="diag_group">Diagnostics</string>
     <string name="frame_meter">Frame measurement</string>
     <string name="frame_meter_note">Records how long each frame takes on each screen. Turn on, use the app as usual, then check the result.</string>
     <string name="frame_report">Frame measurement result</string>
+    <string name="playback_log">Playback log</string>
     <string name="diag_export">Export diagnostics</string>
     <string name="diag_export_note">Saves what YouTube Music returns for Recap, Explore and genres, plus the frame result, to the Download folder. It contains your listening data but no login information.</string>
     <string name="diag_collecting">Collecting diagnostics…</string>
@@ -520,4 +525,241 @@
     <string name="ytm_radio_of">%1$s Radio</string>
     <string name="av_audio">Song</string>
     <string name="av_video">Video</string>
+    <string name="channels">Channels</string>
+    <string name="channel_uploads">Uploads</string>
+    <string name="n_videos">%1$d videos</string>
+    <string name="recap_recent_device">Recent listening</string>
+    <string name="recap_official_app_only">The newest official Recap opens only in the YouTube Music app; YouTube refuses it to other apps. Showing what you played in this app instead.</string>
+    <string name="backup_export">Back up listening history</string>
+    <string name="backup_import">Restore listening history</string>
+    <string name="backup_note">Your Recap is built from what you play in this app, kept only on this phone. A backup saves it to Downloads as one file; restoring the same file twice adds nothing.</string>
+    <string name="backup_failed">Could not save the backup: %1$s</string>
+    <string name="backup_saved_title">Listening history backed up</string>
+    <string name="backup_imported">Restored: %1$d new plays added</string>
+    <string name="backup_import_failed">Could not restore: %1$s</string>
+    <string name="rc_albums">Albums</string>
+    <string name="rc_all_time">All time</string>
+    <string name="rc_artist_share">Share of your listening</string>
+    <string name="rc_artist_trend">Your top artists over time</string>
+    <string name="rc_artists">Artists</string>
+    <string name="rc_basics">At a glance</string>
+    <string name="rc_by_day">Day by day</string>
+    <string name="rc_by_hour">By time of day</string>
+    <string name="rc_by_month">Month by month</string>
+    <string name="rc_by_weekday">By day of the week</string>
+    <string name="rc_card_saved">Saved to Pictures/NowAndThen</string>
+    <string name="rc_completion">Songs heard to the end</string>
+    <string name="rc_concentration">Top 10 artists’ share</string>
+    <string name="rc_consistent">Most steady artist</string>
+    <string name="rc_daily_avg">Per day</string>
+    <string name="rc_days">%1$d days</string>
+    <string name="rc_days_away">back after %1$d days</string>
+    <string name="rc_days_listened">%1$d days</string>
+    <string name="rc_decades">By release decade</string>
+    <string name="rc_discovery">Discoveries</string>
+    <string name="rc_discovery_share">Time on music new to you</string>
+    <string name="rc_diversity">Variety</string>
+    <string name="rc_empty">Nothing played yet in this period. Songs you play in this app (YouTube Music and songs on this phone) show up here.</string>
+    <string name="rc_estimate_note">Part of this period comes from the older counts kept before exact recording began: they counted a song as soon as it loaded and may have dropped older months, so treat those parts as estimates.</string>
+    <string name="rc_genre_note">Estimated from each song’s main artist (MusicBrainz).</string>
+    <string name="rc_genres_consent">Genres are looked up by artist name on MusicBrainz (musicbrainz.org), one artist per second, and kept on this phone. Only artist names are sent. Release years come from YouTube Music album pages. Turn on?</string>
+    <string name="rc_genres_decades">Genres and decades</string>
+    <string name="rc_genres_off">Top genres, release decades and new-vs-old need song details from outside your listening log.</string>
+    <string name="rc_genres_turn_on">Look up genres and years</string>
+    <string name="rc_h">%1$d h</string>
+    <string name="rc_h_m">%1$d h %2$d min</string>
+    <string name="rc_in_a_row">%1$d times in a row</string>
+    <string name="rc_longest_session">Longest session</string>
+    <string name="rc_m">%1$d min</string>
+    <string name="rc_milestones">Milestones</string>
+    <string name="rc_minutes_word">minutes</string>
+    <string name="rc_monthly_artists">Top artists each month</string>
+    <string name="rc_monthly_genres">Top genres each month</string>
+    <string name="rc_most_repeated">Most replayed</string>
+    <string name="rc_ms_artists">%1$s artists heard</string>
+    <string name="rc_ms_hours">%1$s hours of music</string>
+    <string name="rc_ms_plays">%1$s plays</string>
+    <string name="rc_new_artists">New artists</string>
+    <string name="rc_new_tracks">New songs</string>
+    <string name="rc_new_vs_old">This year’s releases : older</string>
+    <string name="rc_not_yet">not yet</string>
+    <string name="rc_others">Everyone else</string>
+    <string name="rc_over_days">over %1$d days</string>
+    <string name="rc_patterns">How you listen</string>
+    <string name="rc_patterns_none">Times of day, weekdays, sessions, skips and full listens come from exact records, which start with the next song you play.</string>
+    <string name="rc_patterns_note">From exact records since %1$s. A play counts after 30 s or half the song; a skip is Next before that; a full listen is 90 %% heard.</string>
+    <string name="rc_peak_hour">Most around %1$s</string>
+    <string name="rc_peak_weekday">%1$s is your day</string>
+    <string name="rc_play_all">Play</string>
+    <string name="rc_playlist">Recap playlist</string>
+    <string name="rc_playlist_desc">Made from your Recap</string>
+    <string name="rc_playlist_note">Your top %1$d songs of this period, ready to play or keep as a playlist.</string>
+    <string name="rc_playlist_saved">Saved "%1$s"</string>
+    <string name="rc_plays">Plays</string>
+    <string name="rc_recap_of">%1$s Recap</string>
+    <string name="rc_rediscovered">Back after a long break</string>
+    <string name="rc_repeat_share">With repeat on</string>
+    <string name="rc_save_playlist">Save as playlist</string>
+    <string name="rc_scope">Counts what you play in this app (YouTube Music and songs on this phone). Exact records since %1$s.</string>
+    <string name="rc_season_label">%2$s %1$d</string>
+    <string name="rc_share_card">Share card</string>
+    <string name="rc_shuffle_share">With shuffle on</string>
+    <string name="rc_skip_rate">Skipped</string>
+    <string name="rc_story_artist_time">%1$s minutes · %2$s of your listening</string>
+    <string name="rc_story_best_new">Your best find</string>
+    <string name="rc_story_clock">and %1$s was your day</string>
+    <string name="rc_story_clock_kicker">You listened most around</string>
+    <string name="rc_story_days">That’s %1$d days %2$d hours</string>
+    <string name="rc_story_discovery_kicker">You kept finding new music</string>
+    <string name="rc_story_diversity">Variety %1$d/100 · top 10 artists %2$s</string>
+    <string name="rc_story_habits">Your listening habits</string>
+    <string name="rc_story_intro">Let’s look back at what you played.</string>
+    <string name="rc_story_intro_kicker">Your Recap</string>
+    <string name="rc_story_new_artists">artists new to you</string>
+    <string name="rc_story_new_tracks">%1$d new songs · %2$s of your time</string>
+    <string name="rc_story_persona_kicker">Your listening type</string>
+    <string name="rc_story_unique">Different songs</string>
+    <string name="rc_story_of_artists">Out of %1$d artists</string>
+    <string name="rc_story_of_songs">Out of %1$d songs</string>
+    <string name="rc_hooked_months">Month by month</string>
+    <string name="rc_hooked_songs">The songs on repeat</string>
+    <string name="rc_story_plays">%1$d plays · %2$d different songs</string>
+    <string name="rc_story_streak">days in a row</string>
+    <string name="rc_story_time_kicker">You listened for</string>
+    <string name="rc_story_top_artist">Your top artist</string>
+    <string name="rc_story_top_track">Your top song</string>
+    <string name="rc_hooked_kicker">What were you hooked on?</string>
+    <string name="rc_more_periods">More periods</string>
+    <string name="rc_fewer_periods">Fewer periods</string>
+    <string name="rc_quiz_kicker">Quick quiz</string>
+    <string name="rc_quiz_artist">Who was your top artist?</string>
+    <string name="rc_quiz_right">Right! You know yourself.</string>
+    <string name="rc_quiz_wrong">It was %1$s</string>
+    <string name="rc_bubbles_title">You listened to %1$d artists</string>
+    <string name="rc_bubbles_foot">The biggest is %1$s · %2$s of your time</string>
+    <string name="rc_compare_kicker">Compared with %1$s?</string>
+    <string name="rc_compare_more">%2$d%% more than %1$s</string>
+    <string name="rc_compare_less">%2$d%% less than %1$s</string>
+    <string-array name="rc_prev_name">
+        <item>last month</item>
+        <item>last season</item>
+        <item>last year</item>
+        <item></item>
+    </string-array>
+    <string name="rc_story_track_plays">Played %1$d times</string>
+    <string name="rc_streak">Longest streak</string>
+    <string name="rc_summary_kicker">My Recap</string>
+    <string name="rc_taste">Taste and change</string>
+    <string name="rc_taste_note">Variety is how evenly your time spreads across artists (100 = perfectly even). New songs are those released in the year you heard them.</string>
+    <string name="rc_this_app">This app</string>
+    <string name="rc_top_albums_n">Top %1$d albums</string>
+    <string name="rc_top_artists_n">Top %1$d artists</string>
+    <string name="rc_top_day">Biggest day</string>
+    <string name="rc_top_genres">Top genres</string>
+    <string name="rc_top_new_tracks">Most played since you found them</string>
+    <string name="rc_top_tracks">Top songs</string>
+    <string name="rc_top_tracks_n">Top %1$d songs</string>
+    <string name="rc_total_time">Listening time</string>
+    <string name="rc_turn_on">Turn on</string>
+    <string name="rc_unique_tracks">Different songs</string>
+    <string name="rc_watch_story">Watch</string>
+    <string name="rc_year_known">Release year known for %1$s of your listening.</string>
+    <string name="rc_year_label">%1$d</string>
+    <string name="rc_your_recap">Your Recap</string>
+    <string name="rc_ytm_playlists">YouTube Music Recap playlists</string>
+    <string name="rc_ytm_playlists_note">Recap playlists YouTube Music saved to your library earlier. They are YouTube’s own lists, separate from the figures above.</string>
+    <string-array name="rc_kinds">
+        <item>Month</item>
+        <item>Season</item>
+        <item>Year</item>
+        <item>All time</item>
+    </string-array>
+    <string-array name="rc_seasons">
+        <item>Winter</item>
+        <item>Spring</item>
+        <item>Summer</item>
+        <item>Fall</item>
+    </string-array>
+    <string-array name="rc_vs_prev">
+        <item>vs last month</item>
+        <item>vs last season</item>
+        <item>vs last year</item>
+        <item></item>
+    </string-array>
+    <string-array name="rc_weekdays">
+        <item>M</item>
+        <item>T</item>
+        <item>W</item>
+        <item>T</item>
+        <item>F</item>
+        <item>S</item>
+        <item>S</item>
+    </string-array>
+    <string-array name="rc_weekdays_long">
+        <item>Monday</item>
+        <item>Tuesday</item>
+        <item>Wednesday</item>
+        <item>Thursday</item>
+        <item>Friday</item>
+        <item>Saturday</item>
+        <item>Sunday</item>
+    </string-array>
+    <string-array name="rc_personas">
+        <item>The Replayer</item>
+        <item>The Adventurer</item>
+        <item>The One-and-Only</item>
+        <item>The Night Owl</item>
+        <item>Miracle Morning</item>
+        <item>The Omnivore</item>
+        <item>The Heavy Listener</item>
+        <item>The Trendsetter</item>
+    </string-array>
+    <string-array name="rc_persona_notes">
+        <item>When a song lands, you play it again and again.</item>
+        <item>Much of your time went to music you had never played before.</item>
+        <item>A few artists carried most of your listening.</item>
+        <item>Your music comes alive late at night.</item>
+        <item>You start the day with music.</item>
+        <item>Your time spread widely across many artists.</item>
+        <item>You spent a great deal of time with music.</item>
+        <item>You were quick to pick up brand-new releases.</item>
+    </string-array>
+    <string name="rc_genres_consent_short">Genres are looked up by artist name on MusicBrainz (only artist names are sent, one per second); release years come from YouTube Music album pages. Both are kept on this phone.</string>
+    <string name="fx_now">Now</string>
+    <string name="fx_status_ytm">On for YouTube Music (this app only)</string>
+    <string name="fx_status_drm">This song is a protected stream: effects can\'t be applied</string>
+    <string name="fx_status_failed">The web player on this phone did not accept the effects</string>
+    <string name="fx_status_waiting">Applies once playback starts</string>
+    <string name="fx_status_local">On for songs on this phone · %1$s</string>
+    <string name="fx_status_bitperfect">Off during bit-perfect USB DAC playback</string>
+    <string name="fx_headphones">Headphones</string>
+    <string name="fx_headphones_note">Headphones like speakers: a little of each side reaches the other ear, slightly later and duller, as with speakers in a room. Listen in mono: both sides play the same. YouTube Music only.</string>
+    <string name="fx_level">Volume</string>
+    <string name="fx_level_note">Even out song volume: uses the loudness YouTube measured for each song, turning loud ones down and quiet ones up (at most +6 dB). YouTube Music only.</string>
+    <string name="fx_level_now">This song: %1$s</string>
+    <string name="fx_note">The equalizer only changes this app\'s sound, never other apps or the whole phone. Used together with the phone\'s own equalizer, the two add up.</string>
+    <string name="eq_bands_title">10 bands</string>
+    <string name="eq_title_bands">10-band equalizer</string>
+    <string name="sound_original">Original</string>
+    <string name="tone_peak">Peak %1$s · %2$s</string>
+    <string name="rc_type_q">Which one are you?</string>
+    <string-array name="rc_type_hello">
+        <item>One more time!</item>
+        <item>Where to next?</item>
+        <item>Just this one for me</item>
+        <item>Still up?</item>
+        <item>Good morning!</item>
+        <item>I like it all!</item>
+        <item>Here again today</item>
+    </string-array>
+    <string name="rc_ids_title">Listener IDs</string>
+    <string name="rc_ids_entry">My listener IDs</string>
+    <string name="rc_ids_progress">%1$d of 8 collected</string>
+    <string name="rc_ids_hint">Each time a month, season or year ends, you get an ID of your listener type for it. A year\'s is the gold edition.</string>
+    <string name="rc_ids_history">History</string>
+    <string name="rc_ids_issued">Issued %1$s</string>
+    <string name="rc_ids_added">Added to your listener IDs</string>
+    <string name="rc_ids_later">You\'ll get this ID when the period ends</string>
+    <string name="rc_ids_empty">No IDs yet. You get the first one when this month ends.</string>
+    <string name="rc_rank_n">#%1$d</string>
 </resources>

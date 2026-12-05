@@ -47,9 +47,9 @@ final class Diagnostics {
                 JSONObject mg = probe(probes, "moods_and_genres", "FEmusic_moods_and_genres", true);
                 probe(probes, "explore", "FEmusic_explore", true);
                 // the Recap as the phone app sees it (the web player only gets an "update the app" notice)
-                for (String v : YouTubeMusic.ANDROID_MUSIC_VERSIONS) {
-                    JSONObject req = new JSONObject().put("context", YouTubeMusic.androidContext(v)).put("browseId", "FEmusic_listening_review");
-                    store(probes, "recap_android_" + v, YouTubeMusic.rawPost("browse?prettyPrint=false", req, true), true);
+                for (java.util.Map.Entry<String, JSONObject> c : YouTubeMusic.recapClients().entrySet()) {
+                    JSONObject req = new JSONObject().put("context", c.getValue()).put("browseId", "FEmusic_listening_review");
+                    store(probes, "recap_" + c.getKey(), YouTubeMusic.rawPost("browse?prettyPrint=false", req, true), true);
                 }
                 // the radio YouTube Music builds around the song playing now (what "Up next" is filled from)
                 Player.Track t = Player.track;
@@ -70,6 +70,7 @@ final class Diagnostics {
                 }
                 root.put("parsed", YouTubeMusic.diagSummary(recap, liked, mg, charts));
                 root.put("frames", frames);
+                root.put("playbackLog", PlaybackLog.report(m));
                 root.put("responses", probes);
             } catch (Exception e) {
                 err = String.valueOf(e);
@@ -146,5 +147,67 @@ final class Diagnostics {
                 .setNeutralButton(R.string.diag_reset, (d, w) -> FrameStats.reset())
                 .setNegativeButton(android.R.string.ok, null)
                 .show();
+    }
+
+    /** Playback event log dialog with 1-tap clipboard copy and plain-text (.txt) share for mobile chat. */
+    static void showPlaybackLog(MainActivity m) {
+        final String text = PlaybackLog.report(m);
+        android.widget.ScrollView sv = new android.widget.ScrollView(m);
+        android.widget.TextView tv = new android.widget.TextView(m);
+        tv.setText(text);
+        tv.setTextSize(11.5f);
+        tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+        tv.setTextIsSelectable(true);
+        int pad = Ui.dp(18);
+        tv.setPadding(pad, Ui.dp(12), pad, Ui.dp(12));
+        sv.addView(tv);
+        sv.post(() -> sv.fullScroll(android.view.View.FOCUS_DOWN));
+        new AlertDialog.Builder(m)
+                .setTitle(R.string.playback_log)
+                .setView(sv)
+                .setPositiveButton(R.string.diag_copy, (d, w) -> {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager) m.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("playback_log", text));
+                    Toast.makeText(m, R.string.diag_copied, Toast.LENGTH_SHORT).show();
+                })
+                .setNeutralButton(R.string.diag_share, (d, w) -> sharePlaybackLogTxt(m, text))
+                .setNegativeButton(R.string.diag_reset, (d, w) -> {
+                    PlaybackLog.clear(m);
+                    Toast.makeText(m, R.string.diag_reset, Toast.LENGTH_SHORT).show();
+                })
+                .show();
+    }
+
+    private static void sharePlaybackLogTxt(MainActivity m, String text) {
+        YouTubeMusic.IO.execute(() -> {
+            final String name = "prism-playback-log-" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date()) + ".txt";
+            Uri uri = null;
+            try {
+                ContentValues v = new ContentValues();
+                v.put(MediaStore.Downloads.DISPLAY_NAME, name);
+                v.put(MediaStore.Downloads.MIME_TYPE, "text/plain");
+                v.put(MediaStore.Downloads.RELATIVE_PATH, "Download/");
+                uri = m.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                if (uri != null) {
+                    try (OutputStream os = m.getContentResolver().openOutputStream(uri)) {
+                        os.write(text.getBytes(StandardCharsets.UTF_8));
+                    }
+                }
+            } catch (Throwable ignored) {}
+            final Uri saved = uri;
+            m.runOnUiThread(() -> {
+                if (m.isFinishing()) return;
+                Intent i = new Intent(Intent.ACTION_SEND);
+                i.setType("text/plain");
+                if (saved != null) {
+                    i.putExtra(Intent.EXTRA_STREAM, saved);
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    Toast.makeText(m, m.getString(R.string.diag_saved_msg, name), Toast.LENGTH_SHORT).show();
+                } else {
+                    i.putExtra(Intent.EXTRA_TEXT, text);
+                }
+                m.startActivity(Intent.createChooser(i, name));
+            });
+        });
     }
 }

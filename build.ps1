@@ -1,5 +1,9 @@
 $ErrorActionPreference = "Stop"
 
+# music-prototype: the app now needs the libraries in deps/mlkit.lock (ML Kit translation), which only build.sh
+# fetches and links. Build with build.sh (Linux or WSL).
+throw "This build needs the ML Kit libraries (deps/mlkit.lock). Use build.sh on Linux or WSL."
+
 # Pure Java + aapt2/d8 build (no Gradle), same toolchain as OneUI_Viewer_Android.
 $ProjectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $DistDir = Join-Path $ProjectRoot "dist"

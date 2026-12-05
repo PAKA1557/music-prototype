@@ -26,7 +26,7 @@ PRISM_KEEP="$W/app" ANDROID_SDK="$SDK" "$ROOT/build.sh" >/dev/null
 mkdir -p cfg/com/android/tools out tc
 printf 'android_merged_manifest=%s\nandroid_resource_apk=%s\nandroid_custom_package=com.oneuibook.prism\n' \
   "$ROOT/app/src/main/AndroidManifest.xml" "$W/app/res.apk" > cfg/com/android/tools/test_config.properties
-LIBS="$(ls deps/*.jar | tr '\n' ':')$(ls aar/*/classes.jar | tr '\n' ':')"
+LIBS="$(ls deps/*.jar | tr '\n' ':')$(ls aar/*/classes.jar | tr '\n' ':')$(cat app/libs.txt):"
 javac -nowarn -encoding UTF-8 -cp "app/classes:$SDK/platforms/android-35/android.jar:$LIBS" -d tc "$ROOT"/tests/ui/*.java
 for T in ${1:-ParseTest PrismUiTest}; do
   java --add-opens=java.base/java.io=ALL-UNNAMED -Drobolectric.offline=true -Drobolectric.dependency.dir="$W/rdeps" \

@@ -104,6 +104,21 @@ public class PrismUiTest {
             a.push(new Pages.RecapPage(a, 1)); idle(1500);
             shot(a, "m4_recap_ytm");
             a.pop(); idle(600);
+            // 3b) lyrics translation with ML Kit: engine in the list, its Wi-Fi switch and model row on the lyrics page
+            assertTrue("ML Kit engine offered", java.util.Arrays.asList(LyricsTranslate.ENGINES).contains(LyricsTranslate.MLKIT));
+            assertEquals("기기 내 번역 (ML Kit)", LyricsTranslate.engineName(a, LyricsTranslate.MLKIT));
+            assertTrue("ML Kit needs no key", LyricsTranslate.ready(a, LyricsTranslate.MLKIT));
+            MainActivity.prefs(a).edit().putString(LyricsTranslate.PREF_ENGINE, LyricsTranslate.MLKIT).commit();
+            a.push(new Settings.LyricsPage(a)); idle(1000);
+            a.currentPage().scroll.scrollTo(0, 100000); idle(400);
+            assertTrue("model download Wi-Fi switch", hasText(a.root, a.getString(R.string.mt_mlkit_wifi)));
+            assertNotNull("downloaded models row", findClickableWithText(a.root, a.getString(R.string.mt_mlkit_models)));
+            assertTrue("ML Kit note", hasText(a.root, a.getString(R.string.mt_mlkit_note)));
+            shot(a, "m4b_lyrics_mlkit");
+            a.pop(); idle(600);
+            MainActivity.prefs(a).edit().remove(LyricsTranslate.PREF_ENGINE).commit();
+            assertEquals("ML Kit is the default engine", LyricsTranslate.MLKIT, LyricsTranslate.engine(a));
+
             a.push(new Settings.AboutPage(a)); idle(1000);
             assertNotNull("frame measurement row", findClickableWithText(a.root, a.getString(R.string.frame_report)));
             assertNotNull("diagnostics export row", findClickableWithText(a.root, a.getString(R.string.diag_export)));
@@ -762,31 +777,42 @@ public class PrismUiTest {
             idle(600);
             assertTrue("cover tap opens lyrics or queue", panelF.getInt(a.np) != 0);
             a.np.syncVolumeNow();
+
+            // (d) mod: lyrics open without translations; the translate button above the seek bar shows them
+            java.lang.reflect.Method setPanelM = NowPlaying.class.getDeclaredMethod("setPanel", int.class);
+            setPanelM.setAccessible(true);
+            setPanelM.invoke(a.np, 1); idle(600);
+            java.lang.reflect.Field lyrF = NowPlaying.class.getDeclaredField("lyrics");
+            lyrF.setAccessible(true);
+            Object lv = lyrF.get(a.np);
+            Lyrics.Result jr = Lyrics.parse("[00:01.00]夜に駆ける君の声\n[00:05.00]消えないで今も\n[00:09.00]ずっと待ってる", "");
+            String[] ko = {"밤을 달리는 너의 목소리", "사라지지 마 지금도", "계속 기다리고 있어"};
+            for (int i = 0; i < jr.lines.size(); i++) jr.lines.get(i).trans = ko[i];
+            lv.getClass().getDeclaredMethod("set", Lyrics.Result.class, String.class).invoke(lv, jr, "");
+            lv.getClass().getDeclaredField("trackId").set(lv, "fixture-ja");
+            java.lang.reflect.Method syncM = NowPlaying.class.getDeclaredMethod("syncTransBtn");
+            syncM.setAccessible(true);
+            NowPlaying.showTrans = false;
+            syncM.invoke(a.np);
+            java.lang.reflect.Field tbF = NowPlaying.class.getDeclaredField("transBtn");
+            tbF.setAccessible(true);
+            View tb = (View) tbF.get(a.np);
+            assertEquals("translate button shown for foreign lyrics", View.VISIBLE, tb.getVisibility());
+            java.lang.reflect.Field tlF = lv.getClass().getDeclaredField("transLayouts");
+            tlF.setAccessible(true);
+            ((View) lv).invalidate(); idle(100);
+            assertTrue("no translation lines before the tap", ((java.util.List<?>) tlF.get(lv)).stream().allMatch(java.util.Objects::isNull));
+            shot(a, "m5a_lyrics_translate_off");
+            tb.performClick(); idle(150);
+            assertTrue("translate on", NowPlaying.showTrans);
+            assertTrue("translation lines after the tap", ((java.util.List<?>) tlF.get(lv)).stream().anyMatch(java.util.Objects::nonNull));
+            shot(a, "m5b_lyrics_translate_on");
+            tb.performClick(); idle(150);
+            assertTrue("translate off again", !NowPlaying.showTrans);
         } catch (Exception e) { throw new RuntimeException(e); }
         a.np.close(); idle(600);
 
         // [9] 9.5.5 regression checks:
-        // (a) NPU audio enhancer SoC gate: Snapdragon 8 Gen 2+ / Dimensity 8400·9300+ / Exynos 2400+ / Tensor G4+
-        assertTrue("SM8550 supported", NpuAudio.isSupportedSoc("SM8550"));
-        assertTrue("SM8650 supported", NpuAudio.isSupportedSoc("SM8650"));
-        assertTrue("SM8750 supported", NpuAudio.isSupportedSoc("SM8750"));
-        assertTrue("SM8850 supported", NpuAudio.isSupportedSoc("SM8850"));
-        assertTrue("MT6899 supported", NpuAudio.isSupportedSoc("MT6899"));
-        assertTrue("MT6989 supported", NpuAudio.isSupportedSoc("MT6989"));
-        assertTrue("MT6991 supported", NpuAudio.isSupportedSoc("MT6991"));
-        assertTrue("Dimensity 9400 supported", NpuAudio.isSupportedSoc("MediaTek Dimensity 9400"));
-        assertTrue("S5E9945 supported", NpuAudio.isSupportedSoc("S5E9945"));
-        assertTrue("Exynos 2400 supported", NpuAudio.isSupportedSoc("Exynos 2400"));
-        assertTrue("S5E9955 supported", NpuAudio.isSupportedSoc("S5E9955"));
-        assertTrue("Exynos 2500 supported", NpuAudio.isSupportedSoc("Samsung Exynos 2500"));
-        assertTrue("GS401 supported", NpuAudio.isSupportedSoc("GS401"));
-        assertTrue("GS501 supported", NpuAudio.isSupportedSoc("GS501"));
-        assertTrue("SM8450 rejected", !NpuAudio.isSupportedSoc("SM8450"));
-        assertTrue("MT6985 rejected", !NpuAudio.isSupportedSoc("MT6985"));
-        assertTrue("S5E9925 rejected", !NpuAudio.isSupportedSoc("S5E9925"));
-        assertTrue("Exynos 2200 rejected", !NpuAudio.isSupportedSoc("Exynos 2200"));
-        assertTrue("GS301 rejected", !NpuAudio.isSupportedSoc("GS301"));
-
         // (b) Spotify scopes include playlist-modify-public and playlist-modify-private
         assertTrue("playlist-modify-public scope", Spotify.SCOPES.contains("playlist-modify-public"));
         assertTrue("playlist-modify-private scope", Spotify.SCOPES.contains("playlist-modify-private"));
@@ -833,42 +859,22 @@ public class PrismUiTest {
         assertEquals("Third-party earbuds icon", Icons.EARBUDS, AudioInfo.deviceIconForName("AirPods Pro", true, false, false));
         assertEquals("USB DAC icon", Icons.DAC, AudioInfo.deviceIconForName("FiiO KA13", false, true, false));
 
-        // Friendly SoC marketing names & exact 27 supported chipsets check (9.5.31: + Dimensity 8500 / 8600) (including MT6993M for Dimensity 9600M)
-        assertEquals("27 supported chipsets", 27, NpuAudio.SUPPORTED_CHIPS.length);
-        for (NpuAudio.ChipSpec cs : NpuAudio.SUPPORTED_CHIPS) {
-            assertTrue("chip supported: " + cs.id, NpuAudio.isSupportedSoc(cs.id));
-        }
-        assertEquals("스냅드래곤 8 2세대", NpuAudio.friendlySocName(app, "SM8550"));
-        assertEquals("스냅드래곤 8 3세대", NpuAudio.friendlySocName(app, "SM8650"));
-        assertEquals("스냅드래곤 8 엘리트 5세대", NpuAudio.friendlySocName(app, "SM8850"));
-        assertEquals("스냅드래곤 8 엘리트", NpuAudio.friendlySocName(app, "SM8750"));
-        assertEquals("디멘시티 9300", NpuAudio.friendlySocName(app, "MT6989"));
-        assertEquals("디멘시티 9400", NpuAudio.friendlySocName(app, "MT6991"));
-        assertEquals("디멘시티 9400+", NpuAudio.friendlySocName(app, "MT6991Z"));
-        assertEquals("디멘시티 9500", NpuAudio.friendlySocName(app, "MT6993"));
-        assertEquals("디멘시티 9500s", NpuAudio.friendlySocName(app, "MT6991W"));
-        assertEquals("디멘시티 9600 프로", NpuAudio.friendlySocName(app, "MT6995"));
-        assertEquals("디멘시티 9600M", NpuAudio.friendlySocName(app, "MT6993M"));
-        assertEquals("엑시노스 2400", NpuAudio.friendlySocName(app, "S5E9945"));
-        assertEquals("엑시노스 2500", NpuAudio.friendlySocName(app, "S5E9955"));
-        assertEquals("구글 텐서 G5", NpuAudio.friendlySocName(app, "GS501"));
-
         // [11] 9.5.8 regression checks: artist follow scope, lyrics [offset:] & version filter & ko translation check, real-time NPU A/B & params
         assertTrue("user-follow-modify scope", Spotify.SCOPES.contains("user-follow-modify"));
         Lyrics.Result offLrc = Lyrics.parse("[offset:+500]\n[00:02.00]Hello world", "");
         assertTrue("LRC offset applied", offLrc != null && offLrc.synced && offLrc.lines.size() == 1 && offLrc.lines.get(0).time == 1500L);
         assertTrue("live mismatch filtered", Lyrics.isVersionMismatch("Supernova", "Supernova (Live at Tokyo Dome)"));
         assertTrue("exact match allowed", !Lyrics.isVersionMismatch("Supernova", "Supernova"));
-        NpuAudio.setParam(app, NpuAudio.PREF_SPACE, 68);
-        NpuAudio.setParam(app, NpuAudio.PREF_BASS, 62);
-        NpuAudio.setHarmonics(app, "tube");
-        assertEquals(68, NpuAudio.space(app));
-        assertEquals(62, NpuAudio.bass(app));
-        assertEquals("tube", NpuAudio.harmonics(app));
-        NpuAudio.setBypassHold(app, true);
-        assertTrue("bypass hold active", NpuAudio.bypassHold);
-        NpuAudio.setBypassHold(app, false);
-        assertTrue("bypass hold released", !NpuAudio.bypassHold);
+        Tone.setParam(app, Tone.PREF_SPACE, 68);
+        Tone.setParam(app, Tone.PREF_BASS, 62);
+        Tone.setHarmonics(app, "tube");
+        assertEquals(68, Tone.space(app));
+        assertEquals(62, Tone.bass(app));
+        assertEquals("tube", Tone.harmonics(app));
+        Tone.setBypassHold(app, true);
+        assertTrue("bypass hold active", Tone.bypassHold);
+        Tone.setBypassHold(app, false);
+        assertTrue("bypass hold released", !Tone.bypassHold);
 
         // [12] 9.5.8 hotfix regression checks:
         // (a) Dual-language LRC native Korean subtitle split (no machine translation) + 6 selectable lyric providers
@@ -892,16 +898,6 @@ public class PrismUiTest {
         buds3Spec.deviceName = "지호의 버즈3 프로"; buds3Spec.bits = 24; buds3Spec.khz = 96f; buds3Spec.codec = "";
         AudioInfo.resolveBluetoothCodec(buds3Spec, true, "지호의 버즈3 프로", true, false);
         assertEquals("Korean Buds3 Pro resolved as SSC-UHQ", "SSC-UHQ", buds3Spec.codec);
-
-        // (b2) ChipArtView keeps full alpha=255 across repeated draws (background->foreground regression)
-        NpuAudio.ChipArtView chipV = new NpuAudio.ChipArtView(a, NpuAudio.SUPPORTED_CHIPS[1], "SM8850");
-        chipV.measure(View.MeasureSpec.makeMeasureSpec(128, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(128, View.MeasureSpec.EXACTLY));
-        chipV.layout(0, 0, 128, 128);
-        Bitmap c1 = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888);
-        Bitmap c2 = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888);
-        chipV.draw(new Canvas(c1));
-        chipV.draw(new Canvas(c2));
-        assertEquals("ChipArtView 2nd draw pixel matches 1st draw (no alpha fade)", c1.getPixel(64, 64), c2.getPixel(64, 64));
 
         // (b3) Render enlarged Galaxy Buds 2 / Buds Live / Buds 3 / Buds 4 / Buds On icons side-by-side for visual check
         Bitmap budsPrev = Bitmap.createBitmap(1480, 340, Bitmap.Config.ARGB_8888);
@@ -988,9 +984,7 @@ public class PrismUiTest {
         a.pop(); idle(300);
 
         // Capture Bit-Perfect Assist (with chipset art) + Supported Chipsets 15-chip list + Gold / Blue / Master player effects
-        NpuAudio.testSupportedOverride = Boolean.TRUE;
-        NpuAudio.testSocOverride = "SM8850";
-        NpuAudio.setEnabled(app, true);
+        Tone.setEnabled(app, true);
         AudioInfo.OutputSpec mockSpec = new AudioInfo.OutputSpec();
         mockSpec.deviceName = "Galaxy Buds3 Pro";
         mockSpec.codec = "SSC-UHQ";
@@ -1000,11 +994,8 @@ public class PrismUiTest {
         mockSpec.isBt = true;
         AudioInfo.testSpec = mockSpec;
 
-        a.push(new Settings.BitPerfectAssistPage(a)); idle(600);
-        shot(a, "74_bitperfect_assist");
-        a.push(new Settings.SupportedChipsetsPage(a)); idle(600);
-        shot(a, "79_supported_chipsets");
-        a.pop(); idle(300);
+        a.push(new Settings.EqualizerPage(a)); idle(600);
+        shot(a, "74_equalizer");
         a.pop(); idle(400);
 
         // 3 conditions Master exclusive effect (Assist + 24bit + 96kHz) + animated luxury backdrop
@@ -1014,7 +1005,7 @@ public class PrismUiTest {
         shot(a, "76_player_hires_master");
 
         // 2 conditions Luminous Blue glow effect (Assist off, 24bit + 96kHz SSC-UHQ)
-        NpuAudio.setEnabled(app, false);
+        Tone.setEnabled(app, false);
         for (Runnable r : new java.util.ArrayList<>(Player.listeners)) r.run();
         idle(400);
         shot(a, "77_player_hires_blue");
@@ -1246,14 +1237,6 @@ public class PrismUiTest {
         assertTrue("Integer-multiple bit-perfect beats direct USB", sMult > sDirect);
         assertTrue("Direct Hi-Res USB fallback has positive score", sDirect > 0);
 
-        // (6) Updater release notes Markdown formatter strips raw syntax cleanly
-        CharSequence fmtNotes = Updater.formatReleaseNotes("### What's New\n- **Bold** item with `code` and [Link](https://example.com)\n---\n* Second item");
-        String fmtStr = fmtNotes.toString();
-        assertTrue("No raw ###", !fmtStr.contains("###"));
-        assertTrue("No raw **", !fmtStr.contains("**"));
-        assertTrue("No raw backticks", !fmtStr.contains("`"));
-        assertTrue("No raw markdown link syntax", !fmtStr.contains("]("));
-        assertTrue("Bullet converted cleanly", fmtStr.contains("•  Bold item with code and Link"));
 
         // (8) Multi-device Spotify Connect naming
         assertEquals("Prism (Galaxy S25 Ultra)", SpotifyWeb.formatConnectName("Galaxy S25 Ultra"));
@@ -1299,17 +1282,6 @@ public class PrismUiTest {
         MainActivity.prefs(app).edit().putBoolean("aod_auto_bright", false).commit();
         a.aod.closeImmediate();
 
-        // (10) All 24 released chipsets (13 existing + 10 newly added; Exynos 2700 unreleased) have official front drawable resources
-        int withArt = 0;
-        for (NpuAudio.ChipSpec cs : NpuAudio.SUPPORTED_CHIPS) {
-            if ("S5E9975".equals(cs.id) || "MT6899Z".equals(cs.id) || "D8600".equals(cs.id)) continue;   // 9.5.31: no official art yet (generated badge)
-            assertTrue("Official chip drawable present for " + cs.id, cs.drawableRes != 0);
-            android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeResource(app.getResources(), cs.drawableRes);
-            assertNotNull("Decoded bitmap for " + cs.id, bmp);
-            bmp.recycle();
-            withArt++;
-        }
-        assertEquals("24 released chipsets have official front artwork", 24, withArt);
 
         // (2)(4)(5) Visual verification shots: G-style Home (logged in), G-style Player with Hi-Res badge (verify zero overlap!), G-style Tablet with sidebar
         Ui.gStyle = true;
@@ -1452,11 +1424,9 @@ public class PrismUiTest {
             ya.pop(); idle(250);
 
             // (8) Overhauled Bit-Perfect Assist screen + (5) Kyant0 LiquidToggle GIF
-            NpuAudio.testSupportedOverride = Boolean.TRUE;
-            NpuAudio.testSocOverride = "SM8850";
-            MainActivity.prefs(app).edit().putBoolean(NpuAudio.PREF_ON, true).commit();
-            ya.push(new Settings.BitPerfectAssistPage(ya)); idle(600);
-            shot(ya, "94_bitperfect_assist_9517");
+            MainActivity.prefs(app).edit().putBoolean(Tone.PREF_ON, true).commit();
+            ya.push(new Settings.EqualizerPage(ya)); idle(600);
+            shot(ya, "94_equalizer");
             ya.pop(); idle(250);
 
             // Capture standalone Kyant0 LiquidToggle animation GIF (off -> pressed refractive glass -> on)
@@ -1491,8 +1461,6 @@ public class PrismUiTest {
         }
 
         AudioInfo.testSpec = null;
-        NpuAudio.testSupportedOverride = null;
-        NpuAudio.testSocOverride = null;
 
         // restore defaults
         Ui.gStyle = false;
@@ -1763,11 +1731,6 @@ public class PrismUiTest {
         assertTrue(!YouTubeMusic.isTrustedGoogleOrYouTubeUrl("http://music.youtube.com/"));
         assertTrue(!YouTubeMusic.isTrustedGoogleOrYouTubeUrl("https://evil.example.com/phish"));
 
-        // 5. Updater GitHub Releases HTTPS allowlist
-        assertTrue(Updater.isTrustedReleaseUrl("https://github.com/Bundelldebug/prism-music-android/releases/download/v9.5.28/PrismMusic_Android.apk"));
-        assertTrue(Updater.isTrustedReleaseUrl("https://objects.githubusercontent.com/release/PrismMusic_Android.apk"));
-        assertTrue(!Updater.isTrustedReleaseUrl("http://github.com/Bundelldebug/prism-music-android/releases/download/v9.5.28/PrismMusic_Android.apk"));
-        assertTrue(!Updater.isTrustedReleaseUrl("https://evil.example.com/PrismMusic_Android.apk"));
     }
 
     @Test public void prism9530FeaturesAndRegressions() throws Exception {
@@ -1954,26 +1917,6 @@ public class PrismUiTest {
     }
 
     @Test public void prism9531Fixes() throws Exception {
-        // 5) new version names after 9.5.31: "9.5 A1A1", counted from the right
-        assertEquals("9.5 A1A1", Updater.nextVersion("9.5.31"));
-        assertEquals("9.5 A1A2", Updater.nextVersion("9.5 A1A1"));
-        assertEquals("9.5 A1B1", Updater.nextVersion("9.5 A1A9"));
-        assertEquals("9.5 A2A1", Updater.nextVersion("9.5 A1Z9"));
-        assertEquals("9.5 B1A1", Updater.nextVersion("9.5 A9Z9"));
-        assertEquals(null, Updater.nextVersion("9.5 Z9Z9"));
-        assertTrue(Updater.newer("9.5.31", "9.5.30"));
-        assertTrue(Updater.newer("9.5 A1A1", "9.5.31"));
-        assertTrue(!Updater.newer("9.5.31", "9.5 A1A1"));
-        assertTrue(Updater.newer("v9.5-A1B1", "9.5 A1A9"));
-        assertTrue(Updater.newer("9.5_A2A1", "9.5 A1Z9"));
-        assertTrue(Updater.newer("9.5.B1A1", "9.5 A9Z9"));
-        assertTrue(!Updater.newer("9.5 A1A1", "9.5 A1A1"));
-        assertTrue(!Updater.newer("9.5.29", "9.5.31"));
-        assertEquals("9.5 A1A2", Updater.displayVersion("v9.5-a1a2"));
-        assertEquals("9.5.31", Updater.displayVersion("v9.5.31"));
-        // the whole sequence is strictly increasing
-        String v = "9.5.31";
-        for (int i = 0; i < 3000; i++) { String n = Updater.nextVersion(v); if (n == null) break; assertTrue(n + " > " + v, Updater.newer(n, v)); v = n; }
 
         // 2) Namuwiki: only the song's own article; page chrome / recommendations are not lyrics
         String good = "<html><head><title>Supernova(aespa) - 나무위키</title></head><body>aespa 작사 작곡 발매</body></html>";
@@ -2016,33 +1959,13 @@ public class PrismUiTest {
         assertEquals(2, reloads[0]);
         Lyrics.onCleared = null;
 
-        // 3) chipsets: Dimensity 8500 / 8600 added, grouped by model number
-        assertEquals("Dimensity 8500", NpuAudio.matchChipSpec("MT6899Z").nameEn);
-        assertEquals("Dimensity 8400", NpuAudio.matchChipSpec("MT6899").nameEn);
-        assertEquals("Dimensity 8600", NpuAudio.matchChipSpec("MediaTek Dimensity 8600").nameEn);
-        assertEquals("Dimensity 9400+", NpuAudio.matchChipSpec("MT6991Z").nameEn);
-        assertEquals("Snapdragon 8 Elite Gen 5 V", NpuAudio.matchChipSpec("SM8850-1").nameEn);
-        java.util.List<String> mt6991 = null;
-        for (java.util.List<NpuAudio.ChipSpec> fam : NpuAudio.chipFamilies(NpuAudio.VENDOR_MEDIATEK)) {
-            if ("MT6991".equals(fam.get(0).family())) { mt6991 = new java.util.ArrayList<>(); for (NpuAudio.ChipSpec cs : fam) mt6991.add(cs.nameEn); }
-            if ("MT6899".equals(fam.get(0).family())) assertEquals(2, fam.size());
-        }
-        assertEquals(java.util.Arrays.asList("Dimensity 9400", "Dimensity 9400+", "Dimensity 9500s"), mt6991);
-
         MainActivity a = launch("w411dp-h891dp-xxhdpi").get();
-        NpuAudio.testSocOverride = "MT6991Z";
-        a.push(new Settings.SupportedChipsetsPage(a)); idle(600);
-        shot(a, "9531a_supported_chipsets");
-        android.widget.ScrollView sv = findScroll(a.getWindow().getDecorView());
-        if (sv != null) { sv.scrollTo(0, Ui.dp(700)); idle(200); shot(a, "9531b_supported_chipsets_mediatek"); }
-        a.pop(); idle(250);
-        NpuAudio.testSocOverride = null;
 
         // lyrics settings: providers incl. Musixmatch / Namuwiki, the provider asked first, translation engine
         MainActivity.prefs(a).edit().putBoolean(Lyrics.providerPrefKey(Lyrics.SRC_NAMU), true)
                 .putString(Lyrics.PREF_PRIORITY, Lyrics.SRC_NAMU).putString(LyricsTranslate.PREF_ENGINE, LyricsTranslate.DEEPL).commit();
         assertEquals(Lyrics.SRC_NAMU, Lyrics.priority(a));
-        assertTrue(LyricsTranslate.enabled(a));
+        assertEquals(LyricsTranslate.DEEPL, LyricsTranslate.engine(a));
         a.push(new Settings.LyricsPage(a)); idle(600);
         shot(a, "9531d_lyrics_settings");
         android.widget.ScrollView lsv = findScroll(a.getWindow().getDecorView());
