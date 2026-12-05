@@ -324,6 +324,8 @@
     <string name="lyrics_from">Lyrics: %1$s</string>
     <string name="lyrics_source_usual">source\'s usual %1$s</string>
     <string name="lyrics_sync_offset">Sync offset</string>
+    <string name="lyrics_sync_snapped">Synced lyrics to this line (%1$s)</string>
+    <string name="lyrics_sync_reset">Reset sync offset (0.00s)</string>
     <string name="lyrics_bt_timing">Bluetooth timing (all songs)</string>
     <string name="lyrics_ko_trans">Show Korean subtitle track</string>
     <string name="lyrics_ko_trans_note">Displays native Korean subtitle tracks embedded in lyric sources under non-Korean lyrics (no machine translation).</string>

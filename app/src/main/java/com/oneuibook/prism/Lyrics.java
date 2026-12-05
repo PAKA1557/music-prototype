@@ -38,6 +38,7 @@ final class Lyrics {
     static final String PREF_KO_TRANS = "lyrics_ko_trans";
     static final String PREF_NAMUWIKI = "lyrics_namuwiki";
 
+    static final String SRC_YTM = "ytm";
     static final String SRC_LRCLIB = "lrclib";
     static final String SRC_NETEASE = "netease";
     static final String SRC_QQ = "qq";
@@ -47,9 +48,9 @@ final class Lyrics {
     static final String SRC_MUSIXMATCH = "musixmatch";
     static final String SRC_NAMU = "namuwiki";
 
-    // 9.5.31: Musixmatch added; Namuwiki is now one of the providers (a toggle in the list, off by default)
-    static final String[] PROVIDER_IDS = {SRC_LRCLIB, SRC_NETEASE, SRC_QQ, SRC_KUGOU, SRC_SIMPMUSIC, SRC_MUSIXMATCH, SRC_NAMU, SRC_LYRICSOVH};
-    static final String[] PROVIDER_NAMES = {"LRCLIB", "NetEase Cloud Music", "QQ Music", "Kugou Lyrics", "SimpMusic Lyrics", "Musixmatch", "나무위키", "lyrics.ovh"};
+    // v308: YouTube Music native timedLyricsModel first (videoId-exact sync); Namuwiki remains opt-in
+    static final String[] PROVIDER_IDS = {SRC_YTM, SRC_LRCLIB, SRC_NETEASE, SRC_QQ, SRC_KUGOU, SRC_SIMPMUSIC, SRC_MUSIXMATCH, SRC_NAMU, SRC_LYRICSOVH};
+    static final String[] PROVIDER_NAMES = {"YouTube Music", "LRCLIB", "NetEase Cloud Music", "QQ Music", "Kugou Lyrics", "SimpMusic Lyrics", "Musixmatch", "나무위키", "lyrics.ovh"};
 
     /** "auto" (the order above) or a provider id that is asked first. Replaces 9.5.30's "Namuwiki first" switch. */
     static final String PREF_PRIORITY = "lyrics_priority";
@@ -110,7 +111,7 @@ final class Lyrics {
         synchronized (CACHE) { CACHE.clear(); MISSING.clear(); generation++; }
         Context ctx = c != null ? c : Img.appContext;
         if (ctx != null) {
-            for (String dirName : new String[]{"lyrics_v4", "lyrics_v5", "lyrics_v6", "lyrics_v7", "lyrics_v8", "lyrics_v9", "lyrics_v10"}) {
+            for (String dirName : new String[]{"lyrics_v4", "lyrics_v5", "lyrics_v6", "lyrics_v7", "lyrics_v8", "lyrics_v9", "lyrics_v10", "lyrics_v11"}) {
                 File d = new File(ctx.getCacheDir(), dirName);
                 File[] fs = d.listFiles();
                 if (fs != null) for (File f : fs) f.delete();
@@ -300,9 +301,15 @@ final class Lyrics {
 
     static void setSyncOffsetMs(Context c, String trackId, long ms) {
         if (c == null || trackId == null) return;
-        long v = Math.max(-5000L, Math.min(5000L, ms));
+        long v = Math.max(-10000L, Math.min(10000L, ms));
         MainActivity.prefs(c).edit().putLong("lyr_off_" + trackId, v).apply();
-        learnSourceOffset(c, trackId, v);
+        // Only learn systematic source bias (<= 2.5s); huge per-track MV intro offsets stay track-local.
+        if (Math.abs(v) <= 2500L) learnSourceOffset(c, trackId, v);
+    }
+
+    static void clearSyncOffset(Context c, String trackId) {
+        if (c == null || trackId == null) return;
+        MainActivity.prefs(c).edit().remove("lyr_off_" + trackId).apply();
     }
 
     private static boolean missingNow(String id) {
@@ -459,14 +466,16 @@ final class Lyrics {
     /** One provider only (for "ask this one first"). */
     private static Result lookupOne(Context c, Player.Track t, String id, boolean wantKoSub) {
         String artist = primaryArtist(t.artist), name = t.name == null ? "" : t.name.trim(), clean = cleanTitle(name);
+        String ytmVid = ytmVideoId(t);
         Result r = null;
         try {
             switch (id) {
+                case SRC_YTM: r = lookupYtm(ytmVid); break;
                 case SRC_LRCLIB: r = lookupLrclib(artist, name, clean, t.album, t.duration / 1000L); break;
                 case SRC_NETEASE: r = lookupNetEase(artist, name, clean, t.duration, wantKoSub); break;
                 case SRC_QQ: r = lookupQqMusic(artist, name, clean, t.duration, wantKoSub); break;
                 case SRC_KUGOU: r = lookupKugou(artist, clean, t.duration); break;
-                case SRC_SIMPMUSIC: r = lookupSimpMusic(artist, name, clean, t.duration); break;
+                case SRC_SIMPMUSIC: r = lookupSimpMusic(ytmVid, artist, name, clean, t.duration); break;
                 case SRC_MUSIXMATCH: r = lookupMusixmatch(c, artist, clean, t.duration); break;
                 case SRC_LYRICSOVH: r = lookupLyricsOvh(artist, clean); break;
                 default: return null;
@@ -475,6 +484,135 @@ final class Lyrics {
         if (r == null) return null;
         if (wantKoSub) extractDualKoreanLines(r);
         return finish(r, t.duration, wantKoSub);
+    }
+
+    /** Extracts the 11-char YouTube videoId when {@code t} is a YouTube Music track, or empty string otherwise. */
+    static String ytmVideoId(Player.Track t) {
+        if (t == null) return "";
+        if (YouTubeMusic.isYtm(t)) return YouTubeMusic.sanitizeVideoId(YouTubeMusic.videoIdOf(t.uri));
+        return "";
+    }
+
+    // ---- Provider 0: YouTube Music native timedLyricsModel (videoId-exact sync!) ----
+    private static Result lookupYtm(String videoId) {
+        if (videoId == null || videoId.isEmpty()) return null;
+        try {
+            JSONObject res = YouTubeMusic.fetchTimedLyricsSync(videoId);
+            return parseYtmTimedLyrics(res);
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    /**
+     * Parses YouTube Music's {@code /browse} response for an {@code MPLYt...} lyrics tab.
+     * Supports {@code timedLyricsModel.lyricsData.timedLyricsData[]} (exact videoId-timed start/end cues)
+     * and falls back to untimed {@code musicDescriptionShelfRenderer.description}.
+     */
+    static Result parseYtmTimedLyrics(JSONObject root) {
+        if (root == null) return null;
+        JSONArray timedArr = findFirstJsonArray(root, "timedLyricsData");
+        if (timedArr != null && timedArr.length() > 0) {
+            Result r = new Result();
+            for (int i = 0; i < timedArr.length(); i++) {
+                JSONObject item = timedArr.optJSONObject(i);
+                if (item == null) continue;
+                String line = item.optString("lyricLine", "").trim();
+                JSONObject cue = item.optJSONObject("cueRange");
+                if (cue == null) continue;
+                long start = parseCueMs(cue.opt("startTimeMilliseconds"));
+                long end = parseCueMs(cue.opt("endTimeMilliseconds"));
+                if (start < 0) continue;
+                if (line.isEmpty()) {
+                    // Explicit blank interlude cue closes the previous line cleanly
+                    if (!r.lines.isEmpty()) {
+                        Line prev = r.lines.get(r.lines.size() - 1);
+                        if (!prev.explicitEnd && start > prev.time + 300L) {
+                            prev.endTime = start;
+                            prev.explicitEnd = true;
+                        }
+                    }
+                    continue;
+                }
+                r.lines.add(new Line(start, end > start ? end : 0L, line, null, null));
+            }
+            if (!r.lines.isEmpty()) {
+                r.lines.sort((a, b) -> Long.compare(a.time, b.time));
+                r.synced = true;
+                r.source = "YouTube Music";
+                return r;
+            }
+        }
+        // Fallback: untimed description shelf inside the same lyrics tab
+        JSONObject shelf = findFirstJsonObject(root, "musicDescriptionShelfRenderer");
+        if (shelf != null) {
+            JSONObject desc = shelf.optJSONObject("description");
+            String plain = joinRunsText(desc);
+            if (!plain.isEmpty()) {
+                Result r = parse("", plain);
+                if (r != null) { r.source = "YouTube Music"; return r; }
+            }
+        }
+        return null;
+    }
+
+    private static long parseCueMs(Object v) {
+        if (v == null) return -1L;
+        if (v instanceof Number) return ((Number) v).longValue();
+        try { return Long.parseLong(String.valueOf(v).trim()); } catch (Exception e) { return -1L; }
+    }
+
+    private static JSONArray findFirstJsonArray(Object node, String key) {
+        if (node instanceof JSONObject) {
+            JSONObject o = (JSONObject) node;
+            JSONArray a = o.optJSONArray(key);
+            if (a != null) return a;
+            java.util.Iterator<String> it = o.keys();
+            while (it.hasNext()) {
+                JSONArray f = findFirstJsonArray(o.opt(it.next()), key);
+                if (f != null) return f;
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray a = (JSONArray) node;
+            for (int i = 0; i < a.length(); i++) {
+                JSONArray f = findFirstJsonArray(a.opt(i), key);
+                if (f != null) return f;
+            }
+        }
+        return null;
+    }
+
+    private static JSONObject findFirstJsonObject(Object node, String key) {
+        if (node instanceof JSONObject) {
+            JSONObject o = (JSONObject) node;
+            JSONObject hit = o.optJSONObject(key);
+            if (hit != null) return hit;
+            java.util.Iterator<String> it = o.keys();
+            while (it.hasNext()) {
+                JSONObject f = findFirstJsonObject(o.opt(it.next()), key);
+                if (f != null) return f;
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray a = (JSONArray) node;
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject f = findFirstJsonObject(a.opt(i), key);
+                if (f != null) return f;
+            }
+        }
+        return null;
+    }
+
+    private static String joinRunsText(JSONObject o) {
+        if (o == null) return "";
+        String simple = o.optString("simpleText", "");
+        if (!simple.isEmpty()) return simple.trim();
+        JSONArray runs = o.optJSONArray("runs");
+        if (runs == null) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < runs.length(); i++) {
+            JSONObject r = runs.optJSONObject(i);
+            if (r != null) sb.append(r.optString("text", ""));
+        }
+        return sb.toString().trim();
     }
 
     // ---- Provider: Musixmatch (official developer API with the user's own key) ----
@@ -529,14 +667,84 @@ final class Lyrics {
         return msg.optJSONObject("body");
     }
 
+    /**
+     * Enriches a videoId-exact synced anchor (YouTube Music or SimpMusic videoId) with NetEase's word-by-word
+     * timings and/or Korean subtitles while keeping every timestamp locked to the anchor's exact audio timeline.
+     */
+    private static Result enrichAnchoredSynced(Context c, Result anchor, String artist, String name, String clean,
+            long durMs, boolean wantKoSub, String skip) {
+        if (anchor == null || !anchor.synced) return anchor;
+        boolean needKo = wantKoSub && !hasTranslations(anchor) && needsKoreanTranslation(anchor);
+        boolean tryNetEase = isProviderEnabled(c, SRC_NETEASE) && !SRC_NETEASE.equals(skip)
+                && (wordCoverage(anchor) < 0.6f || needKo);
+        if (tryNetEase) {
+            Result ne = lookupNetEase(artist, name, clean, durMs, wantKoSub);
+            if (ne != null && ne.synced) {
+                if (wantKoSub) extractDualKoreanLines(ne);
+                long delta = computeAlignmentDelta(anchor, ne);
+                if (delta != Long.MIN_VALUE) {
+                    if (wordCoverage(ne) >= 0.6f) {
+                        Result aligned = shiftResult(ne, delta);
+                        // Keep the timing anchor AFTER " · " so sourceKey() tracks timing by the anchor source
+                        aligned.source = "NetEase · " + anchor.source;
+                        return aligned;
+                    }
+                    if (needKo && hasTranslations(ne)) {
+                        copyTranslationsWithDelta(anchor, ne, delta);
+                    }
+                }
+            }
+        }
+        if (wantKoSub && !hasTranslations(anchor) && needsKoreanTranslation(anchor)
+                && isProviderEnabled(c, SRC_QQ) && !SRC_QQ.equals(skip)) {
+            Result qq = lookupQqMusic(artist, name, clean, durMs, true);
+            if (qq != null && qq.synced && hasTranslations(qq)) {
+                long delta = computeAlignmentDelta(anchor, qq);
+                if (delta != Long.MIN_VALUE) copyTranslationsWithDelta(anchor, qq, delta);
+            }
+        }
+        return anchor;
+    }
+
     /** All enabled providers in list order; {@code skip} = a provider already asked (null for none). */
     private static Result lookup(Context c, Player.Track t, boolean wantKoSub, String skip) {
         String artist = primaryArtist(t.artist);
         String name = t.name == null ? "" : t.name.trim();
         String clean = cleanTitle(name);
+        String ytmVid = ytmVideoId(t);
         long durSec = t.duration / 1000L;
         Result bestSynced = null;
         Result plainFallback = null;
+
+        // 0a) YouTube Music native timedLyricsModel (videoId-exact sync: zero master-offset drift!)
+        if (!ytmVid.isEmpty() && isProviderEnabled(c, SRC_YTM) && !SRC_YTM.equals(skip)) {
+            Result r = lookupYtm(ytmVid);
+            if (r != null) {
+                if (wantKoSub) extractDualKoreanLines(r);
+                if (r.synced) {
+                    r = enrichAnchoredSynced(c, r, artist, name, clean, t.duration, wantKoSub, skip);
+                    return finish(r, t.duration, wantKoSub);
+                } else if (plainFallback == null) {
+                    plainFallback = r;
+                }
+            }
+        }
+
+        // 0b) SimpMusic direct videoId endpoint (community LRC timed directly to this exact YouTube videoId)
+        boolean simpVidTried = false;
+        if (!ytmVid.isEmpty() && isProviderEnabled(c, SRC_SIMPMUSIC) && !SRC_SIMPMUSIC.equals(skip)) {
+            simpVidTried = true;
+            Result r = lookupSimpMusicByVideoId(ytmVid, t.duration);
+            if (r != null) {
+                if (wantKoSub) extractDualKoreanLines(r);
+                if (r.synced) {
+                    r = enrichAnchoredSynced(c, r, artist, name, clean, t.duration, wantKoSub, skip);
+                    return finish(r, t.duration, wantKoSub);
+                } else if (plainFallback == null) {
+                    plainFallback = r;
+                }
+            }
+        }
 
         // 1) LRCLIB
         Result netEase = null;
@@ -597,9 +805,9 @@ final class Lyrics {
             }
         }
 
-        // 5) SimpMusic Lyrics
+        // 5) SimpMusic Lyrics (fuzzy search fallback if videoId lookup didn't hit)
         if (isProviderEnabled(c, SRC_SIMPMUSIC) && !SRC_SIMPMUSIC.equals(skip)) {
-            Result r = lookupSimpMusic(artist, name, clean, t.duration);
+            Result r = lookupSimpMusic(simpVidTried ? "" : ytmVid, artist, name, clean, t.duration);
             if (r != null) {
                 if (wantKoSub) extractDualKoreanLines(r);
                 if (r.synced) return finish(r, t.duration, wantKoSub);
@@ -663,7 +871,7 @@ final class Lyrics {
         Result plain = null;
         try {
             JSONObject o = getObj(LRCLIB + "get-cached?" + q + "&album_name=" + Spotify.enc(album == null ? "" : album) + "&duration=" + dur, 5000);
-            if (o != null && (dur <= 0 || Math.abs((long) o.optDouble("duration", dur) - dur) <= 4)) {
+            if (o != null && (dur <= 0 || Math.abs((long) o.optDouble("duration", dur) - dur) <= 3)) {
                 Result r = parse(o.optString("syncedLyrics", ""), o.optString("plainLyrics", ""));
                 if (r != null) { r.source = "LRCLIB"; if (r.synced) return r; plain = r; }
             }
@@ -678,7 +886,7 @@ final class Lyrics {
         if (r != null) { r.source = "LRCLIB"; if (r.synced) return r; if (plain == null) plain = r; }
         try {
             JSONObject o = getObj(LRCLIB + "get?" + q + "&duration=" + dur, 7000);
-            if (o != null && (dur <= 0 || Math.abs((long) o.optDouble("duration", dur) - dur) <= 4)) {
+            if (o != null && (dur <= 0 || Math.abs((long) o.optDouble("duration", dur) - dur) <= 3)) {
                 r = parse(o.optString("syncedLyrics", ""), o.optString("plainLyrics", ""));
                 if (r != null) { r.source = "LRCLIB"; if (r.synced) return r; if (plain == null) plain = r; }
             }
@@ -701,11 +909,11 @@ final class Lyrics {
                 String cArtist = o.optString("artistName", "");
                 if (isVersionMismatch(wantTitle, cTitle)) continue;
                 long d = Math.abs((long) o.optDouble("duration", 0) - dur);
-                if (dur > 0 && d > 4) continue;
+                if (dur > 0 && d > 3) continue;
                 boolean synced = !o.isNull("syncedLyrics") && !o.optString("syncedLyrics", "").isEmpty();
                 boolean plain = !o.isNull("plainLyrics") && !o.optString("plainLyrics", "").isEmpty();
                 if (!synced && !plain) continue;
-                long score = d * 25 + (synced ? 0 : 200);
+                long score = d * 40 + (d <= 1 ? -20 : 0) + (synced ? 0 : 220);
                 if (!nTitle.isEmpty() && !norm(cleanTitle(cTitle)).contains(nTitle) && !nTitle.contains(norm(cleanTitle(cTitle)))) score += 120;
                 if (!nArtist.isEmpty() && !norm(cArtist).contains(nArtist) && !nArtist.contains(norm(cArtist))) score += 120;
                 if (score < bestScore) { bestScore = score; best = o; }
@@ -733,7 +941,7 @@ final class Lyrics {
                 if (isVersionMismatch(origTitle, cname)) continue;
                 long d = item.optLong("duration", 0);
                 long diff = (durMs > 0 && d > 0) ? Math.abs(d - durMs) : 0;
-                if (durMs > 0 && d > 0 && diff > 4500) continue;
+                if (durMs > 0 && d > 0 && diff > 3000) continue;
                 long score = diff + i * 150L;
                 if (!nTitle.isEmpty() && !norm(cleanTitle(cname)).contains(nTitle) && !nTitle.contains(norm(cleanTitle(cname)))) score += 3000;
                 if (score < bestScore) { bestScore = score; bestId = item.optLong("id", -1); }
@@ -787,7 +995,7 @@ final class Lyrics {
                 if (isVersionMismatch(origTitle, cname)) continue;
                 long dMs = item.optLong("interval", 0) * 1000L;
                 long diff = (durMs > 0 && dMs > 0) ? Math.abs(dMs - durMs) : 0;
-                if (durMs > 0 && dMs > 0 && diff > 4500) continue;
+                if (durMs > 0 && dMs > 0 && diff > 3000) continue;
                 long score = diff + i * 150L;
                 if (!nTitle.isEmpty() && !norm(cleanTitle(cname)).contains(nTitle) && !nTitle.contains(norm(cleanTitle(cname)))) score += 3000;
                 if (score < bestScore) { bestScore = score; bestMid = item.optString("songmid", null); }
@@ -834,7 +1042,7 @@ final class Lyrics {
                 if (c == null) continue;
                 long d = c.optLong("duration", 0);
                 long diff = (durMs > 0 && d > 0) ? Math.abs(d - durMs) : 0;
-                if (durMs > 0 && d > 0 && diff > 4500) continue;
+                if (durMs > 0 && d > 0 && diff > 3000) continue;
                 if (diff < bestDiff) { bestDiff = diff; best = c; }
             }
             if (best == null) return null;
@@ -853,8 +1061,49 @@ final class Lyrics {
         return null;
     }
 
-    // ---- Provider 5: SimpMusic Lyrics API (community synced LRC) ----
-    private static Result lookupSimpMusic(String artist, String origTitle, String clean, long durMs) {
+    // ---- Provider 5: SimpMusic Lyrics API (videoId-exact + community synced LRC) ----
+    private static Result lookupSimpMusicByVideoId(String videoId, long durMs) {
+        if (videoId == null || videoId.isEmpty()) return null;
+        try {
+            String body = getText("https://api-lyrics.simpmusic.org/v1/" + Spotify.enc(videoId), 4500);
+            if (body == null || body.trim().isEmpty()) return null;
+            String trimmed = body.trim();
+            JSONArray arr;
+            if (trimmed.startsWith("[")) arr = new JSONArray(trimmed);
+            else {
+                JSONObject root = new JSONObject(trimmed);
+                arr = root.optJSONArray("data");
+                if (arr == null) { arr = new JSONArray(); arr.put(root); }
+            }
+            long durSec = durMs / 1000L;
+            JSONObject best = null;
+            long bestScore = Long.MAX_VALUE;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                String sync = o.optString("syncedLyrics", "");
+                String plain = o.optString("plainLyrics", "");
+                if (sync.isEmpty() && plain.isEmpty()) continue;
+                long d = o.optLong("durationSeconds", o.optLong("duration", 0));
+                if (d > 10000) d /= 1000L;
+                long diff = (durSec > 0 && d > 0) ? Math.abs(d - durSec) : 0;
+                if (durSec > 0 && d > 0 && diff > 4) continue;
+                long score = diff * 25 + (sync.isEmpty() ? 200 : 0);
+                if (score < bestScore) { bestScore = score; best = o; }
+            }
+            if (best == null) return null;
+            Result r = parse(best.optString("syncedLyrics", ""), best.optString("plainLyrics", ""));
+            if (r != null) r.source = "SimpMusic";
+            return r;
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    private static Result lookupSimpMusic(String videoId, String artist, String origTitle, String clean, long durMs) {
+        if (videoId != null && !videoId.isEmpty()) {
+            Result direct = lookupSimpMusicByVideoId(videoId, durMs);
+            if (direct != null && direct.synced) return direct;
+        }
         try {
             String kw = (artist + " " + clean).trim();
             if (kw.isEmpty()) return null;
@@ -874,11 +1123,11 @@ final class Lyrics {
                 long d = o.optLong("durationSeconds", o.optLong("duration", 0));
                 if (d > 10000) d /= 1000L;
                 long diff = (durSec > 0 && d > 0) ? Math.abs(d - durSec) : 0;
-                if (durSec > 0 && d > 0 && diff > 4) continue;
+                if (durSec > 0 && d > 0 && diff > 3) continue;
                 String sync = o.optString("syncedLyrics", "");
                 String plain = o.optString("plainLyrics", "");
                 if (sync.isEmpty() && plain.isEmpty()) continue;
-                long score = diff * 25 + (sync.isEmpty() ? 200 : 0);
+                long score = diff * 40 + (diff <= 1 ? -20 : 0) + (sync.isEmpty() ? 220 : 0);
                 if (!nTitle.isEmpty() && !norm(cleanTitle(ct)).contains(nTitle) && !nTitle.contains(norm(cleanTitle(ct)))) score += 150;
                 if (score < bestScore) { bestScore = score; best = o; }
             }
@@ -1672,10 +1921,10 @@ final class Lyrics {
         return s == null ? null : new JSONObject(s);
     }
 
-    // ---- disk cache (v5: Namuwiki top-priority lyrics + native translation tracks) ----
+    // ---- disk cache (v11: YouTube Music native timedLyricsModel + anchor-aligned word-sync) ----
     private static File file(String id) {
         if (Img.appContext == null) return null;
-        File d = new File(Img.appContext.getCacheDir(), "lyrics_v10");
+        File d = new File(Img.appContext.getCacheDir(), "lyrics_v11");
         d.mkdirs();
         return new File(d, Integer.toHexString(id.hashCode()) + "_" + id.length() + ".json");
     }
@@ -1798,13 +2047,129 @@ final class Lyrics {
         return n / (float) r.lines.size();
     }
 
+    private static boolean alignedLinesMatch(String normA, String normB) {
+        if (normA.isEmpty() || normB.isEmpty()) return false;
+        if (normA.equals(normB)) return true;
+        int min = Math.min(normA.length(), normB.length());
+        int max = Math.max(normA.length(), normB.length());
+        if (min < 5 || min * 100 < max * 72) return false;
+        return normA.contains(normB) || normB.contains(normA);
+    }
+
     /**
-     * {@code wordTimed} when it has word timing and is clearly the same lyrics as {@code lineOnly} (similar line
-     * count, first lines starting within 1.5 s of each other); otherwise {@code lineOnly}.
+     * Computes the constant time shift {@code delta = anchor.time - candidate.time} (ms) needed to align
+     * {@code candidate} (e.g. NetEase Spotify-master YRC) onto {@code anchor} (e.g. YouTube Music videoId-exact cues).
+     * Returns {@link Long#MIN_VALUE} if fewer than 3 lines match or if the timing differs inconsistently (wrong cut/song).
+     */
+    static long computeAlignmentDelta(Result anchor, Result candidate) {
+        if (anchor == null || !anchor.synced || candidate == null || !candidate.synced) return Long.MIN_VALUE;
+        if (anchor.lines.isEmpty() || candidate.lines.isEmpty()) return Long.MIN_VALUE;
+        int aLen = anchor.lines.size(), cLen = candidate.lines.size();
+        String[] aNorm = new String[aLen];
+        String[] cNorm = new String[cLen];
+        int nonShortAnchor = 0;
+        for (int i = 0; i < aLen; i++) {
+            aNorm[i] = norm(anchor.lines.get(i).text);
+            if (aNorm[i].length() >= 4) nonShortAnchor++;
+        }
+        for (int j = 0; j < cLen; j++) cNorm[j] = norm(candidate.lines.get(j).text);
+
+        List<Long> deltas = new ArrayList<>();
+        int jMin = 0;
+        for (int i = 0; i < aLen && jMin < cLen; i++) {
+            if (aNorm[i].length() < 4) continue;
+            long aTime = anchor.lines.get(i).time;
+            int bestJ = -1;
+            long bestAbsDiff = 15_001L;
+            for (int j = jMin; j < cLen; j++) {
+                if (cNorm[j].length() < 4) continue;
+                long diff = Math.abs(aTime - candidate.lines.get(j).time);
+                if (diff > 15_000L) continue;
+                if (alignedLinesMatch(aNorm[i], cNorm[j]) && diff < bestAbsDiff) {
+                    bestAbsDiff = diff;
+                    bestJ = j;
+                }
+            }
+            if (bestJ >= 0) {
+                deltas.add(aTime - candidate.lines.get(bestJ).time);
+                jMin = bestJ + 1;
+            }
+        }
+        int minNeed = nonShortAnchor <= 5 ? 2 : 3;
+        if (deltas.size() < minNeed) return Long.MIN_VALUE;
+        java.util.Collections.sort(deltas);
+        int n = deltas.size();
+        long median = n % 2 == 1 ? deltas.get(n / 2) : (deltas.get(n / 2 - 1) + deltas.get(n / 2)) / 2L;
+        if (Math.abs(median) > 12_000L) return Long.MIN_VALUE;
+        List<Long> absDev = new ArrayList<>(n);
+        int inliers = 0;
+        for (long d : deltas) {
+            long dev = Math.abs(d - median);
+            absDev.add(dev);
+            if (dev <= 600L) inliers++;
+        }
+        java.util.Collections.sort(absDev);
+        long mad = absDev.get(n / 2);
+        if (mad > 600L || inliers * 10 < n * 6) return Long.MIN_VALUE;
+        return median;
+    }
+
+    /** Returns a copy of {@code r} with every line and word timestamp shifted by {@code deltaMs} (clamped >= 0). */
+    static Result shiftResult(Result r, long deltaMs) {
+        Result out = new Result();
+        out.synced = r.synced;
+        out.source = r.source;
+        out.transEngine = r.transEngine;
+        for (Line l : r.lines) {
+            long nt = Math.max(0L, l.time + deltaMs);
+            long ne = l.endTime > l.time ? Math.max(nt + 1L, l.endTime + deltaMs) : 0L;
+            List<Word> nw = null;
+            if (l.words != null && !l.words.isEmpty()) {
+                nw = new ArrayList<>(l.words.size());
+                for (Word w : l.words) {
+                    nw.add(new Word(Math.max(0L, w.start + deltaMs), w.duration, w.text));
+                }
+            }
+            out.lines.add(new Line(nt, ne, l.text, l.trans, nw));
+        }
+        return out;
+    }
+
+    /** Shifts {@code candidate} onto {@code anchor}'s timeline if they consistently match; returns null otherwise. */
+    static Result alignToAnchor(Result anchor, Result candidate) {
+        long delta = computeAlignmentDelta(anchor, candidate);
+        if (delta == Long.MIN_VALUE) return null;
+        return shiftResult(candidate, delta);
+    }
+
+    /** Copies native translations from {@code srcWithTrans} onto {@code target} after shifting source timestamps by {@code deltaMs}. */
+    static void copyTranslationsWithDelta(Result target, Result srcWithTrans, long deltaMs) {
+        if (target == null || srcWithTrans == null) return;
+        for (Line l : target.lines) {
+            if (l.trans != null && !l.trans.isEmpty()) continue;
+            Line best = null;
+            long bestDiff = 750L;
+            for (Line sl : srcWithTrans.lines) {
+                if (sl.trans == null || sl.trans.isEmpty()) continue;
+                long d = Math.abs((sl.time + deltaMs) - l.time);
+                if (d < bestDiff) { bestDiff = d; best = sl; }
+            }
+            if (best != null && !best.trans.equals(l.text)) l.trans = best.trans;
+        }
+    }
+
+    /**
+     * {@code wordTimed} (anchor-aligned onto {@code lineOnly}'s timeline when possible) when it has word timing and is
+     * clearly the same lyrics as {@code lineOnly}; otherwise {@code lineOnly}.
      */
     static Result preferWordTimed(Result lineOnly, Result wordTimed) {
         if (wordTimed == null || !wordTimed.synced || wordCoverage(wordTimed) < 0.6f) return lineOnly;
         if (lineOnly == null || !lineOnly.synced) return wordTimed;
+        Result aligned = alignToAnchor(lineOnly, wordTimed);
+        if (aligned != null) {
+            aligned.source = "NetEase · " + lineOnly.source;
+            return aligned;
+        }
         int a = lineOnly.lines.size(), b = wordTimed.lines.size();
         if (a == 0 || b < a * 0.7f || b > a * 1.4f) return lineOnly;
         int n = Math.min(3, Math.min(a, b));

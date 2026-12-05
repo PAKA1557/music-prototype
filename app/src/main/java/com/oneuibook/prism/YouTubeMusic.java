@@ -629,11 +629,13 @@ final class YouTubeMusic {
         });
     }
 
-    private static JSONObject webRemixContext() throws Exception { return webRemixContext(null); }
+    private static JSONObject webRemixContext() throws Exception { return webRemixContext(null, null); }
 
     /** {@code glOverride}: search another market's catalogue ranking (e.g. "US" for Pop) instead of the device's. */
-    private static JSONObject webRemixContext(String glOverride) throws Exception {
-        String hl = Locale.getDefault().getLanguage();
+    private static JSONObject webRemixContext(String glOverride) throws Exception { return webRemixContext(glOverride, null); }
+
+    private static JSONObject webRemixContext(String glOverride, String hlOverride) throws Exception {
+        String hl = hlOverride != null ? hlOverride : Locale.getDefault().getLanguage();
         String gl = glOverride != null ? glOverride : YtmVpn.effectiveGl(app);
         if (hl == null || hl.isEmpty()) hl = "ko";
         if (gl == null || gl.isEmpty()) gl = "KR";
@@ -643,6 +645,89 @@ final class YouTubeMusic {
                         .put("clientVersion", clientVersion())
                         .put("hl", hl)
                         .put("gl", gl));
+    }
+
+    /**
+     * Fetches YouTube Music's own timed lyrics JSON for an exact {@code videoId} via the mobile InnerTube clients
+     * ({@code /next} → {@code MPLYt...} tab → {@code /browse} → {@code timedLyricsModel}).
+     * Because these timestamps are authored for this exact YouTube audio stream, they avoid master-mismatch sync drift.
+     */
+    static JSONObject fetchTimedLyricsSync(String rawVideoId) {
+        String vid = sanitizeVideoId(rawVideoId);
+        if (vid.isEmpty() || testFixtures != null) return null;
+        boolean auth = signedIn(app);
+        try {
+            String hl = Locale.getDefault().getLanguage();
+            String gl = YtmVpn.effectiveGl(app);
+            if (hl == null || hl.isEmpty()) hl = "ko";
+            if (gl == null || gl.isEmpty()) gl = "KR";
+            JSONObject[] clients = new JSONObject[]{
+                    new JSONObject().put("client", new JSONObject()
+                            .put("clientName", "ANDROID_MUSIC").put("clientVersion", ANDROID_MUSIC_VERSIONS[0])
+                            .put("androidSdkVersion", 34).put("hl", hl).put("gl", gl)),
+                    new JSONObject().put("client", new JSONObject()
+                            .put("clientName", "IOS_MUSIC").put("clientVersion", IOS_MUSIC_VERSION)
+                            .put("deviceMake", "Apple").put("deviceModel", "iPhone16,2")
+                            .put("osName", "iOS").put("osVersion", "18.1.0.22B83").put("hl", hl).put("gl", gl)),
+                    webRemixContext()
+            };
+            String lyricsBrowseId = null;
+            JSONObject workingCtx = null;
+            for (JSONObject ctx : clients) {
+                try {
+                    JSONObject nReq = new JSONObject().put("context", ctx).put("videoId", vid);
+                    JSONObject nRes = postJsonOnce(API_BASE + "next?prettyPrint=false", nReq, null, auth);
+                    if (nRes == null && auth) nRes = postJsonOnce(API_BASE + "next?prettyPrint=false", nReq, null, false);
+                    String bid = findBrowseIdPrefix(nRes, "MPLYt");
+                    if (bid != null && !bid.isEmpty()) { lyricsBrowseId = bid; workingCtx = ctx; break; }
+                } catch (Exception ignored) {}
+            }
+            if (lyricsBrowseId == null || lyricsBrowseId.isEmpty()) return null;
+            // Try the client that returned MPLYt first, then ANDROID_MUSIC (which delivers timedLyricsModel)
+            List<JSONObject> browseClients = new ArrayList<>();
+            browseClients.add(clients[0]);
+            if (workingCtx != clients[0]) browseClients.add(workingCtx);
+            browseClients.add(clients[1]);
+            JSONObject fallbackPlain = null;
+            for (JSONObject ctx : browseClients) {
+                try {
+                    JSONObject bReq = new JSONObject().put("context", ctx).put("browseId", lyricsBrowseId);
+                    JSONObject bRes = postJsonOnce(API_BASE + "browse?prettyPrint=false", bReq, null, auth);
+                    if (bRes == null && auth) bRes = postJsonOnce(API_BASE + "browse?prettyPrint=false", bReq, null, false);
+                    if (bRes == null) continue;
+                    List<JSONObject> models = new ArrayList<>();
+                    collectByKey(bRes, "timedLyricsModel", models);
+                    if (!models.isEmpty()) return bRes;
+                    if (fallbackPlain == null) fallbackPlain = bRes;
+                } catch (Exception ignored) {}
+            }
+            return fallbackPlain;
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    /** Finds the first {@code browseEndpoint.browseId} starting with {@code prefix} (e.g. "MPLYt" or "MPTRt"). */
+    static String findBrowseIdPrefix(Object node, String prefix) {
+        if (node instanceof JSONObject) {
+            JSONObject o = (JSONObject) node;
+            JSONObject be = o.optJSONObject("browseEndpoint");
+            if (be != null) {
+                String bid = be.optString("browseId", "");
+                if (bid.startsWith(prefix)) return bid;
+            }
+            java.util.Iterator<String> it = o.keys();
+            while (it.hasNext()) {
+                String f = findBrowseIdPrefix(o.opt(it.next()), prefix);
+                if (f != null) return f;
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray a = (JSONArray) node;
+            for (int i = 0; i < a.length(); i++) {
+                String f = findBrowseIdPrefix(a.opt(i), prefix);
+                if (f != null) return f;
+            }
+        }
+        return null;
     }
 
     /**
@@ -1292,16 +1377,22 @@ final class YouTubeMusic {
         if (query == null || list == null || list.size() < 2) return;
         final String q = query.toLowerCase(Locale.ROOT);
         final String nq = normName(query);
+        final boolean westernQ = RadioDigging.isWesternQuery(query);
         java.util.Map<Widgets.Item, Integer> score = new java.util.IdentityHashMap<>();
         for (Widgets.Item it : list) {
             String title = it.track != null && it.track.name != null ? it.track.name : (it.title == null ? "" : it.title);
             String artist = it.track != null && it.track.artist != null ? it.track.artist : (it.subtitle == null ? "" : it.subtitle);
             String low = (title + " " + artist).toLowerCase(Locale.ROOT);
             int sc = 0;
-            for (String w : VARIANT_WORDS) if (hasWord(low, w) && !hasWord(q, w)) { sc += 2; break; }
+            for (String w : VARIANT_WORDS) if (hasWord(low, w) && !hasWord(q, w)) { sc += 4; break; }
             String nt = normName(title.replaceAll("\\([^)]*\\)|\\[[^]]*]", ""));
-            // the title is what was typed (alone, or with the artist's name)
-            if (!nt.isEmpty() && (nt.equals(nq) || nq.startsWith(nt) || nq.endsWith(nt))) sc -= 1;
+            String na = normName(artist);
+            // exact title or exact artist+title match floats cleanly to the top
+            if (!nt.isEmpty() && nt.equals(nq)) sc -= 3;
+            else if (!nt.isEmpty() && (nq.startsWith(nt) || nq.endsWith(nt))) sc -= 2;
+            if (!na.isEmpty() && !nt.isEmpty() && nq.contains(na) && nq.contains(nt)) sc -= 3;
+            // On a Western/Latin query, push Hangul-titled covers / KR re-uploads below original matches
+            if (westernQ && (RadioDigging.hasHangul(title) || RadioDigging.hasHangul(artist))) sc += 3;
             score.put(it, sc);
         }
         java.util.List<Widgets.Item> sorted = new ArrayList<>(list);
@@ -1399,15 +1490,18 @@ final class YouTubeMusic {
         java.util.concurrent.Future<List<Widgets.Item>> fMine = IO.submit(() -> {
             try { return gl == null ? personalSongs() : new ArrayList<Widgets.Item>(); } catch (Exception e) { return new ArrayList<Widgets.Item>(); }
         });
+        final boolean westernQ = gl == null && RadioDigging.isWesternQuery(cleanQ);
+        final String songsGl = westernQ ? "US" : gl;
+        final String songsHl = westernQ ? "en" : null;
         java.util.concurrent.Future<JSONObject> fSongs = IO.submit(() -> {
             try {
                 JSONObject req = new JSONObject()
-                        .put("context", webRemixContext(gl))
+                        .put("context", webRemixContext(songsGl, songsHl))
                         .put("query", cleanQ)
                         .put("params", SEARCH_PARAMS_SONGS);
-                // Signed-in first: the anonymous catalog has no "Songs" tab at all in some regions.
-                JSONObject r = postJson(API_BASE + "search?prettyPrint=false", req, null, useAuth);
-                if (r == null && useAuth) r = postJson(API_BASE + "search?prettyPrint=false", req, null, false);
+                // For Western queries, prefer neutral US catalog ranking; fall back to signed-in if empty.
+                JSONObject r = postJson(API_BASE + "search?prettyPrint=false", req, null, !westernQ && useAuth);
+                if (r == null) r = postJson(API_BASE + "search?prettyPrint=false", req, null, useAuth);
                 return r;
             } catch (Exception e) { return null; }
         });
@@ -3082,7 +3176,7 @@ final class YouTubeMusic {
             + "    fireEnded();return;"
             + "  }"
             + "  var dur=pDur>0?pDur:vDur;"
-            + "  var ct=(!ad&&pCt>0)?pCt:vCt;"
+            + "  var ct=(!ad&&v&&isFinite(vCt)&&vCt>0)?vCt:((!ad&&pCt>0)?pCt:vCt);"
             + "  var playing=!!(v&&!v.paused&&!v.ended)||pState===1;"
             + "  if(!playing&&window.__prismWantPlay&&window.__prismErrGen!==window.__prismGen){"
             + "    var errMsg='';"
@@ -3791,6 +3885,7 @@ final class YouTubeMusic {
         radioCont = "";
         radioGen++;
         radioLoading = false;
+        radioSeed = null;
         radioSeen.clear();
         original.clear();
         original.addAll(list);
@@ -3801,17 +3896,19 @@ final class YouTubeMusic {
         start(0);
     }
 
-    // ---------------------------------------------------------------- Radio (YouTube Music's automix)
-    /** Continuation of the running radio ("" = none yet: the next top-up starts a radio from the last song). */
+    // ---------------------------------------------------------------- Radio (Spotify-style seed-anchored digging)
+    /** Continuation of the running radio ("" = none yet: the next top-up starts a radio from the seed song). */
     private static String radioCont = "";
     private static int radioGen;
     private static boolean radioLoading;
+    /** Anchored seed profile for the running radio session (prevents multi-hop drift into off-scene tracks). */
+    private static RadioDigging.SeedProfile radioSeed;
     /** Ids (incl. video twins) and title|artist keys already in this queue. */
     private static final java.util.Set<String> radioSeen = new java.util.HashSet<>();
 
     /**
-     * Like the official app: a song tapped on its own (Home shelves such as Quick picks, search, history) starts a
-     * radio built around it, instead of queueing only the other songs of that shelf.
+     * Like Spotify Song Radio: a tapped song starts a seed-anchored digging queue built from market-clean automix,
+     * Watch-Next Related songs/artists ({@code MPTRt}), and 2-hop "Fans also like" peer-artist mining.
      */
     static void playRadio(Player.Track seed, String sourceTitle) {
         if (seed == null) return;
@@ -3822,35 +3919,102 @@ final class YouTubeMusic {
         topUpQueue();
     }
 
-    /** Keeps the queue going past its end with songs like the last one (radio continuation), as the official app does. */
+    /** Keeps the queue going with seed-coherent discoveries (Spotify-style digging instead of regional chart drift). */
     private static void topUpQueue() {
         if (radioLoading || queue.isEmpty() || testFixtures != null) return;
         if (index < queue.size() - 3) return;
         if ("context".equals(Player.repeat) && !String.valueOf(Player.playingSourceUri).startsWith("ytm:radio:")) return;
-        // the queue's "autoplay" (∞) switch: off = stop at the end of an album / playlist
         if (app != null && !Settings.pref(app, "autoplay", true) && !String.valueOf(Player.playingSourceUri).startsWith("ytm:radio:")) return;
-        Player.Track last = queue.get(queue.size() - 1);
-        final String vid = sanitizeVideoId(videoIdOf(last.uri));
+        final Player.Track anchorTrack = radioSeed != null ? radioSeed.seed : queue.get(queue.size() - 1);
+        final String vid = sanitizeVideoId(videoIdOf(anchorTrack.uri));
         if (vid.isEmpty()) return;
         final String cont = radioCont;
         final int gen = radioGen;
+        if (radioSeed == null) {
+            String sg = null;
+            try {
+                List<String> ps = splitArtists(anchorTrack.artist);
+                if (!ps.isEmpty()) sg = RecapMeta.genre(ps.get(0));
+            } catch (Throwable ignored) {}
+            radioSeed = RadioDigging.profileOf(anchorTrack, sg);
+        }
+        final RadioDigging.SeedProfile seedProf = radioSeed;
+        final boolean firstBatch = cont.isEmpty();
         radioLoading = true;
         IO.execute(() -> {
-            List<Player.Track> got = new ArrayList<>();
+            java.util.LinkedHashMap<String, RadioDigging.Candidate> pool = new java.util.LinkedHashMap<>();
             java.util.Set<String> aka = new java.util.HashSet<>();
             String next = "";
             loadFamiliar();
-            try {
-                JSONObject req = new JSONObject().put("context", webRemixContext());
-                if (!cont.isEmpty()) req.put("continuation", cont);
-                else req.put("videoId", vid).put("playlistId", "RDAMVM" + vid).put("isAudioOnly", true)
-                        .put("enablePersistentPlaylistPanel", true).put("tunerSettingValue", "AUTOMIX_SETTING_NORMAL");
-                JSONObject res = postJsonPreferAuth(API_BASE + "next?prettyPrint=false", req);
-                if (res != null) {
-                    parseRadio(res, got, aka);
-                    next = radioContinuation(res);
+            final String gl = seedProf.marketGl();
+            final String hl = seedProf.marketHl();
+            final boolean useAuth = seedProf.preferAuth() && signedIn(app);
+
+            // 1) Fetch clean seed-market RDAMVM radio (unauthenticated US/en for Western seeds so KR chart bias doesn't leak)
+            java.util.concurrent.Future<JSONObject> fNext = IO.submit(() -> {
+                try {
+                    JSONObject req = new JSONObject().put("context", webRemixContext(gl, hl));
+                    if (!cont.isEmpty()) req.put("continuation", cont);
+                    else req.put("videoId", vid).put("playlistId", "RDAMVM" + vid).put("isAudioOnly", true)
+                            .put("enablePersistentPlaylistPanel", true).put("tunerSettingValue", "AUTOMIX_SETTING_DISCOVERY");
+                    JSONObject r = postJson(API_BASE + "next?prettyPrint=false", req, null, useAuth);
+                    if (r == null && useAuth) r = postJson(API_BASE + "next?prettyPrint=false", req, null, false);
+                    return r;
+                } catch (Exception e) { return null; }
+            });
+
+            // 2) On first batch, also browse seed artist page in parallel to grab "Fans also like" peer artists
+            final String seedArtistId = seedProf.seed != null && seedProf.seed.artistUri != null && seedProf.seed.artistUri.startsWith("ytm:browse:")
+                    ? normalizeArtistBrowseId(seedProf.seed.artistUri.substring(11)) : "";
+            java.util.concurrent.Future<Map<String, String>> fSeedPeers = firstBatch && seedArtistId.startsWith("UC")
+                    ? IO.submit(() -> fetchArtistPeersOnlySync(seedArtistId, gl, hl, useAuth)) : null;
+
+            JSONObject nextRes = null;
+            try { nextRes = fNext.get(10, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception ignored) {}
+            if (nextRes != null) {
+                List<Player.Track> radioList = new ArrayList<>();
+                parseRadio(nextRes, radioList, aka);
+                next = radioContinuation(nextRes);
+                for (int i = 0; i < radioList.size(); i++) addDiggingCandidate(pool, radioList.get(i), RadioDigging.SRC_RADIO, i);
+            }
+
+            // 3) First batch: mine Watch-Next Related tab (MPTRt...) for direct similar songs & similar artists
+            if (firstBatch && nextRes != null) {
+                String relBid = findBrowseIdPrefix(nextRes, "MPTRt");
+                if (relBid != null && !relBid.isEmpty()) {
+                    List<Player.Track> relTracks = new ArrayList<>();
+                    Map<String, String> relArtists = new java.util.LinkedHashMap<>();
+                    fetchRelatedTabSync(relBid, gl, hl, useAuth, relTracks, relArtists);
+                    for (int i = 0; i < relTracks.size(); i++) addDiggingCandidate(pool, relTracks.get(i), RadioDigging.SRC_RELATED, i);
+                    registerCompatiblePeers(seedProf, relArtists);
                 }
-            } catch (Exception ignored) {}
+            }
+            if (fSeedPeers != null) {
+                try {
+                    Map<String, String> peers = fSeedPeers.get(6, java.util.concurrent.TimeUnit.SECONDS);
+                    registerCompatiblePeers(seedProf, peers);
+                } catch (Exception ignored) {}
+            }
+
+            // 4) 2-hop Spotify Digging: pull tracks from up to 2 scene-compatible peer artists ("Fans also like")
+            List<String> toMine = new ArrayList<>();
+            synchronized (seedProf) {
+                while (toMine.size() < 2 && seedProf.peerCursor < seedProf.peerArtistIds.size()) {
+                    toMine.add(seedProf.peerArtistIds.get(seedProf.peerCursor++));
+                }
+            }
+            if (!toMine.isEmpty()) {
+                List<java.util.concurrent.Future<List<Player.Track>>> fPeers = new ArrayList<>();
+                for (String pid : toMine) fPeers.add(IO.submit(() -> fetchArtistTopTracksSync(pid, gl, hl, useAuth, 6)));
+                for (java.util.concurrent.Future<List<Player.Track>> fp : fPeers) {
+                    try {
+                        List<Player.Track> pt = fp.get(6, java.util.concurrent.TimeUnit.SECONDS);
+                        if (pt != null) for (int i = 0; i < pt.size(); i++) addDiggingCandidate(pool, pt.get(i), RadioDigging.SRC_PEER_ARTIST, i);
+                    } catch (Exception ignored) {}
+                }
+            }
+
+            final List<RadioDigging.Candidate> rawCandidates = new ArrayList<>(pool.values());
             final String nextCont = next;
             Spotify.MAIN.post(() -> {
                 radioLoading = false;
@@ -3860,27 +4024,33 @@ final class YouTubeMusic {
                 for (Player.Track q : queue) { if (q.id != null) radioSeen.add(q.id); radioSeen.add(songKey(q)); }
                 for (Player.Track q : queue) radioSeen.add(titleKey(q));
                 radioSeen.remove("");
+
+                List<RadioDigging.Candidate> deduped = new ArrayList<>();
+                for (RadioDigging.Candidate c : rawCandidates) {
+                    Player.Track t = c.track;
+                    if (t == null || t.id == null || radioSeen.contains(t.id)
+                            || radioSeen.contains(songKey(t)) || radioSeen.contains(titleKey(t))) continue;
+                    deduped.add(c);
+                }
+                List<Player.Track> picked = RadioDigging.rankAndSequence(
+                        seedProf,
+                        deduped,
+                        art -> {
+                            try {
+                                List<String> ps = splitArtists(art);
+                                return ps.isEmpty() ? null : RecapMeta.genre(ps.get(0));
+                            } catch (Throwable ignored) { return null; }
+                        },
+                        YouTubeMusic::isFamiliar,
+                        16,
+                        FRESH_PER_KNOWN);
+
                 int added = 0;
-                List<Player.Track> fresh = new ArrayList<>(), known = new ArrayList<>();
-                for (Player.Track t : got) {
-                    // already queued, the video twin of a queued song, or the same song under another upload
-                    // (also under the artist's other-language name: same title and length)
+                for (Player.Track t : picked) {
                     if (t.id == null || radioSeen.contains(t.id) || radioSeen.contains(songKey(t)) || radioSeen.contains(titleKey(t))) continue;
                     radioSeen.add(t.id);
                     if (!songKey(t).isEmpty()) radioSeen.add(songKey(t));
                     if (!titleKey(t).isEmpty()) radioSeen.add(titleKey(t));
-                    (isFamiliar(t) ? known : fresh).add(t);
-                }
-                // signed-in radio leans on what the user already plays a lot: keep new songs first and let
-                // at most one already-heard song in after every FRESH_PER_KNOWN new ones
-                List<Player.Track> mixed = new ArrayList<>();
-                int sinceKnown = 0, ki = 0;
-                for (Player.Track t : fresh) {
-                    mixed.add(t);
-                    if (++sinceKnown >= FRESH_PER_KNOWN && ki < known.size()) { mixed.add(known.get(ki++)); sinceKnown = 0; }
-                }
-                if (mixed.size() < 4) while (ki < known.size() && mixed.size() < 6) mixed.add(known.get(ki++));  // never run dry
-                for (Player.Track t : mixed) {
                     queue.add(t);
                     original.add(t);
                     added++;
@@ -3888,6 +4058,102 @@ final class YouTubeMusic {
                 if (added > 0) { for (Runnable r : new ArrayList<>(Player.queueListeners)) r.run(); Player.notifyAll0(); }
             });
         });
+    }
+
+    private static void addDiggingCandidate(Map<String, RadioDigging.Candidate> pool, Player.Track t, int srcFlag, int rankHint) {
+        if (t == null || t.id == null || t.name == null || t.name.isEmpty()) return;
+        String key = songKey(t);
+        if (key.isEmpty()) key = t.id;
+        RadioDigging.Candidate prev = pool.get(key);
+        if (prev != null) {
+            prev.sources |= srcFlag;
+            if (rankHint < prev.rankHint) prev.rankHint = rankHint;
+        } else {
+            pool.put(key, new RadioDigging.Candidate(t, srcFlag, rankHint));
+        }
+    }
+
+    private static void registerCompatiblePeers(RadioDigging.SeedProfile seed, Map<String, String> peers) {
+        if (seed == null || peers == null || peers.isEmpty()) return;
+        synchronized (seed) {
+            for (Map.Entry<String, String> e : peers.entrySet()) {
+                String bid = normalizeArtistBrowseId(e.getKey());
+                String name = e.getValue();
+                if (name == null || name.isEmpty()) continue;
+                String g = null;
+                try { g = RecapMeta.genre(name); } catch (Throwable ignored) {}
+                if (!RadioDigging.peerCompatible(seed, name, g)) continue;
+                String nn = RadioDigging.norm(name);
+                if (!nn.isEmpty() && !nn.equals(seed.primaryArtistNorm)) seed.peerArtistNames.add(nn);
+                if (bid.startsWith("UC") && !seed.peerArtistIds.contains(bid) && seed.peerArtistIds.size() < 16) {
+                    seed.peerArtistIds.add(bid);
+                }
+            }
+        }
+    }
+
+    /** Browses Watch-Next Related tab ({@code MPTRt...}) to collect similar songs & similar artists. */
+    private static void fetchRelatedTabSync(String relBrowseId, String gl, String hl, boolean useAuth,
+                                            List<Player.Track> outTracks, Map<String, String> outArtists) {
+        try {
+            JSONObject req = new JSONObject().put("context", webRemixContext(gl, hl)).put("browseId", relBrowseId);
+            JSONObject res = postJsonOnce(API_BASE + "browse?prettyPrint=false", req, null, useAuth);
+            if (res == null && useAuth) res = postJsonOnce(API_BASE + "browse?prettyPrint=false", req, null, false);
+            if (res == null) return;
+            List<Widgets.Item> items = new ArrayList<>();
+            extractAnyItemsRecursive(res, items, 48);
+            for (Widgets.Item it : items) {
+                if (it.track != null && outTracks.size() < 20) outTracks.add(it.track);
+                else if ("ytm_artist".equals(it.type) && it.id != null && it.title != null && !it.title.isEmpty()) {
+                    outArtists.put(it.id, it.title);
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    /** Fetches an artist page's "Fans might also like" peer artists ({@code UC... -> name}). */
+    private static Map<String, String> fetchArtistPeersOnlySync(String artistBrowseId, String gl, String hl, boolean useAuth) {
+        Map<String, String> peers = new java.util.LinkedHashMap<>();
+        try {
+            JSONObject req = new JSONObject().put("context", webRemixContext(gl, hl)).put("browseId", artistBrowseId);
+            JSONObject res = postJsonOnce(API_BASE + "browse?prettyPrint=false", req, null, useAuth);
+            if (res == null && useAuth) res = postJsonOnce(API_BASE + "browse?prettyPrint=false", req, null, false);
+            if (res == null) return peers;
+            DetailData d = new DetailData();
+            d.browseId = artistBrowseId;
+            d.type = "ytm_artist";
+            parseDetailResponse(res, d);
+            for (List<Widgets.Item> shelf : d.shelves.values()) {
+                for (Widgets.Item it : shelf) {
+                    if ("ytm_artist".equals(it.type) && it.id != null && it.title != null && !it.title.isEmpty()) {
+                        peers.put(it.id, it.title);
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        return peers;
+    }
+
+    /** Fetches top songs from a peer artist channel for 2-hop Spotify-style digging. */
+    private static List<Player.Track> fetchArtistTopTracksSync(String artistBrowseId, String gl, String hl, boolean useAuth, int max) {
+        List<Player.Track> out = new ArrayList<>();
+        try {
+            JSONObject req = new JSONObject().put("context", webRemixContext(gl, hl)).put("browseId", artistBrowseId);
+            JSONObject res = postJsonOnce(API_BASE + "browse?prettyPrint=false", req, null, useAuth);
+            if (res == null && useAuth) res = postJsonOnce(API_BASE + "browse?prettyPrint=false", req, null, false);
+            if (res == null) return out;
+            DetailData d = new DetailData();
+            d.browseId = artistBrowseId;
+            d.type = "ytm_artist";
+            parseDetailResponse(res, d);
+            for (Widgets.Item it : d.tracks) {
+                if (it.track != null) {
+                    out.add(it.track);
+                    if (out.size() >= max) break;
+                }
+            }
+        } catch (Exception ignored) {}
+        return out;
     }
 
     /**
