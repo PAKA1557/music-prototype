@@ -1053,27 +1053,33 @@ final class RecapStory extends FrameLayout {
                 add(null, c -> {
                     LinearLayout l = stage(c);
                     LinearLayout g = lefted(c);
-                    g.addView(RecapThemes.stickerBadge(c, "TOP SONG  ·  #01", RecapThemes.INK, RecapThemes.YELLOW, -1.8f));
-                    // Horizontal brutalist ticket banner (completely different from Top Artist!)
-                    LinearLayout banner = RecapThemes.hardCard(c, 0xFFFFFFFF, RecapThemes.INK, 2, 7, 10);
-                    banner.setOrientation(LinearLayout.HORIZONTAL);
-                    banner.setGravity(Gravity.CENTER_VERTICAL);
-                    banner.setPadding(Ui.dp(12), Ui.dp(14), Ui.dp(12) + Ui.dp(7), Ui.dp(14) + Ui.dp(7));
-                    View artBox = RecapThemes.coverOrTile(c, s.art, s.name, Ui.dp(106), 6f, false, 0);
-                    artBox.setRotation(-2.5f);
-                    banner.addView(artBox);
-                    LinearLayout meta = new LinearLayout(c);
-                    meta.setOrientation(LinearLayout.VERTICAL);
-                    meta.setPadding(Ui.dp(14), 0, 0, 0);
-                    meta.addView(Ui.text(c, c.getString(R.string.rc_story_top_track), 11.5f, Ui.bold, 0x99111111));
-                    TextView nm = displayHead(c, s.name, 26f, RecapThemes.fontHeavy(c), RecapThemes.INK);
-                    meta.addView(nm, at(4, false));
-                    if (s.sub != null) meta.addView(Ui.text(c, s.sub, 13.5f, Ui.bold, 0xCC111111), at(6, false));
-                    banner.addView(meta, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                    g.addView(banner, wide(18));
-                    LinearLayout playsBar = RecapThemes.hardCard(c, RecapThemes.PINK, RecapThemes.INK, 2, 5, 8);
-                    playsBar.addView(Ui.text(c, c.getString(R.string.rc_story_track_plays, s.plays), 18f, RecapThemes.fontGeo(c), 0xFFFFFFFF));
-                    g.addView(playsBar, at(16, false));
+                    // Anti-template diagonal editorial poster: massive tilted #01 + overlapping raw rotated art + high-contrast ribbon
+                    FrameLayout poster = new FrameLayout(c);
+                    poster.setClipChildren(false);
+                    TextView giant01 = displayHead(c, "01", 118f, RecapThemes.fontChunky(c), RecapThemes.INK);
+                    giant01.setAlpha(0.18f);
+                    giant01.setRotation(-6f);
+                    giant01.setIncludeFontPadding(false);
+                    poster.addView(giant01, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.TOP));
+                    LinearLayout artWrap = new LinearLayout(c);
+                    artWrap.setPadding(Ui.dp(5), Ui.dp(5), Ui.dp(5), Ui.dp(5));
+                    artWrap.setBackgroundColor(RecapThemes.INK);
+                    artWrap.setRotation(4.5f);
+                    artWrap.addView(RecapThemes.coverOrTile(c, s.art, s.name, Ui.dp(178), 4f, false, 0));
+                    FrameLayout.LayoutParams alp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END | Gravity.CENTER_VERTICAL);
+                    alp.topMargin = Ui.dp(14);
+                    alp.rightMargin = Ui.dp(4);
+                    poster.addView(artWrap, alp);
+                    View ribbon = RecapThemes.stickerBadge(c, c.getString(R.string.rc_story_track_plays, s.plays), RecapThemes.PINK, 0xFFFFFFFF, -3.5f);
+                    FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.BOTTOM);
+                    rlp.bottomMargin = Ui.dp(8);
+                    poster.addView(ribbon, rlp);
+                    g.addView(poster, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(218)));
+                    g.addView(RecapThemes.stickerBadge(c, c.getString(R.string.rc_story_top_track), RecapThemes.INK, RecapThemes.YELLOW, -1.2f), at(18, false));
+                    TextView nm = displayHead(c, s.name, 42f, RecapThemes.fontHeavy(c), RecapThemes.INK);
+                    nm.setShadowLayer(0, Ui.dpf(3), Ui.dpf(3), RecapThemes.YELLOW);
+                    g.addView(nm, at(8, false));
+                    if (s.sub != null) g.addView(Ui.text(c, s.sub, 16f, RecapThemes.fontGeo(c), 0xDD111111), at(6, false));
                     hero(l, g);
                     return l;
                 });
@@ -1158,7 +1164,178 @@ final class RecapStory extends FrameLayout {
             }
         }
 
-        // 9. Peak Hour — Dial on Replay/Scrapbook, 24h PeakPillars skyline on Wrapped/Vinyl
+        // 8. World Country Breakdown — Dot-matrix world atlas + curved flight-path arcs + 4 genuinely distinct global layouts
+        if (!r.topCountries.isEmpty()) {
+            long countryKnownMs = 0;
+            for (RecapStats.Rank cr : r.topCountries) countryKnownMs += cr.ms;
+            final long cDenom = Math.max(1L, countryKnownMs);
+            final int nCountries = r.topCountries.size();
+            final RecapStats.Rank topC = r.topCountries.get(0);
+            final RecapWorld.CountryMeta topCm = RecapWorld.metaOf(topC.key);
+            final String topFlag = topCm != null ? topCm.flag : "";
+            final int topPct = Math.max(1, Math.round(topC.ms * 100f / cDenom));
+            if (th == RecapThemes.WRAPPED) nextBg = RecapThemes.wrappedBg(2, null);
+            else if (th == RecapThemes.SCRAPBOOK) nextBg = RecapThemes.scrapbookBg(3);
+            else if (th == RecapThemes.VINYL) nextBg = RecapThemes.vinylBg(1);
+            else nextBg = RecapThemes.sonarBg(0);
+            add(null, c -> {
+                LinearLayout l = stage(c);
+                if (th == RecapThemes.WRAPPED) {
+                    // WORLD TOUR PASSPORT: tilted stamp + dark dot-matrix atlas + stacked color proportion bar + stamp chips
+                    LinearLayout g = lefted(c);
+                    g.addView(RecapThemes.stickerBadge(c, "WORLD TOUR  ·  " + nCountries + " COUNTRIES", RecapThemes.YELLOW, RecapThemes.INK, -1.6f));
+                    TextView hd = displayHead(c, topFlag + " " + topC.name + " " + topPct + "%", 38f, RecapThemes.fontHeavy(c), RecapThemes.LIME);
+                    hd.setShadowLayer(0, Ui.dpf(3), Ui.dpf(3), RecapThemes.INK);
+                    g.addView(hd, at(8, false));
+                    LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(204));
+                    mlp.topMargin = Ui.dp(14);
+                    g.addView(new RecapWorld.WorldMapView(c, r.topCountries, cDenom, RecapThemes.WRAPPED), mlp);
+                    // Horizontal stacked proportional color strip
+                    LinearLayout bar = new LinearLayout(c);
+                    bar.setPadding(Ui.dp(3), Ui.dp(3), Ui.dp(3), Ui.dp(3));
+                    bar.setBackgroundColor(RecapThemes.INK);
+                    int barN = Math.min(5, r.topCountries.size());
+                    int[] stripCols = {RecapThemes.LIME, RecapThemes.PINK, RecapThemes.YELLOW, RecapThemes.SKY, 0xFFFFFFFF};
+                    for (int i = 0; i < barN; i++) {
+                        int wPct = Math.max(4, Math.round(r.topCountries.get(i).ms * 100f / cDenom));
+                        View seg = new View(c);
+                        seg.setBackgroundColor(stripCols[i % stripCols.length]);
+                        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, Ui.dp(12), wPct);
+                        if (i > 0) slp.leftMargin = Ui.dp(2);
+                        bar.addView(seg, slp);
+                    }
+                    g.addView(bar, wide(14));
+                    // Tilted passport stamp chips
+                    LinearLayout chips = new LinearLayout(c);
+                    chips.setClipChildren(false);
+                    int chipN = Math.min(3, r.topCountries.size());
+                    for (int i = 0; i < chipN; i++) {
+                        RecapStats.Rank cr = r.topCountries.get(i);
+                        RecapWorld.CountryMeta cm = RecapWorld.metaOf(cr.key);
+                        int cp = Math.max(1, Math.round(cr.ms * 100f / cDenom));
+                        String lbl = (cm != null ? cm.flag + " " : "") + cr.name + " " + cp + "%";
+                        View ch = RecapThemes.stickerBadge(c, lbl, stripCols[i % stripCols.length], RecapThemes.INK, i % 2 == 0 ? -1.4f : 1.4f);
+                        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        if (i > 0) clp.leftMargin = Ui.dp(8);
+                        chips.addView(ch, clp);
+                    }
+                    g.addView(chips, wide(14));
+                    hero(l, g);
+                    return l;
+                } else if (th == RecapThemes.SCRAPBOOK) {
+                    // SOUND POSTCARDS: warm atlas + tilted boarding-pass postcard rows with cover art & #1 track
+                    LinearLayout g = lefted(c);
+                    g.addView(RecapThemes.pillBadge(c, c.getString(R.string.rc_world_kicker) + " · " + nCountries, 0x33FDE68A, RecapThemes.GOLD_CREAM));
+                    TextView hd = displayHead(c, c.getString(R.string.rc_world_count, nCountries), 28f, RecapThemes.fontRound(c), RecapThemes.GOLD_CREAM);
+                    g.addView(hd, at(6, false));
+                    LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(190));
+                    mlp.topMargin = Ui.dp(12);
+                    g.addView(new RecapWorld.WorldMapView(c, r.topCountries, cDenom, RecapThemes.SCRAPBOOK), mlp);
+                    int pcN = Math.min(3, r.topCountries.size());
+                    for (int i = 0; i < pcN; i++) {
+                        RecapStats.Rank cr = r.topCountries.get(i);
+                        RecapWorld.CountryMeta cm = RecapWorld.metaOf(cr.key);
+                        int cp = Math.max(1, Math.round(cr.ms * 100f / cDenom));
+                        LinearLayout card = new LinearLayout(c);
+                        card.setGravity(Gravity.CENTER_VERTICAL);
+                        card.setBackground(Ui.round(0xFFFAF8F5, 16));
+                        card.setPadding(Ui.dp(10), Ui.dp(8), Ui.dp(12), Ui.dp(8));
+                        card.setRotation(i % 2 == 0 ? -1.0f : 1.0f);
+                        card.addView(RecapThemes.coverOrTile(c, cr.art, cr.name, Ui.dp(38), 8f, false, i));
+                        LinearLayout col = new LinearLayout(c);
+                        col.setOrientation(LinearLayout.VERTICAL);
+                        col.setPadding(Ui.dp(10), 0, Ui.dp(8), 0);
+                        col.addView(Ui.text(c, (cm != null ? cm.flag + " " : "") + cr.name, 14.5f, RecapThemes.fontRound(c), 0xFF18181B));
+                        if (cr.sub != null && !cr.sub.isEmpty()) {
+                            TextView sn = Ui.text(c, cr.sub, 11.5f, Ui.regular, 0xFF52525B);
+                            sn.setSingleLine(true); sn.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                            col.addView(sn);
+                        }
+                        card.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                        card.addView(RecapThemes.pillBadge(c, cp + "%", cm != null ? cm.color : RecapThemes.AMBER, RecapThemes.INK));
+                        g.addView(card, wide(i == 0 ? 12 : 8));
+                    }
+                    hero(l, g);
+                    return l;
+                } else if (th == RecapThemes.VINYL) {
+                    // SHORTWAVE WORLD LOG: monospace header + amber atlas + frequency/share ledger
+                    LinearLayout g = lefted(c);
+                    g.addView(RecapThemes.monoLabel(c, "SHORTWAVE SIGNAL LOG  ·  " + nCountries + " REGIONS", 11.5f, RecapThemes.AMBER));
+                    TextView hd = displayHead(c, topFlag + " " + topC.name + " · " + topPct + "%", 34f, RecapThemes.fontSerif(c), RecapThemes.GOLD_CREAM);
+                    g.addView(hd, at(6, false));
+                    LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(202));
+                    mlp.topMargin = Ui.dp(14);
+                    g.addView(new RecapWorld.WorldMapView(c, r.topCountries, cDenom, RecapThemes.VINYL), mlp);
+                    LinearLayout log = new LinearLayout(c);
+                    log.setOrientation(LinearLayout.VERTICAL);
+                    android.graphics.drawable.GradientDrawable lb = new android.graphics.drawable.GradientDrawable();
+                    lb.setColor(0xFF1B1713); lb.setCornerRadius(Ui.dpf(14)); lb.setStroke(Ui.dp(1), 0x44F5B841);
+                    log.setBackground(lb);
+                    log.setPadding(Ui.dp(14), Ui.dp(10), Ui.dp(14), Ui.dp(10));
+                    android.graphics.Typeface monoB = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
+                    int logN = Math.min(4, r.topCountries.size());
+                    for (int i = 0; i < logN; i++) {
+                        RecapStats.Rank cr = r.topCountries.get(i);
+                        RecapWorld.CountryMeta cm = RecapWorld.metaOf(cr.key);
+                        int cp = Math.max(1, Math.round(cr.ms * 100f / cDenom));
+                        LinearLayout row = new LinearLayout(c);
+                        row.setGravity(Gravity.CENTER_VERTICAL);
+                        row.setPadding(0, Ui.dp(5), 0, Ui.dp(5));
+                        if (i > 0) row.setBackground(RecapViews.hairline());
+                        TextView codeV = Ui.text(c, cr.key, 12f, monoB, RecapThemes.AMBER);
+                        codeV.setMinWidth(Ui.dp(32));
+                        row.addView(codeV);
+                        TextView nmV = Ui.text(c, (cm != null ? cm.flag + " " : "") + cr.name + (cr.sub != null && !cr.sub.isEmpty() ? " · " + cr.sub : ""), 13.5f, i == 0 ? RecapThemes.fontSerif(c) : Ui.regular, RecapThemes.VINYL_TEXT);
+                        nmV.setSingleLine(true); nmV.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                        row.addView(nmV, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                        TextView pV = Ui.text(c, String.format(Locale.US, "%2d%%", cp), 12.5f, monoB, i == 0 ? RecapThemes.AMBER : 0xCCF5EFE6);
+                        pV.setPadding(Ui.dp(8), 0, 0, 0);
+                        row.addView(pV);
+                        log.addView(row, Widgets.MW);
+                    }
+                    g.addView(log, wide(14));
+                    hero(l, g);
+                    return l;
+                } else {
+                    // NEON GLOBAL SIGNAL ATLAS: Sonar backdrop + glowing hero country + live WorldMapView + 3-column HUD telemetry pods
+                    LinearLayout g = centred(c);
+                    g.addView(RecapThemes.neonPill(c, "GLOBAL MAP  ·  " + nCountries + "개국", RecapThemes.ICE_SKY), at(0, true));
+                    TextView heroC = cText(displayHead(c, topFlag + " " + topC.name + " " + topPct + "%", 38f, RecapThemes.fontChunky(c), RecapThemes.NEON_LIME));
+                    RecapThemes.glow(heroC, RecapThemes.NEON_LIME, 16f);
+                    g.addView(heroC, at(8, true));
+                    LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(218));
+                    mlp.topMargin = Ui.dp(14);
+                    g.addView(new RecapWorld.WorldMapView(c, r.topCountries, cDenom, RecapThemes.NEON), mlp);
+                    LinearLayout pods = new LinearLayout(c);
+                    int podN = Math.min(3, r.topCountries.size());
+                    for (int i = 0; i < podN; i++) {
+                        RecapStats.Rank cr = r.topCountries.get(i);
+                        RecapWorld.CountryMeta cm = RecapWorld.metaOf(cr.key);
+                        int ac = cm != null ? cm.color : RecapThemes.ICE_SKY;
+                        int cp = Math.max(1, Math.round(cr.ms * 100f / cDenom));
+                        LinearLayout pod = RecapThemes.neonHudCard(c, ac, 16);
+                        pod.setPadding(Ui.dp(10), Ui.dp(10), Ui.dp(10), Ui.dp(10));
+                        pod.addView(Ui.text(c, (cm != null ? cm.flag + " " : "") + cr.name, 12f, Ui.bold, 0xFFFFFFFF));
+                        TextView pv = Ui.text(c, cp + "%", 22f, RecapThemes.fontChunky(c), ac);
+                        RecapThemes.glow(pv, ac, 8f);
+                        pod.addView(pv, at(2, false));
+                        if (cr.sub != null && !cr.sub.isEmpty()) {
+                            TextView sn = Ui.text(c, cr.sub, 10.5f, Ui.regular, 0xBBFFFFFF);
+                            sn.setSingleLine(true); sn.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                            pod.addView(sn, at(2, false));
+                        }
+                        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                        if (i > 0) plp.leftMargin = Ui.dp(8);
+                        pods.addView(pod, plp);
+                    }
+                    g.addView(pods, wide(14));
+                    hero(l, g);
+                    return l;
+                }
+            });
+        }
+
+        // 9. Peak Hour — Dial on Neon, SkyArcView on Scrapbook, 24h PeakPillars skyline on Wrapped/Vinyl
         if (r.exactEvents > 0) {
             int peak = 0;
             for (int i = 0; i < 24; i++) if (r.hourMs[i] > r.hourMs[peak]) peak = i;
@@ -1197,9 +1374,9 @@ final class RecapStory extends FrameLayout {
                     g.addView(RecapThemes.pillBadge(c, c.getString(R.string.rc_story_clock_kicker), 0x33FFAD87, RecapThemes.PEACH), at(0, true));
                     TextView hr = cText(displayHead(c, RecapUi.hourLabel(c, ph), 58f, RecapThemes.fontRound(c), RecapThemes.PEACH));
                     g.addView(hr, at(10, true));
-                    LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    dl.topMargin = Ui.dp(22);
-                    g.addView(new RecapViews.Dial(c, r.hourMs, ph, marks), dl);
+                    LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(180));
+                    slp.topMargin = Ui.dp(22);
+                    g.addView(new RecapWorld.SkyArcView(c, r.hourMs, ph, RecapThemes.PEACH), slp);
                     hero(l, g);
                     return l;
                 } else {
@@ -1874,8 +2051,15 @@ final class RecapStory extends FrameLayout {
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         bl.topMargin = Ui.dp(6);
         bl.bottomMargin = Ui.dp(24);
-        bl.leftMargin = bl.rightMargin = -Ui.dp(40);   // the bubbles may float past the sides
-        l.addView(new RecapFx.Bubbles(c, r.topArtists, 16), bl);
+        if (theme == RecapThemes.NEON || theme == RecapThemes.VINYL) {
+            bl.leftMargin = bl.rightMargin = -Ui.dp(12);
+            boolean isVinyl = theme == RecapThemes.VINYL;
+            l.addView(new RecapWorld.ArtistConstellation(c, r.topArtists, r.totalMs,
+                    isVinyl ? RecapThemes.AMBER : RecapThemes.NEON_LIME, isVinyl), bl);
+        } else {
+            bl.leftMargin = bl.rightMargin = -Ui.dp(40);   // the bubbles may float past the sides
+            l.addView(new RecapFx.Bubbles(c, r.topArtists, 16), bl);
+        }
         return l;
     }
 
