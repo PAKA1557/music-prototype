@@ -325,14 +325,13 @@ final class RecapStory extends FrameLayout {
             layer.animate().alpha(1f).translationX(0f).setDuration(520)
                     .setStartDelay(old == null ? 0 : 70).setInterpolator(Ui.DECEL).start();
         } else {
-            // Replay: diving in from deep inside
-            float from = forward ? 0.78f : 1.25f;
-            layer.setScaleX(from);
-            layer.setScaleY(from);
-            layer.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(560)
-                    .setStartDelay(old == null ? 0 : 90).setInterpolator(Ui.DECEL).start();
+            // Neon: snappy kinetic rise & slight scale pop
+            layer.setTranslationY(Ui.dpf(forward ? 28 : -24));
+            layer.setScaleX(0.95f);
+            layer.setScaleY(0.95f);
+            layer.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(420)
+                    .setStartDelay(old == null ? 0 : 40).setInterpolator(Ui.ONEUI_POPUP_ENTER).start();
         }
-        if (old != null && forward && index == 1 && theme == RecapThemes.REPLAY) flash();
         // children rise in one after another according to the active theme
         if (content instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) content;
@@ -363,9 +362,13 @@ final class RecapStory extends FrameLayout {
             c.animate().alpha(1f).translationY(0f)
                     .setStartDelay(delay).setDuration(540).setInterpolator(Ui.DECEL).start();
         } else {
-            c.setTranslationY(Ui.dpf(10));
-            c.animate().translationY(0).setStartDelay(delay).setDuration(700).setInterpolator(Ui.DECEL).start();
-            RecapViews.focusIn(c, delay, 700);
+            // Neon kinetic entrance: crisp upward slide + micro scale snap
+            c.setAlpha(0f);
+            c.setScaleX(0.94f);
+            c.setScaleY(0.94f);
+            c.setTranslationY(Ui.dpf(16));
+            c.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+                    .setStartDelay(delay).setDuration(420).setInterpolator(Ui.ONEUI_POPUP_ENTER).start();
         }
     }
 
@@ -427,9 +430,9 @@ final class RecapStory extends FrameLayout {
             old.animate().alpha(0f).translationX(Ui.dpf(forward ? -26 : 26)).setStartDelay(0).setDuration(320)
                     .setInterpolator(Ui.DECEL).withEndAction(() -> stage.removeView(old)).start();
         } else {
-            float to = forward ? 1.7f : 0.7f;
-            old.animate().alpha(0f).scaleX(to).scaleY(to).setStartDelay(0).setDuration(forward ? 420 : 360)
-                    .setInterpolator(Ui.ACCEL).withEndAction(() -> stage.removeView(old)).start();
+            old.animate().alpha(0f).translationY(Ui.dpf(forward ? -24 : 24)).scaleX(1.04f).scaleY(1.04f)
+                    .setStartDelay(0).setDuration(260).setInterpolator(Ui.ACCEL)
+                    .withEndAction(() -> stage.removeView(old)).start();
         }
     }
 
@@ -697,7 +700,7 @@ final class RecapStory extends FrameLayout {
         l.getChildAt(l.getChildCount() - 1).setTag("own");
         for (int k = 0; k < g.getChildCount(); k++) {
             View v = g.getChildAt(k);
-            animateChildIn(v, theme, after + 150L + k * (theme == RecapThemes.REPLAY ? 220L : 130L));
+            animateChildIn(v, theme, after + 120L + k * (theme == RecapThemes.NEON ? 110L : 130L));
         }
     }
 
@@ -798,19 +801,28 @@ final class RecapStory extends FrameLayout {
                 return l;
             });
         } else {
+            // Neon Opening: Kinetic Typography backdrop + live KineticMarquee + NeonSpectrumRing + glowing chunky period + WaveStrip
+            nextBg = RecapThemes.kineticBg(0, per);
             add(null, c -> {
                 LinearLayout l = stage(c);
+                RecapThemes.KineticMarquee ticker = new RecapThemes.KineticMarquee(c, per + " RECAP", RecapThemes.ICE_SKY);
+                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(30));
+                tlp.leftMargin = tlp.rightMargin = -Ui.dp(30);
+                tlp.topMargin = Ui.dp(4);
+                l.addView(ticker, tlp);
                 LinearLayout g = centred(c);
-                View cov = firstArt != null ? RecapViews.coverHero(c, firstArt, false, 0.56f) : coverMosaic(c, r);
-                if (cov != null) g.addView(cov, at(0, true));
-                g.addView(cText(kicker(c, c.getString(R.string.rc_story_intro_kicker))), at(cov != null ? 30 : 0, true));
-                TextView year = cText(displayHead(c, per, 58f, RecapThemes.fontHeavy(c), RecapThemes.ICE_SKY));
-                RecapThemes.glow(year, RecapThemes.ICE_SKY, 14f);
+                String heroName = r.topTracks.isEmpty() ? per : r.topTracks.get(0).name;
+                g.addView(new RecapThemes.NeonSpectrumRing(c, firstArt, heroName, 174, false, RecapThemes.ICE_SKY, RecapThemes.NEON_LIME), at(0, true));
+                g.addView(RecapThemes.neonPill(c, c.getString(R.string.rc_story_intro_kicker), RecapThemes.ICE_SKY), at(12, true));
+                TextView year = cText(displayHead(c, per, per.length() <= 6 ? 68f : 50f, RecapThemes.fontChunky(c), RecapThemes.NEON_LIME));
+                RecapThemes.glow(year, RecapThemes.NEON_LIME, 20f);
                 g.addView(year, at(6, true));
                 String range = RecapUi.range(r.period);
-                if (!range.isEmpty()) g.addView(cText(body(c, range)), at(8, true));
-                hero(l, g, RecapIntake.ARRIVE - 150);
-                RecapIntake.play(l, year);
+                if (!range.isEmpty()) g.addView(cText(body(c, range)), at(4, true));
+                LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(40));
+                wlp.topMargin = Ui.dp(20);
+                g.addView(new RecapThemes.WaveStrip(c, RecapThemes.NEON_LIME, RecapThemes.ICE_SKY), wlp);
+                hero(l, g);
                 return l;
             });
         }
@@ -901,23 +913,34 @@ final class RecapStory extends FrameLayout {
                 return l;
             });
         } else {
-            // Replay Minutes: YouTube-Recap-inspired Thermal Aurora + giant chunky glowing lime numeral!
+            // Neon Minutes: Thermal Aurora + giant glowing lime numeral + live WaveStrip + 2-column Neon HUD pods
             nextBg = RecapThemes.thermalBg(0);
             add(null, c -> {
                 LinearLayout l = stage(c);
                 LinearLayout g = centred(c);
-                TextView num = cText(counter(c, minsVal, minsVal >= 10000 ? 74f : 84f, RecapThemes.fontChunky(c)));
+                g.addView(RecapThemes.neonPill(c, c.getString(R.string.rc_story_time_kicker), RecapThemes.NEON_LIME), at(0, true));
+                TextView num = cText(counter(c, minsVal, minsVal >= 10000 ? 74f : 86f, RecapThemes.fontChunky(c)));
                 RecapThemes.glow(num, RecapThemes.NEON_LIME, 22f);
                 num.setIncludeFontPadding(false);
-                g.addView(num, at(0, true));
-                TextView sub = cText(Ui.text(c, c.getString(R.string.rc_story_time_kicker) + " · " + c.getString(R.string.rc_minutes_word), 18f, Ui.bold, 0xFFF4F6FA));
+                g.addView(num, at(10, true));
+                TextView sub = cText(Ui.text(c, c.getString(R.string.rc_minutes_word) + " · " + daysHoursLabel(c, r.totalMs), 16.5f, Ui.bold, 0xFFF4F6FA));
                 sub.setSingleLine(false);
-                g.addView(sub, at(14, true));
-                TextView pill = RecapThemes.pillBadge(c, daysHoursLabel(c, r.totalMs) + " · " + c.getString(R.string.rc_story_plays, r.plays, r.uniqueTracks),
-                        0x24FFFFFF, 0xE6FFFFFF);
-                pill.setSingleLine(false);
-                pill.setGravity(Gravity.CENTER);
-                g.addView(pill, at(22, true));
+                g.addView(sub, at(6, true));
+                LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(44));
+                wlp.topMargin = Ui.dp(22);
+                g.addView(new RecapThemes.WaveStrip(c, RecapThemes.NEON_LIME, RecapThemes.HOT_ROSE), wlp);
+                LinearLayout pods = new LinearLayout(c);
+                LinearLayout p1 = RecapThemes.neonHudCard(c, RecapThemes.ICE_SKY, 16);
+                p1.addView(Ui.text(c, c.getString(R.string.rc_plays), 11.5f, Ui.bold, RecapThemes.ICE_SKY));
+                p1.addView(Ui.text(c, String.format(Locale.getDefault(), "%,d", r.plays), 26f, RecapThemes.fontChunky(c), 0xFFFFFFFF), at(2, false));
+                pods.addView(p1, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                LinearLayout p2 = RecapThemes.neonHudCard(c, RecapThemes.HOT_ROSE, 16);
+                p2.addView(Ui.text(c, c.getString(R.string.rc_story_unique), 11.5f, Ui.bold, RecapThemes.HOT_ROSE));
+                p2.addView(Ui.text(c, String.format(Locale.getDefault(), "%,d", r.uniqueTracks), 26f, RecapThemes.fontChunky(c), 0xFFFFFFFF), at(2, false));
+                LinearLayout.LayoutParams p2lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                p2lp.leftMargin = Ui.dp(10);
+                pods.addView(p2, p2lp);
+                g.addView(pods, wide(14));
                 hero(l, g);
                 return l;
             });
@@ -992,28 +1015,21 @@ final class RecapStory extends FrameLayout {
                     return l;
                 });
             } else {
+                // Neon Top Artist: Thermal Aurora + NeonSpectrumRing circular portrait + glowing Gold Cream headline + Neon HUD stat bar
+                nextBg = RecapThemes.thermalBg(1);
                 add(null, c -> {
-                    if (a.art != null && !a.art.isEmpty()) {
-                        FrameLayout f = new FrameLayout(c);
-                        bleed(f, a.art, true);
-                        LinearLayout col = column(c, Gravity.CENTER);
-                        col.addView(kicker(c, c.getString(R.string.rc_story_top_artist)));
-                        TextView nm = displayHead(c, a.name, 46f, RecapThemes.fontSerif(c), RecapThemes.GOLD_CREAM);
-                        RecapThemes.glow(nm, RecapThemes.GOLD_CREAM, 12f);
-                        col.addView(nm, at(6, false));
-                        LinearLayout pill = new LinearLayout(c);
-                        pill.setBackground(RecapViews.glass(20));
-                        pill.setPadding(Ui.dp(16), Ui.dp(11), Ui.dp(16), Ui.dp(11));
-                        pill.addView(Ui.text(c, arStat, 14f, Ui.semibold, 0xFFFFFFFF));
-                        col.addView(pill, at(16, false));
-                        f.addView(col, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-                        return f;
-                    }
                     LinearLayout l = stage(c);
                     LinearLayout g = centred(c);
-                    g.addView(RecapViews.coverHero(c, a.art, true, 0.58f), at(0, true));
-                    g.addView(cText(kicker(c, c.getString(R.string.rc_story_top_artist))), at(34, true));
-                    g.addView(cText(displayHead(c, a.name, 44f, RecapThemes.fontSerif(c), RecapThemes.GOLD_CREAM)), at(6, true));
+                    g.addView(RecapThemes.neonPill(c, "★  " + c.getString(R.string.rc_story_top_artist), RecapThemes.HOT_ROSE), at(0, true));
+                    g.addView(new RecapThemes.NeonSpectrumRing(c, a.art, a.name, 196, true, RecapThemes.HOT_ROSE, RecapThemes.GOLD_CREAM), at(12, true));
+                    TextView nm = cText(displayHead(c, a.name, 44f, RecapThemes.fontHeavy(c), RecapThemes.GOLD_CREAM));
+                    RecapThemes.glow(nm, RecapThemes.GOLD_CREAM, 16f);
+                    g.addView(nm, at(14, true));
+                    LinearLayout statCard = RecapThemes.neonHudCard(c, RecapThemes.HOT_ROSE, 18);
+                    statCard.setGravity(Gravity.CENTER_HORIZONTAL);
+                    TextView st = cText(Ui.text(c, arStat, 14.5f, Ui.bold, 0xFFFFFFFF));
+                    statCard.addView(st);
+                    g.addView(statCard, wide(16));
                     hero(l, g);
                     return l;
                 });
@@ -1022,6 +1038,7 @@ final class RecapStory extends FrameLayout {
             if (th == RecapThemes.WRAPPED) nextBg = RecapThemes.wrappedBg(3, null);
             else if (th == RecapThemes.SCRAPBOOK) nextBg = RecapThemes.scrapbookBg(2);
             else if (th == RecapThemes.VINYL) nextBg = RecapThemes.vinylBg(1);
+            else nextBg = RecapThemes.sonarBg(1);
             if (r.topArtists.size() >= 6) add(null, c -> bubblePage(c, r));
             else if (r.topArtists.size() >= 3) add(null, c -> rankPage(c, c.getString(R.string.recap_top_artists), r.topArtists, true, r.artists));
         }
@@ -1101,26 +1118,32 @@ final class RecapStory extends FrameLayout {
                     return l;
                 });
             } else {
-                // Replay Top Track: Split editorial card (giant glowing 01 + offset cover + left title), NOT centered cover again!
+                // Neon Top Track: Kinetic backdrop + split neon poster (massive glowing 01 + rimmed cover) + WaveStrip
+                nextBg = RecapThemes.kineticBg(2, "TOP 01");
                 add(null, c -> {
                     LinearLayout l = stage(c);
                     LinearLayout g = lefted(c);
                     LinearLayout topRow = new LinearLayout(c);
                     topRow.setGravity(Gravity.BOTTOM);
-                    TextView big01 = displayHead(c, "01", 78f, RecapThemes.fontChunky(c), RecapThemes.ICE_SKY);
-                    RecapThemes.glow(big01, RecapThemes.ICE_SKY, 18f);
+                    TextView big01 = displayHead(c, "01", 82f, RecapThemes.fontChunky(c), RecapThemes.ICE_SKY);
+                    RecapThemes.glow(big01, RecapThemes.ICE_SKY, 20f);
                     big01.setIncludeFontPadding(false);
                     topRow.addView(big01, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                    View artBox = RecapThemes.coverOrTile(c, s.art, s.name, Ui.dp(166), 18f, false, 0);
-                    artBox.setElevation(Ui.dpf(18));
-                    topRow.addView(artBox);
+                    LinearLayout covRim = RecapThemes.neonHudCard(c, RecapThemes.ICE_SKY, 20);
+                    covRim.setPadding(Ui.dp(6), Ui.dp(6), Ui.dp(6), Ui.dp(6));
+                    covRim.addView(RecapThemes.coverOrTile(c, s.art, s.name, Ui.dp(162), 14f, false, 0));
+                    topRow.addView(covRim);
                     g.addView(topRow, wide(0));
-                    g.addView(kicker(c, c.getString(R.string.rc_story_top_track)), at(26, false));
+                    g.addView(RecapThemes.neonPill(c, c.getString(R.string.rc_story_top_track), RecapThemes.ICE_SKY), at(22, false));
                     TextView nm = displayHead(c, s.name, 40f, RecapThemes.fontHeavy(c), 0xFFFFFFFF);
-                    g.addView(nm, at(6, false));
-                    TextView pill = RecapThemes.pillBadge(c, trackSub, 0x26FFFFFF, RecapThemes.ICE_SKY);
-                    pill.setSingleLine(false);
-                    g.addView(pill, at(14, false));
+                    RecapThemes.glow(nm, RecapThemes.ICE_SKY, 10f);
+                    g.addView(nm, at(8, false));
+                    LinearLayout subCard = RecapThemes.neonHudCard(c, RecapThemes.EMERALD, 16);
+                    subCard.addView(Ui.text(c, trackSub, 14f, Ui.bold, RecapThemes.EMERALD));
+                    g.addView(subCard, wide(14));
+                    LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(38));
+                    wlp.topMargin = Ui.dp(14);
+                    g.addView(new RecapThemes.WaveStrip(c, RecapThemes.ICE_SKY, RecapThemes.EMERALD), wlp);
                     hero(l, g);
                     return l;
                 });
@@ -1130,6 +1153,7 @@ final class RecapStory extends FrameLayout {
                 if (th == RecapThemes.WRAPPED) nextBg = RecapThemes.wrappedBg(3, null);
                 else if (th == RecapThemes.SCRAPBOOK) nextBg = RecapThemes.scrapbookBg(2);
                 else if (th == RecapThemes.VINYL) nextBg = RecapThemes.vinylBg(0);
+                else nextBg = RecapThemes.thermalBg(2);
                 add(null, c -> rankPage(c, c.getString(R.string.recap_top_tracks), r.topTracks, false, r.uniqueTracks));
             }
         }
@@ -1179,22 +1203,23 @@ final class RecapStory extends FrameLayout {
                     hero(l, g);
                     return l;
                 } else {
-                    // Replay Peak Hour: Sonar Wave + giant chunky glowing ice-sky hour + circular Dial
+                    // Neon Peak Hour: Sonar Wave + neon pill + glowing chunky ice-sky hour + circular Dial inside HUD frame
                     LinearLayout g = centred(c);
+                    g.addView(RecapThemes.neonPill(c, c.getString(R.string.rc_story_clock_kicker), RecapThemes.ICE_SKY), at(0, true));
                     TextView hr = cText(displayHead(c, RecapUi.hourLabel(c, ph), 62f, RecapThemes.fontChunky(c), RecapThemes.ICE_SKY));
-                    RecapThemes.glow(hr, RecapThemes.ICE_SKY, 18f);
-                    g.addView(hr, at(0, true));
-                    g.addView(cText(body(c, c.getString(R.string.rc_story_clock_kicker))), at(6, true));
-                    LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    dl.topMargin = Ui.dp(24);
-                    g.addView(new RecapViews.Dial(c, r.hourMs, ph, marks), dl);
+                    RecapThemes.glow(hr, RecapThemes.ICE_SKY, 20f);
+                    g.addView(hr, at(8, true));
+                    LinearLayout dialBox = RecapThemes.neonHudCard(c, RecapThemes.ICE_SKY, 24);
+                    dialBox.setPadding(Ui.dp(14), Ui.dp(18), Ui.dp(14), Ui.dp(18));
+                    dialBox.addView(new RecapViews.Dial(c, r.hourMs, ph, marks), Widgets.MW);
+                    g.addView(dialBox, wide(18));
                     hero(l, g);
                     return l;
                 }
             });
         }
 
-        // 10. Discovery — 4 distinct compositions (Thermal centered / Wrapped poster / Scrapbook duo / Vinyl log)
+        // 10. Discovery — 4 distinct compositions (Thermal HUD / Wrapped poster / Scrapbook duo / Vinyl log)
         if (!r.newArtists.isEmpty() || !r.newTracks.isEmpty()) {
             RecapStats.Rank nt = r.newTracks.isEmpty() ? null : r.newTracks.get(0);
             nextArt = nt != null ? nt.art : null;
@@ -1261,29 +1286,28 @@ final class RecapStory extends FrameLayout {
                     hero(l, g);
                     return l;
                 } else {
-                    // Replay Discovery: Thermal Aura + centered giant chunky glowing peach numeral + frosted track bar
+                    // Neon Discovery: Thermal Aura + neon pill + giant chunky glowing peach numeral + Neon HUD card
                     LinearLayout g = centred(c);
-                    TextView num = cText(counter(c, r.newArtists.size(), 88f, RecapThemes.fontChunky(c)));
+                    g.addView(RecapThemes.neonPill(c, c.getString(R.string.rc_story_discovery_kicker), RecapThemes.PEACH), at(0, true));
+                    TextView num = cText(counter(c, r.newArtists.size(), 90f, RecapThemes.fontChunky(c)));
                     RecapThemes.glow(num, RecapThemes.PEACH, 22f);
                     num.setIncludeFontPadding(false);
-                    g.addView(num, at(0, true));
-                    TextView sub = cText(Ui.text(c, c.getString(R.string.rc_story_new_artists) + "\n" + c.getString(R.string.rc_story_discovery_kicker), 17f, Ui.bold, 0xFFF4F6FA));
-                    sub.setSingleLine(false);
-                    sub.setLineSpacing(Ui.dpf(4), 1f);
-                    g.addView(sub, at(12, true));
+                    g.addView(num, at(8, true));
+                    TextView sub = cText(Ui.text(c, c.getString(R.string.rc_story_new_artists), 18f, Ui.bold, 0xFFF4F6FA));
+                    g.addView(sub, at(6, true));
                     if (nt != null) {
-                        LinearLayout bar = new LinearLayout(c);
+                        LinearLayout bar = RecapThemes.neonHudCard(c, RecapThemes.PEACH, 20);
+                        bar.setOrientation(LinearLayout.HORIZONTAL);
                         bar.setGravity(Gravity.CENTER_VERTICAL);
-                        bar.setBackground(RecapViews.glass(20));
                         bar.setPadding(Ui.dp(12), Ui.dp(10), Ui.dp(16), Ui.dp(10));
-                        bar.addView(RecapThemes.coverOrTile(c, nt.art, nt.name, Ui.dp(44), 10f, false, 3));
+                        bar.addView(RecapThemes.coverOrTile(c, nt.art, nt.name, Ui.dp(48), 10f, false, 3));
                         LinearLayout col = new LinearLayout(c);
                         col.setOrientation(LinearLayout.VERTICAL);
                         col.setPadding(Ui.dp(12), 0, 0, 0);
-                        col.addView(Ui.text(c, c.getString(R.string.rc_story_best_new), 11.5f, Ui.medium, RecapViews.SOFT));
-                        col.addView(Ui.text(c, nt.name, 15.5f, Ui.bold, RecapThemes.PEACH));
+                        col.addView(Ui.text(c, c.getString(R.string.rc_story_best_new), 11.5f, Ui.bold, RecapThemes.PEACH));
+                        col.addView(Ui.text(c, nt.name, 16.5f, RecapThemes.fontHeavy(c), 0xFFFFFFFF), at(2, false));
                         bar.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                        g.addView(bar, wide(26));
+                        g.addView(bar, wide(24));
                     }
                     hero(l, g);
                     return l;
@@ -1291,7 +1315,7 @@ final class RecapStory extends FrameLayout {
             });
         }
 
-        // 11. Longest Streak — Sonar Wave on Replay, StreakChain punch-card on Wrapped/Vinyl, Calendar on Replay/Scrapbook
+        // 11. Longest Streak — Sonar Wave on Neon, StreakChain punch-card on Wrapped/Vinyl, Calendar on Neon/Scrapbook
         if (r.exactEvents > 0 && r.longestStreak > 0) {
             if (th == RecapThemes.WRAPPED) nextBg = RecapThemes.wrappedBg(4, null);
             else if (th == RecapThemes.SCRAPBOOK) nextBg = RecapThemes.scrapbookBg(0);
@@ -1337,20 +1361,21 @@ final class RecapStory extends FrameLayout {
                     hero(l, g);
                     return l;
                 } else {
-                    // Replay Streak: Sonar Wave + giant chunky glowing rose-pink numeral (image_2.png look!)
+                    // Neon Streak: Sonar Wave + neon pill + giant chunky glowing rose-pink numeral + HUD calendar/chain
                     LinearLayout g = centred(c);
-                    TextView num = cText(counter(c, r.longestStreak, 92f, RecapThemes.fontChunky(c)));
+                    g.addView(RecapThemes.neonPill(c, c.getString(R.string.rc_story_habits), RecapThemes.HOT_ROSE), at(0, true));
+                    TextView num = cText(counter(c, r.longestStreak, 94f, RecapThemes.fontChunky(c)));
                     RecapThemes.glow(num, RecapThemes.HOT_ROSE, 22f);
                     num.setIncludeFontPadding(false);
-                    g.addView(num, at(0, true));
+                    g.addView(num, at(6, true));
                     TextView sub = cText(Ui.text(c, c.getString(R.string.rc_story_streak), 18f, Ui.bold, 0xFFF4F6FA));
-                    g.addView(sub, at(10, true));
+                    g.addView(sub, at(6, true));
+                    LinearLayout box = RecapThemes.neonHudCard(c, RecapThemes.HOT_ROSE, 20);
                     View cal = streakCalendar(c, r);
-                    if (cal != null) {
-                        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                        cl.topMargin = Ui.dp(24);
-                        g.addView(cal, cl);
-                    }
+                    if (cal != null) box.addView(cal, Widgets.MW);
+                    else box.addView(new RecapThemes.StreakChain(c, r.longestStreak, RecapThemes.HOT_ROSE, 0x22FFFFFF, RecapThemes.INK),
+                            new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(88)));
+                    g.addView(box, wide(20));
                     hero(l, g);
                     return l;
                 }
@@ -1361,6 +1386,7 @@ final class RecapStory extends FrameLayout {
         if (th == RecapThemes.WRAPPED) nextBg = RecapThemes.wrappedBg(3, null);
         else if (th == RecapThemes.SCRAPBOOK) nextBg = RecapThemes.scrapbookBg(3);
         else if (th == RecapThemes.VINYL) nextBg = RecapThemes.vinylBg(0);
+        else nextBg = RecapThemes.kineticBg(0, "HOOKED");
         add(null, c -> hookedPage(c, r));
 
         // 13. Blue Hole — NowAndThen signature finale (8 regular types; Hidden Card Ahyeon unlocks at 8/8 collected)
@@ -1386,6 +1412,7 @@ final class RecapStory extends FrameLayout {
         if (th == RecapThemes.WRAPPED) nextBg = RecapThemes.wrappedBg(4, null);
         else if (th == RecapThemes.SCRAPBOOK) nextBg = RecapThemes.scrapbookBg(0);
         else if (th == RecapThemes.VINYL) nextBg = RecapThemes.vinylBg(1);
+        else nextBg = RecapThemes.thermalBg(0);
         final int shareTheme = th;
         add(null, c -> {
             FrameLayout f = new FrameLayout(c);
@@ -1400,7 +1427,9 @@ final class RecapStory extends FrameLayout {
             sl.leftMargin = sl.rightMargin = Ui.dp(22);
             sl.bottomMargin = Ui.dp(44);
             f.addView(stack, sl);
-            int btnBg = shareTheme == RecapThemes.WRAPPED ? RecapThemes.LIME : (shareTheme == RecapThemes.VINYL ? RecapThemes.AMBER : 0xFFFFFFFF);
+            int btnBg = shareTheme == RecapThemes.WRAPPED ? RecapThemes.LIME
+                    : (shareTheme == RecapThemes.VINYL ? RecapThemes.AMBER
+                    : (shareTheme == RecapThemes.NEON ? RecapThemes.NEON_LIME : 0xFFFFFFFF));
             TextView share = RecapUi.pill(c, c.getString(R.string.rc_share_card), btnBg, 0xFF111111);
             share.setOnClickListener(v -> shareSummary(m, shareTheme, r, null));
             FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(46), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
@@ -1590,15 +1619,26 @@ final class RecapStory extends FrameLayout {
             return l;
         }
 
-        l.addView(kicker(c, title));
-        TextView hd = displayHead(c, subHead, 30f, RecapThemes.fontHeavy(c), RecapThemes.NEON_LIME);
-        l.addView(hd, gap(4));
+        // Neon: neon pill kicker + glowing lime headline + 5 animated proportional spectrum-fill rows!
+        int accent = round ? RecapThemes.ICE_SKY : RecapThemes.NEON_LIME;
+        l.addView(RecapThemes.neonPill(c, title, accent));
+        TextView hd = displayHead(c, subHead, 28f, RecapThemes.fontHeavy(c), accent);
+        RecapThemes.glow(hd, accent, 12f);
+        l.addView(hd, gap(8));
         LinearLayout rl = new LinearLayout(c);
         rl.setOrientation(LinearLayout.VERTICAL);
-        rl.setBackground(RecapViews.glass(24));
-        rl.setPadding(Ui.dp(16), Ui.dp(10), Ui.dp(16), Ui.dp(10));
-        for (int i = 0; i < Math.min(5, list.size()); i++) rl.addView(rankRow(c, i, list.get(i), round, null));
+        long topMs = Math.max(1L, list.get(0).ms);
+        for (int i = 0; i < Math.min(5, list.size()); i++) {
+            View row = RecapThemes.neonRankRow(c, i, list.get(i), topMs, round, accent);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) rlp.topMargin = Ui.dp(9);
+            row.setAlpha(0f);
+            row.setTranslationX(Ui.dpf(36));
+            row.animate().alpha(1f).translationX(0f).setStartDelay(160L + i * 90L).setDuration(400).setInterpolator(Ui.ONEUI_POPUP_ENTER).start();
+            rl.addView(row, rlp);
+        }
         middle(l, rl, 0);
+        l.getChildAt(l.getChildCount() - 1).setTag("own");
         return l;
     }
 
@@ -1755,15 +1795,44 @@ final class RecapStory extends FrameLayout {
             middle(l, cards, 0);
             return l;
         }
+        if (theme == RecapThemes.NEON) {
+            l.addView(RecapThemes.neonPill(c, c.getString(R.string.rc_hooked_kicker), RecapThemes.EMERALD));
+            TextView hd = displayHead(c, headTxt, 28f, RecapThemes.fontHeavy(c), RecapThemes.EMERALD);
+            RecapThemes.glow(hd, RecapThemes.EMERALD, 12f);
+            l.addView(hd, gap(8));
+            LinearLayout cards = new LinearLayout(c);
+            cards.setOrientation(LinearLayout.VERTICAL);
+            int[] accents = {RecapThemes.EMERALD, RecapThemes.ICE_SKY, RecapThemes.NEON_LIME, RecapThemes.HOT_ROSE, RecapThemes.PERIWINKLE};
+            for (int i = 0; i < rows.size(); i++) {
+                String[] it = rows.get(i);
+                int ac = accents[i % accents.length];
+                LinearLayout row = RecapThemes.neonHudCard(c, ac, 16);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(Ui.dp(12), Ui.dp(10), Ui.dp(14), Ui.dp(10));
+                TextView badge = RecapThemes.neonPill(c, it[0], ac);
+                row.addView(badge);
+                View artBox = RecapThemes.coverOrTile(c, it[2], it[1], Ui.dp(42), months ? 21f : 10f, months, i);
+                LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(Ui.dp(42), Ui.dp(42));
+                alp.leftMargin = Ui.dp(10);
+                row.addView(artBox, alp);
+                TextView nm = Ui.text(c, it[1], 16f, RecapThemes.fontHeavy(c), 0xFFFFFFFF);
+                nm.setSingleLine(true); nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                nm.setPadding(Ui.dp(12), 0, 0, 0);
+                row.addView(nm, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                if (i > 0) rlp.topMargin = Ui.dp(10);
+                cards.addView(row, rlp);
+            }
+            middle(l, cards, 0);
+            return l;
+        }
         if (theme == RecapThemes.SCRAPBOOK) {
             l.addView(RecapThemes.pillBadge(c, c.getString(R.string.rc_hooked_kicker), 0x33FFAD87, RecapThemes.PEACH));
             l.addView(displayHead(c, headTxt, 28f, RecapThemes.fontRound(c), RecapThemes.PEACH), gap(6));
-        } else if (theme == RecapThemes.VINYL) {
+        } else {
             l.addView(RecapThemes.monoLabel(c, "SESSION TIMELINE", 11.5f, RecapThemes.AMBER));
             l.addView(displayHead(c, headTxt, 28f, RecapThemes.fontSerif(c), RecapThemes.GOLD_CREAM), gap(6));
-        } else {
-            l.addView(kicker(c, c.getString(R.string.rc_hooked_kicker)));
-            l.addView(displayHead(c, headTxt, 30f, RecapThemes.fontHeavy(c), RecapThemes.EMERALD), gap(6));
         }
         middle(l, RecapViews.timeline(c, rows, months), 0);
         return l;
@@ -1797,8 +1866,10 @@ final class RecapStory extends FrameLayout {
             l.addView(RecapThemes.monoLabel(c, "ARTIST ROSTER", 11.5f, RecapThemes.AMBER));
             l.addView(displayHead(c, title, 28f, RecapThemes.fontSerif(c), RecapThemes.GOLD_CREAM), gap(4));
         } else {
-            l.addView(kicker(c, c.getString(R.string.recap_top_artists)));
-            l.addView(displayHead(c, title, 28f, RecapThemes.fontHeavy(c), RecapThemes.PERIWINKLE), gap(4));
+            l.addView(RecapThemes.neonPill(c, c.getString(R.string.recap_top_artists), RecapThemes.PERIWINKLE));
+            TextView hd = displayHead(c, title, 28f, RecapThemes.fontHeavy(c), RecapThemes.PERIWINKLE);
+            RecapThemes.glow(hd, RecapThemes.PERIWINKLE, 12f);
+            l.addView(hd, gap(8));
         }
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         bl.topMargin = Ui.dp(6);
@@ -1873,17 +1944,20 @@ final class RecapStory extends FrameLayout {
                 hero(l, g);
                 return l;
             } else {
-                // Replay Compare: Sonar Wave + giant chunky glowing periwinkle percentage (image_2.png look!) + TugBar
+                // Neon Compare: Sonar Wave + neon pill + giant chunky glowing periwinkle percentage + TugBar inside HUD card
                 LinearLayout g = centred(c);
+                g.addView(RecapThemes.neonPill(c, c.getString(R.string.rc_compare_kicker, prevName), RecapThemes.PERIWINKLE), at(0, true));
                 TextView big = cText(displayHead(c, pctText, 86f, RecapThemes.fontChunky(c), RecapThemes.PERIWINKLE));
                 RecapThemes.glow(big, RecapThemes.PERIWINKLE, 22f);
-                g.addView(big, at(0, true));
+                g.addView(big, at(8, true));
                 TextView sub = cText(Ui.text(c, deltaNote, 17f, Ui.bold, 0xFFF4F6FA));
                 sub.setSingleLine(false);
-                g.addView(sub, at(12, true));
-                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(74));
-                tlp.topMargin = Ui.dp(34);
-                g.addView(new RecapThemes.TugBar(c, prev, r.prevTotalMs, cur, r.totalMs, 0x44FFFFFF, RecapThemes.PERIWINKLE, 0xFFFFFFFF), tlp);
+                g.addView(sub, at(8, true));
+                LinearLayout hud = RecapThemes.neonHudCard(c, RecapThemes.PERIWINKLE, 20);
+                hud.setPadding(Ui.dp(16), Ui.dp(16), Ui.dp(16), Ui.dp(14));
+                hud.addView(new RecapThemes.TugBar(c, prev, r.prevTotalMs, cur, r.totalMs, 0x44FFFFFF, RecapThemes.PERIWINKLE, 0xFFFFFFFF),
+                        new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(74)));
+                g.addView(hud, wide(24));
                 hero(l, g);
                 return l;
             }
@@ -1910,16 +1984,18 @@ final class RecapStory extends FrameLayout {
         if (th == RecapThemes.WRAPPED) nextBg = RecapThemes.wrappedBg(3, null);
         else if (th == RecapThemes.SCRAPBOOK) nextBg = RecapThemes.scrapbookBg(2);
         else if (th == RecapThemes.VINYL) nextBg = RecapThemes.vinylBg(1);
+        else nextBg = RecapThemes.kineticBg(1, "QUIZ");
         add(null, c -> {
             LinearLayout l = stage(c);
             boolean darkInk = th == RecapThemes.WRAPPED;
             if (th == RecapThemes.WRAPPED) l.addView(RecapThemes.stickerBadge(c, "QUIZ", RecapThemes.PINK, 0xFFFFFFFF, -2f));
             else if (th == RecapThemes.SCRAPBOOK) l.addView(RecapThemes.pillBadge(c, c.getString(R.string.rc_quiz_kicker), RecapThemes.AMBER, RecapThemes.INK));
             else if (th == RecapThemes.VINYL) l.addView(RecapThemes.monoLabel(c, "TRACK SELECT  ·  QUIZ", 11.5f, RecapThemes.AMBER));
-            else l.addView(kicker(c, c.getString(R.string.rc_quiz_kicker)));
+            else l.addView(RecapThemes.neonPill(c, "QUIZ  ·  " + c.getString(R.string.rc_quiz_kicker), RecapThemes.NEON_LIME));
 
             int qCol = darkInk ? RecapThemes.INK : (th == RecapThemes.VINYL ? RecapThemes.GOLD_CREAM : (th == RecapThemes.SCRAPBOOK ? RecapThemes.PEACH : RecapThemes.NEON_LIME));
             TextView q = displayHead(c, c.getString(R.string.rc_quiz_artist), 30f, RecapThemes.titleFont(c, th), qCol);
+            if (th == RecapThemes.NEON) RecapThemes.glow(q, RecapThemes.NEON_LIME, 12f);
             l.addView(q, gap(8));
 
             TextView verdict = t(c, " ", 15.5f, darkInk ? Ui.bold : Ui.regular, darkInk ? RecapThemes.INK : RecapViews.SOFT);
@@ -1931,6 +2007,7 @@ final class RecapStory extends FrameLayout {
             android.graphics.Typeface monoB = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
 
             String[] letters = {"A", "B", "C"};
+            int[] neonAccents = {RecapThemes.ICE_SKY, RecapThemes.HOT_ROSE, RecapThemes.NEON_LIME};
             for (int ci = 0; ci < choices.size(); ci++) {
                 RecapStats.Rank ch = choices.get(ci);
                 LinearLayout row;
@@ -1938,6 +2015,11 @@ final class RecapStory extends FrameLayout {
                     row = RecapThemes.hardCard(c, 0xFFFFFFFF, RecapThemes.INK, 2, 5, 8);
                     row.setOrientation(LinearLayout.HORIZONTAL);
                     row.setPadding(Ui.dp(14), Ui.dp(13), Ui.dp(14) + Ui.dp(5), Ui.dp(13) + Ui.dp(5));
+                } else if (th == RecapThemes.NEON) {
+                    row = RecapThemes.neonHudCard(c, neonAccents[ci % neonAccents.length], 18);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    row.setMinimumHeight(Ui.dp(62));
+                    row.setPadding(Ui.dp(14), Ui.dp(12), Ui.dp(16), Ui.dp(12));
                 } else {
                     row = new LinearLayout(c);
                     row.setMinimumHeight(Ui.dp(58));
@@ -1956,6 +2038,12 @@ final class RecapStory extends FrameLayout {
                     LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                     blp.rightMargin = Ui.dp(10);
                     row.addView(badge, blp);
+                } else if (th == RecapThemes.NEON) {
+                    int ac = neonAccents[ci % neonAccents.length];
+                    TextView code = RecapThemes.neonPill(c, "0" + (ci + 1), ac);
+                    LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    blp.rightMargin = Ui.dp(12);
+                    row.addView(code, blp);
                 } else if (th == RecapThemes.VINYL) {
                     TextView code = Ui.text(c, "A" + (ci + 1), 13f, monoB, RecapThemes.AMBER);
                     code.setMinWidth(Ui.dp(32));
@@ -1963,17 +2051,17 @@ final class RecapStory extends FrameLayout {
                 }
                 android.graphics.Typeface optTf = th == RecapThemes.WRAPPED ? RecapThemes.fontGeo(c)
                         : (th == RecapThemes.SCRAPBOOK ? RecapThemes.fontRound(c)
-                        : (th == RecapThemes.VINYL ? RecapThemes.fontSerif(c) : Ui.semibold));
+                        : (th == RecapThemes.VINYL ? RecapThemes.fontSerif(c) : RecapThemes.fontHeavy(c)));
                 TextView name = t(c, ch.name, 18.5f, optTf, darkInk ? RecapThemes.INK : RecapViews.TEXT);
                 name.setSingleLine(true);
                 name.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                TextView mark = t(c, "", 18f, Ui.bold, darkInk ? RecapThemes.INK : (th == RecapThemes.VINYL ? RecapThemes.AMBER : RecapViews.TEXT));
+                TextView mark = t(c, "", 18f, Ui.bold, darkInk ? RecapThemes.INK : (th == RecapThemes.VINYL ? RecapThemes.AMBER : RecapThemes.NEON_LIME));
                 row.addView(mark);
                 rowsV.add(row);
                 marks.add(mark);
                 LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                if (ci > 0 && (th == RecapThemes.WRAPPED || th == RecapThemes.SCRAPBOOK)) rlp.topMargin = Ui.dp(10);
+                if (ci > 0 && (th == RecapThemes.WRAPPED || th == RecapThemes.SCRAPBOOK || th == RecapThemes.NEON)) rlp.topMargin = Ui.dp(10);
                 opts.addView(row, rlp);
                 row.setOnClickListener(v -> {
                     if (!holding) return;
@@ -1988,6 +2076,13 @@ final class RecapStory extends FrameLayout {
                         if (isAnswer) {
                             marks.get(k).setText("✓");
                             if (th == RecapThemes.SCRAPBOOK) rv.setBackground(Ui.round(0x4422C55E, 18));
+                            else if (th == RecapThemes.NEON) {
+                                android.graphics.drawable.GradientDrawable okBg = new android.graphics.drawable.GradientDrawable();
+                                okBg.setColor(0x4422C55E);
+                                okBg.setCornerRadius(Ui.dpf(18));
+                                okBg.setStroke(Ui.dp(2), RecapThemes.NEON_LIME);
+                                rv.setBackground(okBg);
+                            }
                         } else if (rv == v) {
                             marks.get(k).setText("✕");
                             rv.animate().alpha(0.6f).setDuration(200).start();
@@ -2001,7 +2096,7 @@ final class RecapStory extends FrameLayout {
                 });
             }
 
-            if (th == RecapThemes.WRAPPED || th == RecapThemes.SCRAPBOOK) {
+            if (th == RecapThemes.WRAPPED || th == RecapThemes.SCRAPBOOK || th == RecapThemes.NEON) {
                 LinearLayout box = new LinearLayout(c);
                 box.setOrientation(LinearLayout.VERTICAL);
                 box.addView(opts, Widgets.MW);
@@ -2010,15 +2105,11 @@ final class RecapStory extends FrameLayout {
             } else {
                 LinearLayout card = new LinearLayout(c);
                 card.setOrientation(LinearLayout.VERTICAL);
-                if (th == RecapThemes.VINYL) {
-                    android.graphics.drawable.GradientDrawable vb = new android.graphics.drawable.GradientDrawable();
-                    vb.setColor(0xFF221D18);
-                    vb.setCornerRadius(Ui.dpf(16));
-                    vb.setStroke(Ui.dp(1), 0x44F5B841);
-                    card.setBackground(vb);
-                } else {
-                    card.setBackground(RecapViews.glass(24));
-                }
+                android.graphics.drawable.GradientDrawable vb = new android.graphics.drawable.GradientDrawable();
+                vb.setColor(0xFF221D18);
+                vb.setCornerRadius(Ui.dpf(16));
+                vb.setStroke(Ui.dp(1), 0x44F5B841);
+                card.setBackground(vb);
                 card.setPadding(Ui.dp(20), Ui.dp(6), Ui.dp(20), Ui.dp(16));
                 card.addView(opts, Widgets.MW);
                 card.addView(verdict, gap(12));

@@ -30,7 +30,7 @@ import java.util.concurrent.ThreadLocalRandom;
  * Four distinct visual themes for {@link RecapStory}, chosen at random on each open (never repeating twice in a row)
  * and switchable on the spot:
  * <ul>
- *   <li>{@link #REPLAY}: Cinematic album-art aura, blur-to-focus, frosted glass (Apple Music Replay mood).</li>
+ *   <li>{@link #NEON}: High-density YouTube-Recap thermal aurora, sweeping sonar rings, glowing kinetic typography &amp; HUD cards.</li>
  *   <li>{@link #WRAPPED}: Bold per-slide color blocks, halftones, hard-shadow stickers, kinetic marquee (Spotify Wrapped mood).</li>
  *   <li>{@link #SCRAPBOOK}: Fanned photo cards, modular bento grid, arch portraits, 4-cut photobooth (YouTube Music mood).</li>
  *   <li>{@link #VINYL}: Spinning LP vinyl, sliding record sleeve, studio VU meter, thermal receipt (NowAndThen original).</li>
@@ -39,7 +39,9 @@ import java.util.concurrent.ThreadLocalRandom;
 final class RecapThemes {
     private RecapThemes() {}
 
-    static final int REPLAY = 0;
+    static final int NEON = 0;
+    /** Alias kept for existing test references; Apple Music Replay aesthetic is retired in favor of {@link #NEON}. */
+    static final int REPLAY = NEON;
     static final int WRAPPED = 1;
     static final int SCRAPBOOK = 2;
     static final int VINYL = 3;
@@ -148,14 +150,14 @@ final class RecapThemes {
             case WRAPPED: return "wrapped";
             case SCRAPBOOK: return "scrapbook";
             case VINYL: return "vinyl";
-            default: return "replay";
+            default: return "neon";
         }
     }
 
     // ------------------------------------------------------------------ background specs & animated backdrop
 
     static final class BgSpec {
-        final int style;     // 0 none (use aura), 1 wrapped, 2 scrapbook, 3 vinyl, 4 thermal, 5 sonar
+        final int style;     // 0 none (use aura), 1 wrapped, 2 scrapbook, 3 vinyl, 4 thermal, 5 sonar, 6 kinetic
         final int variant;   // palette/pattern index
         final String watermark;
         final boolean darkInk;
@@ -176,14 +178,16 @@ final class RecapThemes {
 
     static BgSpec scrapbookBg(int variant) { return new BgSpec(2, variant, null, false); }
     static BgSpec vinylBg(int variant) { return new BgSpec(3, variant, null, false); }
-    /** Dark grainy canvas with iridescent top/bottom thermal aurora plumes (YouTube Music Recap mood). */
+    /** Dark grainy canvas with iridescent top/bottom thermal aurora plumes + contour rings. */
     static BgSpec thermalBg(int variant) { return new BgSpec(4, variant, null, false); }
-    /** Dark grainy canvas with sweeping concentric blurred sonar waves (YouTube Music Recap mood). */
+    /** Dark grainy canvas with sweeping concentric sonar waves + telemetry ticks. */
     static BgSpec sonarBg(int variant) { return new BgSpec(5, variant, null, false); }
+    /** Obsidian kinetic-typography poster canvas with scrolling diagonal ghost bands + neon crosshairs. */
+    static BgSpec kineticBg(int variant, String word) { return new BgSpec(6, variant, word, false); }
 
     /**
      * Full-bleed themed backdrop placed directly over {@link RecapAura}. Smoothly fades out when entering the Blue
-     * Hole (or plain Replay aura slides) so {@link RecapAura} takes over seamlessly.
+     * Hole so {@link RecapAura} takes over seamlessly.
      */
     static final class Backdrop extends View {
         private BgSpec spec;
@@ -227,6 +231,7 @@ final class RecapThemes {
             else if (s.style == 3) drawVinyl(cv, w, h, t, s.variant);
             else if (s.style == 4) drawThermal(cv, w, h, t, s.variant);
             else if (s.style == 5) drawSonar(cv, w, h, t, s.variant);
+            else if (s.style == 6) drawKinetic(cv, w, h, t, s.variant, s.watermark);
             if (at < 0 && getAlpha() > 0.01f) postInvalidateDelayed(33);
         }
 
@@ -455,28 +460,42 @@ final class RecapThemes {
             p.setShader(null);
         }
 
-        /** Dark grainy charcoal with iridescent multi-band thermal aurora plumes top & bottom. */
+        /** Dark grainy charcoal with iridescent multi-band thermal aurora plumes, contour arcs & telemetry marks. */
         private void drawThermal(Canvas cv, float w, float h, float t, int v) {
-            cv.drawColor(0xFF101014);
+            cv.drawColor(0xFF0C0C12);
             int pat = Math.abs(v) % 3;
             int[][] sets = {
-                    {0xFF00E5FF, 0xFFFF3DF0, 0xFF9BFF3D, 0xFFFF8A3D}, // cyan/magenta/lime/orange (image.png)
+                    {0xFF00E5FF, 0xFFFF3DF0, 0xFF9BFF3D, 0xFFFF8A3D}, // cyan/magenta/lime/orange
                     {0xFF6366F1, 0xFFFF6B9D, 0xFFFFC145, 0xFF22D3EE}, // indigo/rose/amber/cyan
                     {0xFF10B981, 0xFF38BDF8, 0xFFC084FC, 0xFFF472B6}, // emerald/sky/lavender/pink
             };
             int[] cs = sets[pat];
             float dx = (float) Math.sin(t * 0.42f) * w * 0.08f;
             float dy = (float) Math.cos(t * 0.36f) * h * 0.03f;
-            // Top thermal plume
-            drawGlow(cv, cs[0], w * 0.28f + dx, h * 0.06f + dy, w * 0.68f, 0.52f);
-            drawGlow(cv, cs[1], w * 0.74f - dx, h * 0.10f - dy, w * 0.62f, 0.48f);
-            drawGlow(cv, cs[2], w * 0.50f + dx * 0.5f, h * 0.16f, w * 0.44f, 0.34f);
-            // Bottom thermal plume
-            drawGlow(cv, cs[3], w * 0.72f - dx, h * 0.94f - dy, w * 0.70f, 0.52f);
-            drawGlow(cv, cs[0], w * 0.22f + dx, h * 0.90f + dy, w * 0.60f, 0.44f);
-            drawGlow(cv, cs[1], w * 0.52f - dx * 0.4f, h * 0.86f, w * 0.46f, 0.32f);
-            // Subtle dark center vignette so glowing display numerals pop crisply
-            drawGlow(cv, 0xFF0D0D11, w * 0.5f, h * 0.5f, w * 0.62f, 0.55f);
+            // Top & bottom iridescent thermal plumes
+            drawGlow(cv, cs[0], w * 0.25f + dx, h * 0.05f + dy, w * 0.72f, 0.56f);
+            drawGlow(cv, cs[1], w * 0.78f - dx, h * 0.11f - dy, w * 0.64f, 0.50f);
+            drawGlow(cv, cs[2], w * 0.50f + dx * 0.5f, h * 0.17f, w * 0.46f, 0.34f);
+            drawGlow(cv, cs[3], w * 0.76f - dx, h * 0.94f - dy, w * 0.72f, 0.56f);
+            drawGlow(cv, cs[0], w * 0.20f + dx, h * 0.89f + dy, w * 0.62f, 0.46f);
+            drawGlow(cv, cs[1], w * 0.52f - dx * 0.4f, h * 0.85f, w * 0.48f, 0.34f);
+            // Crisp topographic thermal contour lines (adds deliberate graphic density!)
+            p.setShader(null);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Ui.dpf(1.1f));
+            for (int i = 0; i < 4; i++) {
+                float rx = w * (0.36f + i * 0.16f);
+                float ry = h * (0.08f + i * 0.045f);
+                p.setColor(Ui.alpha(cs[i % cs.length], 0.24f - i * 0.04f));
+                oval.set(w * 0.5f + dx * 0.4f - rx, h * 0.04f - ry, w * 0.5f + dx * 0.4f + rx, h * 0.04f + ry);
+                cv.drawOval(oval, p);
+                oval.set(w * 0.5f - dx * 0.4f - rx, h * 0.96f - ry, w * 0.5f - dx * 0.4f + rx, h * 0.96f + ry);
+                cv.drawOval(oval, p);
+            }
+            // Subtle telemetry corner crosshairs & vertical side rails
+            drawCrosshairs(cv, w, h, cs[2]);
+            // Dark center contrast pocket so glowing chunky display numerals pop crisply
+            drawGlow(cv, 0xFF0A0A10, w * 0.5f, h * 0.5f, w * 0.58f, 0.48f);
             p.setColor(0xFFFFFFFF);
             p.setStyle(Paint.Style.FILL);
             p.setShader(RecapAura.grain());
@@ -484,20 +503,19 @@ final class RecapThemes {
             p.setShader(null);
         }
 
-        /** Dark grainy obsidian with sweeping concentric blurred sonar/wave ribbons top & bottom. */
+        /** Dark grainy obsidian with sweeping concentric sonar/wave ribbons + pulse radar rings. */
         private void drawSonar(Canvas cv, float w, float h, float t, int v) {
-            cv.drawColor(0xFF111016);
+            cv.drawColor(0xFF0E0D15);
             int pat = Math.abs(v) % 3;
             int[][] rings = {
-                    {0xFF7B72F8, 0xFF9EA842, 0xFF5CE1E6}, // periwinkle/olive/cyan (image_2.png)
+                    {0xFF7B72F8, 0xFF9EA842, 0xFF5CE1E6}, // periwinkle/olive/cyan
                     {0xFF38BDF8, 0xFF818CF8, 0xFF34D399}, // ice-sky/indigo/mint
                     {0xFFFB7185, 0xFFC084FC, 0xFFF59E0B}, // rose/violet/amber
             };
             int[] cs = rings[pat];
-            float pulse = (float) Math.sin(t * 0.5f) * Ui.dpf(10);
-            // Ambient base glows top & bottom
-            drawGlow(cv, cs[0], w * 0.5f, h * 0.05f, w * 0.85f, 0.38f);
-            drawGlow(cv, cs[1], w * 0.5f, h * 0.95f, w * 0.85f, 0.34f);
+            float pulse = (float) Math.sin(t * 0.55f) * Ui.dpf(12);
+            drawGlow(cv, cs[0], w * 0.5f, h * 0.05f, w * 0.88f, 0.42f);
+            drawGlow(cv, cs[1], w * 0.5f, h * 0.95f, w * 0.88f, 0.38f);
 
             p.setShader(null);
             p.setStyle(Paint.Style.STROKE);
@@ -507,17 +525,94 @@ final class RecapThemes {
                 float radY = h * (0.06f + i * 0.048f);
                 int col = cs[i % cs.length];
                 p.setStrokeWidth(Ui.dpf(16f - i * 1.4f));
-                p.setColor(Ui.alpha(col, 0.22f - i * 0.022f));
+                p.setColor(Ui.alpha(col, 0.24f - i * 0.022f));
                 oval.set(w * 0.5f - radX, h * 0.04f - radY, w * 0.5f + radX, h * 0.04f + radY);
                 cv.drawOval(oval, p);
                 oval.set(w * 0.5f - radX, h * 0.96f - radY, w * 0.5f + radX, h * 0.96f + radY);
                 cv.drawOval(oval, p);
             }
+            // Expanding crisp thin radar ripple around center
+            float ripple = (t * 0.22f) % 1f;
+            float rRad = w * (0.18f + ripple * 0.46f);
+            p.setStrokeWidth(Ui.dpf(1.2f));
+            p.setColor(Ui.alpha(cs[2], (1f - ripple) * 0.28f));
+            cv.drawCircle(w * 0.5f, h * 0.5f, rRad, p);
+            drawCrosshairs(cv, w, h, cs[2]);
+
             p.setColor(0xFFFFFFFF);
             p.setStyle(Paint.Style.FILL);
             p.setShader(RecapAura.grain());
             cv.drawRect(0, 0, w, h, p);
             p.setShader(null);
+        }
+
+        /** Obsidian kinetic-typography canvas: angled scrolling ghost type bands + neon registration grid + corner flares. */
+        private void drawKinetic(Canvas cv, float w, float h, float t, int v, String word) {
+            cv.drawColor(0xFF0A0B12);
+            int pat = Math.abs(v) % 3;
+            int[][] pals = {
+                    {0xFF00E5FF, 0xFFDCF888, 0xFFFF3DF0}, // cyber cyan / neon lime / hot magenta
+                    {0xFFA6A6FF, 0xFFFF88B8, 0xFF38BDF8}, // periwinkle / hot rose / ice sky
+                    {0xFF6EE7B7, 0xFF7DD3FC, 0xFFFDE68A}, // emerald / ice sky / gold cream
+            };
+            int[] cs = pals[pat];
+            float drift = (float) Math.sin(t * 0.45f) * w * 0.06f;
+            // Vivid asymmetric corner flares (no flat monotony)
+            drawGlow(cv, cs[0], w * 0.14f + drift, h * 0.12f, w * 0.72f, 0.44f);
+            drawGlow(cv, cs[2], w * 0.88f - drift, h * 0.86f, w * 0.74f, 0.44f);
+            drawGlow(cv, cs[1], w * 0.82f, h * 0.20f, w * 0.44f, 0.22f);
+
+            // Subtle architectural dot/line grid
+            p.setShader(null);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Ui.dpf(0.75f));
+            p.setColor(0x14FFFFFF);
+            float cell = Ui.dpf(42);
+            for (float x = cell; x < w; x += cell) cv.drawLine(x, 0, x, h, p);
+            for (float y = cell; y < h; y += cell) cv.drawLine(0, y, w, y, p);
+
+            // Giant diagonal scrolling kinetic ghost typography bands
+            String label = (word == null || word.trim().isEmpty() ? "NOWANDTHEN" : word.trim()).toUpperCase(Locale.ROOT);
+            String chunk = label + "  ✦  ";
+            cv.save();
+            cv.rotate(-10f, w * 0.5f, h * 0.5f);
+            tp.setTextSize(w * 0.20f);
+            tp.setLetterSpacing(-0.02f);
+            float cw = Math.max(Ui.dpf(180), tp.measureText(chunk));
+            float lineStep = w * 0.22f;
+            for (int row = 0; row < 6; row++) {
+                float dir = row % 2 == 0 ? 1f : -1f;
+                float shift = ((t * Ui.dpf(26) * dir) % cw + cw) % cw;
+                float y = h * 0.10f + row * lineStep;
+                tp.setStyle(row % 2 == 0 ? Paint.Style.FILL : Paint.Style.STROKE);
+                tp.setStrokeWidth(Ui.dpf(1.2f));
+                tp.setColor(row % 2 == 0 ? Ui.alpha(cs[row % cs.length], 0.085f) : Ui.alpha(0xFFFFFFFF, 0.095f));
+                for (float x = -cw * 1.5f + shift; x < w + cw * 1.5f; x += cw) {
+                    cv.drawText(chunk, x, y, tp);
+                }
+            }
+            tp.setStyle(Paint.Style.FILL);
+            cv.restore();
+
+            drawCrosshairs(cv, w, h, cs[1]);
+            p.setColor(0xFFFFFFFF);
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(RecapAura.grain());
+            cv.drawRect(0, 0, w, h, p);
+            p.setShader(null);
+        }
+
+        private void drawCrosshairs(Canvas cv, float w, float h, int accent) {
+            p.setShader(null);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Ui.dpf(1.1f));
+            p.setColor(Ui.alpha(accent, 0.34f));
+            float m = Ui.dpf(22), arm = Ui.dpf(6);
+            float[][] pts = {{m, h * 0.24f}, {w - m, h * 0.24f}, {m, h * 0.78f}, {w - m, h * 0.78f}};
+            for (float[] pt : pts) {
+                cv.drawLine(pt[0] - arm, pt[1], pt[0] + arm, pt[1], p);
+                cv.drawLine(pt[0], pt[1] - arm, pt[0], pt[1] + arm, p);
+            }
         }
 
         private void drawGlow(Canvas cv, int col, float x, float y, float r, float a) {
@@ -633,41 +728,234 @@ final class RecapThemes {
         return f;
     }
 
-    // ------------------------------------------------------------------ REPLAY custom view: WaveStrip
+    // ------------------------------------------------------------------ NEON custom views & HUD helpers
 
-    /** Animated frosted soundwave equalizer strip for the Replay minutes slide. */
+    /** Dark obsidian translucent HUD card with crisp neon accent rim (replaces bland Apple frosted glass). */
+    static LinearLayout neonHudCard(Context c, int accentCol, int radiusDp) {
+        LinearLayout l = new LinearLayout(c);
+        l.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(0xC810121C);
+        gd.setCornerRadius(Ui.dpf(radiusDp));
+        gd.setStroke(Math.max(1, Ui.dp(1.2f)), Ui.alpha(accentCol, 0.58f));
+        l.setBackground(gd);
+        l.setPadding(Ui.dp(16), Ui.dp(13), Ui.dp(16), Ui.dp(13));
+        return l;
+    }
+
+    /** Crisp glowing neon-outlined badge pill for Neon theme kickers & metadata. */
+    static TextView neonPill(Context c, String text, int accentCol) {
+        TextView tv = Ui.text(c, text, 12f, Ui.heavy, accentCol);
+        tv.setLetterSpacing(0.06f);
+        tv.setPadding(Ui.dp(13), Ui.dp(5), Ui.dp(13), Ui.dp(5));
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(Ui.alpha(accentCol, 0.14f));
+        gd.setCornerRadius(Ui.dpf(100));
+        gd.setStroke(Math.max(1, Ui.dp(1)), Ui.alpha(accentCol, 0.65f));
+        tv.setBackground(gd);
+        tv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return tv;
+    }
+
+    /** Animated neon equalizer strip with dual-hue spectrum bars inside a dark obsidian rimmed capsule. */
     static final class WaveStrip extends View {
-        private static final int BARS = 26;
+        private static final int BARS = 28;
         private final float[] seeds = new float[BARS];
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final long born = android.os.SystemClock.uptimeMillis();
+        private final int accentA, accentB;
         long at = -1;
 
-        WaveStrip(Context c) {
+        WaveStrip(Context c) { this(c, NEON_LIME, ICE_SKY); }
+
+        WaveStrip(Context c, int colA, int colB) {
             super(c);
-            setBackground(RecapViews.glass(20));
-            for (int i = 0; i < BARS; i++) seeds[i] = 0.25f + 0.75f * (float) Math.abs(Math.sin(i * 0.72 + 0.5));
+            accentA = colA;
+            accentB = colB;
+            GradientDrawable gd = new GradientDrawable();
+            gd.setColor(0xBA0E1019);
+            gd.setCornerRadius(Ui.dpf(18));
+            gd.setStroke(Math.max(1, Ui.dp(1)), Ui.alpha(colA, 0.45f));
+            setBackground(gd);
+            for (int i = 0; i < BARS; i++) seeds[i] = 0.28f + 0.72f * (float) Math.abs(Math.sin(i * 0.72 + 0.5));
         }
 
         @Override protected void onDraw(Canvas cv) {
             float w = getWidth(), h = getHeight();
             if (w <= 0 || h <= 0) return;
             float t = (at >= 0 ? at : android.os.SystemClock.uptimeMillis() - born) / 1000f;
-            float padX = Ui.dpf(18), padY = Ui.dpf(12);
+            float padX = Ui.dpf(16), padY = Ui.dpf(10);
             float usableW = w - padX * 2, maxH = h - padY * 2;
             float step = usableW / BARS;
-            float bw = Math.max(Ui.dpf(2.6f), step * 0.42f);
+            float bw = Math.max(Ui.dpf(2.6f), step * 0.46f);
             float cy = h / 2f;
-            int tint = RecapViews.tint(0);
             for (int i = 0; i < BARS; i++) {
-                float wave = 0.45f + 0.55f * (float) Math.sin(t * 2.4f + i * 0.48f);
-                float bh = Math.max(Ui.dpf(6), maxH * (0.28f + 0.72f * seeds[i] * wave));
+                float wave = 0.42f + 0.58f * (float) Math.sin(t * 2.8f + i * 0.48f);
+                float bh = Math.max(Ui.dpf(5), maxH * (0.24f + 0.76f * seeds[i] * wave));
                 float x = padX + i * step + (step - bw) * 0.5f;
-                p.setColor(i % 4 == 0 ? tint : 0xD8FFFFFF);
+                p.setColor(i % 3 == 0 ? accentA : (i % 3 == 1 ? accentB : 0xCCFFFFFF));
                 cv.drawRoundRect(x, cy - bh / 2f, x + bw, cy + bh / 2f, bw / 2f, bw / 2f, p);
             }
             if (at < 0) postInvalidateDelayed(33);
         }
+    }
+
+    /** Sleek neon glowing horizontal ticker strip (Neon opening / kinetic headers). */
+    static final class KineticMarquee extends View {
+        private final String chunk;
+        private final int accent;
+        private final Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final long born = android.os.SystemClock.uptimeMillis();
+        long at = -1;
+
+        KineticMarquee(Context c, String label, int accentCol) {
+            super(c);
+            accent = accentCol;
+            chunk = label.toUpperCase(Locale.ROOT) + "   ✦   SONAR EDITION   ✦   ";
+            bg.setColor(0xC80D0F18);
+            rim.setStyle(Paint.Style.STROKE);
+            rim.setStrokeWidth(Ui.dpf(1));
+            rim.setColor(Ui.alpha(accentCol, 0.55f));
+            tp.setColor(accentCol);
+            tp.setTypeface(fontGeo(c));
+            tp.setTextSize(Ui.dpf(12f));
+            tp.setLetterSpacing(0.14f);
+        }
+
+        @Override protected void onDraw(Canvas cv) {
+            float w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            cv.drawRect(0, 0, w, h, bg);
+            cv.drawLine(0, 0.5f, w, 0.5f, rim);
+            cv.drawLine(0, h - 0.5f, w, h - 0.5f, rim);
+            float cw = Math.max(Ui.dpf(150), tp.measureText(chunk));
+            float t = (at >= 0 ? at : android.os.SystemClock.uptimeMillis() - born) / 1000f;
+            float off = (t * Ui.dpf(38)) % cw;
+            float y = h * 0.67f;
+            for (float x = -cw + (cw - off); x < w + cw; x += cw) cv.drawText(chunk, x, y, tp);
+            if (at < 0) postInvalidateDelayed(33);
+        }
+    }
+
+    /** Album/artist hero framed inside animated dual-hue neon sonar & spectrum halo rings. */
+    static final class NeonSpectrumRing extends FrameLayout {
+        private final int col1, col2;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final long born = android.os.SystemClock.uptimeMillis();
+        long at = -1;
+
+        NeonSpectrumRing(Context c, String artUrl, String title, int artDp, boolean round, int c1, int c2) {
+            super(c);
+            col1 = c1;
+            col2 = c2;
+            setWillNotDraw(false);
+            setClipChildren(false);
+            int pad = Ui.dp(24);
+            setPadding(pad, pad, pad, pad);
+            View cov = coverOrTile(c, artUrl, title, Ui.dp(artDp), round ? artDp / 2f : 18f, round, 1);
+            cov.setElevation(Ui.dpf(16));
+            addView(cov, new LayoutParams(Ui.dp(artDp), Ui.dp(artDp), Gravity.CENTER));
+        }
+
+        @Override protected void onDraw(Canvas cv) {
+            float w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float cx = w * 0.5f, cy = h * 0.5f;
+            float baseR = Math.min(w, h) * 0.5f - Ui.dpf(18);
+            float t = (at >= 0 ? at : android.os.SystemClock.uptimeMillis() - born) / 1000f;
+            // Outer soft radial glow
+            p.setStyle(Paint.Style.FILL);
+            int rgb1 = col1 & 0xFFFFFF;
+            p.setShader(new RadialGradient(cx, cy, baseR + Ui.dpf(22),
+                    new int[]{(0x55 << 24) | rgb1, (0x1A << 24) | rgb1, rgb1},
+                    new float[]{0.55f, 0.82f, 1f}, Shader.TileMode.CLAMP));
+            cv.drawCircle(cx, cy, baseR + Ui.dpf(22), p);
+            p.setShader(null);
+            // Rotating dashed orbital ring + glowing audio ticks around perimeter
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Ui.dpf(1.6f));
+            p.setColor(Ui.alpha(col2, 0.72f));
+            cv.drawCircle(cx, cy, baseR + Ui.dpf(7), p);
+            int ticks = 36;
+            p.setStrokeCap(Paint.Cap.ROUND);
+            for (int i = 0; i < ticks; i++) {
+                double ang = (i / (double) ticks) * Math.PI * 2.0 + t * 0.35;
+                float amp = 0.35f + 0.65f * (float) Math.abs(Math.sin(t * 2.6 + i * 0.55));
+                float r0 = baseR + Ui.dpf(10);
+                float r1 = r0 + Ui.dpf(3 + 8 * amp);
+                p.setStrokeWidth(Ui.dpf(2.2f));
+                p.setColor(Ui.alpha(i % 2 == 0 ? col1 : col2, 0.45f + 0.45f * amp));
+                cv.drawLine(cx + (float) Math.cos(ang) * r0, cy + (float) Math.sin(ang) * r0,
+                        cx + (float) Math.cos(ang) * r1, cy + (float) Math.sin(ang) * r1, p);
+            }
+            if (at < 0) postInvalidateDelayed(33);
+        }
+    }
+
+    /** Tactile Neon leaderboard row with proportional glowing spectrum fill bar behind the track/artist info. */
+    static View neonRankRow(Context c, int idx, RecapStats.Rank it, long topMs, boolean round, int accentCol) {
+        final float frac = Math.max(0.18f, Math.min(1f, it.ms / (float) Math.max(1L, topMs)));
+        final boolean first = idx == 0;
+        final int fillCol = first ? accentCol : (idx % 2 == 1 ? ICE_SKY : PERIWINKLE);
+        LinearLayout row = new LinearLayout(c) {
+            private final Paint bp = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final RectF rf = new RectF();
+            private final long born = android.os.SystemClock.uptimeMillis();
+            { setWillNotDraw(false); }
+            @Override protected void onDraw(Canvas cv) {
+                float w = getWidth(), h = getHeight();
+                if (w <= 0 || h <= 0) return;
+                float dt = Math.min(1f, (android.os.SystemClock.uptimeMillis() - born) / 700f);
+                float ease = 1f - (1f - dt) * (1f - dt) * (1f - dt);
+                float rad = Ui.dpf(16);
+                // Dark obsidian capsule base
+                bp.setStyle(Paint.Style.FILL);
+                bp.setColor(0xC810131E);
+                rf.set(0, 0, w, h);
+                cv.drawRoundRect(rf, rad, rad, bp);
+                // Proportional glowing spectrum fill bar
+                float fw = Math.max(rad * 2f, w * frac * ease);
+                bp.setShader(new LinearGradient(0, 0, fw, 0,
+                        Ui.alpha(fillCol, first ? 0.34f : 0.22f), Ui.alpha(fillCol, 0.06f), Shader.TileMode.CLAMP));
+                rf.set(0, 0, fw, h);
+                cv.drawRoundRect(rf, rad, rad, bp);
+                bp.setShader(null);
+                // Crisp neon rim
+                bp.setStyle(Paint.Style.STROKE);
+                bp.setStrokeWidth(Ui.dpf(first ? 1.5f : 0.9f));
+                bp.setColor(Ui.alpha(fillCol, first ? 0.85f : 0.36f));
+                rf.set(1, 1, w - 1, h - 1);
+                cv.drawRoundRect(rf, rad, rad, bp);
+                if (dt < 1f) postInvalidateOnAnimation();
+            }
+        };
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(12), Ui.dp(first ? 11 : 8), Ui.dp(14), Ui.dp(first ? 11 : 8));
+        TextView num = Ui.text(c, String.format(Locale.US, "%02d", idx + 1), first ? 18f : 14.5f,
+                first ? fontChunky(c) : fontGeo(c), fillCol);
+        if (first) glow(num, fillCol, 8f);
+        num.setMinWidth(Ui.dp(28));
+        row.addView(num);
+        View cov = coverOrTile(c, it.art, it.name, Ui.dp(first ? 48 : 40), round ? 24f : 10f, round, idx);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(Ui.dp(first ? 48 : 40), Ui.dp(first ? 48 : 40));
+        clp.leftMargin = Ui.dp(6);
+        row.addView(cov, clp);
+        LinearLayout col = new LinearLayout(c);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(Ui.dp(12), 0, Ui.dp(8), 0);
+        TextView nm = Ui.text(c, it.name, first ? 16.5f : 15f, first ? fontHeavy(c) : Ui.bold, 0xFFFFFFFF);
+        nm.setSingleLine(true); nm.setEllipsize(TextUtils.TruncateAt.END);
+        col.addView(nm);
+        String sub = round || it.sub == null ? RecapUi.minutes(it.ms) + c.getString(R.string.rc_minutes_word) : it.sub;
+        TextView st = Ui.text(c, sub, 12f, Ui.medium, 0xBBFFFFFF);
+        st.setSingleLine(true); st.setEllipsize(TextUtils.TruncateAt.END);
+        col.addView(st);
+        row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView dur = Ui.text(c, RecapUi.minutes(it.ms) + "m", 12.5f, fontGeo(c), fillCol);
+        row.addView(dur);
+        return row;
     }
 
     // ------------------------------------------------------------------ WRAPPED custom view: MarqueeRibbon
@@ -1259,14 +1547,170 @@ final class RecapThemes {
 
     // ------------------------------------------------------------------ SUMMARY CARDS PER THEME
 
-    /** Themed shareable summary card (Replay / Wrapped / Scrapbook / Vinyl). */
+    /** Themed shareable summary card (Neon / Wrapped / Scrapbook / Vinyl). */
     static View summaryCard(Context c, int theme, RecapStats.Report r, Bitmap bg) {
         switch (theme) {
             case WRAPPED: return wrappedSummaryCard(c, r);
             case SCRAPBOOK: return scrapbookSummaryCard(c, r);
             case VINYL: return vinylSummaryCard(c, r);
-            default: return RecapStory.summaryCard(c, r, bg);
+            default: return neonSummaryCard(c, r);
         }
+    }
+
+    /** Neon Thermal/Sonar style: Obsidian iridescent HUD card with glowing neon rim, stat pods, top-5 & equalizer. */
+    private static View neonSummaryCard(Context c, RecapStats.Report r) {
+        LinearLayout card = new LinearLayout(c) {
+            private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Path clip = new Path();
+            private final RectF rf = new RectF();
+            { setWillNotDraw(false); }
+            @Override protected void onDraw(Canvas cv) {
+                float w = getWidth(), h = getHeight();
+                if (w <= 0 || h <= 0) return;
+                float rad = Ui.dpf(26);
+                cv.save();
+                clip.reset();
+                clip.addRoundRect(0, 0, w, h, rad, rad, Path.Direction.CW);
+                cv.clipPath(clip);
+                cv.drawColor(0xFF0C0D16);
+                // Iridescent thermal plumes top-left & bottom-right
+                drawCardGlow(cv, 0xFF00E5FF, w * 0.14f, h * 0.08f, w * 0.72f, 0.44f);
+                drawCardGlow(cv, 0xFFFF3DF0, w * 0.88f, h * 0.12f, w * 0.62f, 0.36f);
+                drawCardGlow(cv, 0xFF9BFF3D, w * 0.82f, h * 0.92f, w * 0.68f, 0.36f);
+                drawCardGlow(cv, 0xFF6366F1, w * 0.16f, h * 0.88f, w * 0.62f, 0.34f);
+                // Crisp subtle sonar arcs behind the content
+                p.setShader(null);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Ui.dpf(1));
+                for (int i = 0; i < 3; i++) {
+                    p.setColor(Ui.alpha(ICE_SKY, 0.18f - i * 0.04f));
+                    float rx = w * (0.34f + i * 0.18f), ry = h * (0.09f + i * 0.05f);
+                    rf.set(w * 0.5f - rx, -ry * 0.4f, w * 0.5f + rx, ry * 1.4f);
+                    cv.drawOval(rf, p);
+                }
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0xFFFFFFFF);
+                p.setShader(RecapAura.grain());
+                cv.drawRect(0, 0, w, h, p);
+                p.setShader(null);
+                cv.restore();
+                // Luminous neon gradient border rim
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Ui.dpf(1.6f));
+                p.setShader(new LinearGradient(0, 0, w, h, new int[]{ICE_SKY, NEON_LIME, HOT_ROSE},
+                        new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+                rf.set(1, 1, w - 1, h - 1);
+                cv.drawRoundRect(rf, rad, rad, p);
+                p.setShader(null);
+                p.setStyle(Paint.Style.FILL);
+            }
+            private void drawCardGlow(Canvas cv, int col, float x, float y, float radius, float a) {
+                int rgb = col & 0xFFFFFF;
+                int[] cs = {(Math.round(255 * a) << 24) | rgb, (Math.round(255 * a * 0.3f) << 24) | rgb, rgb};
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0xFFFFFFFF);
+                p.setShader(new RadialGradient(x, y, radius, cs, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+                cv.drawCircle(x, y, radius, p);
+                p.setShader(null);
+            }
+        };
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(Ui.dp(20), Ui.dp(20), Ui.dp(20), Ui.dp(18));
+        card.setElevation(Ui.dpf(18));
+
+        // Top header row: neon pill + cover thumbnail
+        LinearLayout top = new LinearLayout(c);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout titleCol = new LinearLayout(c);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        titleCol.addView(neonPill(c, "SONAR RECAP", ICE_SKY));
+        TextView per = Ui.text(c, RecapUi.period(c, r.period), 30f, fontHeavy(c), NEON_LIME);
+        glow(per, NEON_LIME, 12f);
+        per.setLetterSpacing(-0.025f);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        plp.topMargin = Ui.dp(6);
+        titleCol.addView(per, plp);
+        top.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        String artUrl = r.topTracks.isEmpty() ? null : r.topTracks.get(0).art;
+        String artName = r.topTracks.isEmpty() ? "" : r.topTracks.get(0).name;
+        top.addView(coverOrTile(c, artUrl, artName, Ui.dp(60), 14f, false, 0));
+        card.addView(top, Widgets.MW);
+
+        // 3 neon HUD stat pods
+        LinearLayout pods = new LinearLayout(c);
+        LinearLayout.LayoutParams podLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        podLp.topMargin = Ui.dp(14);
+        pods.addView(neonStatPod(c, RecapUi.minutes(r.totalMs), c.getString(R.string.rc_minutes_word), NEON_LIME),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout p2 = neonStatPod(c, String.format(Locale.getDefault(), "%,d", r.plays), c.getString(R.string.rc_plays), PERIWINKLE);
+        LinearLayout.LayoutParams p2lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        p2lp.leftMargin = Ui.dp(8);
+        pods.addView(p2, p2lp);
+        LinearLayout p3 = neonStatPod(c, String.valueOf(r.artists), c.getString(R.string.rc_artists), HOT_ROSE);
+        LinearLayout.LayoutParams p3lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        p3lp.leftMargin = Ui.dp(8);
+        pods.addView(p3, p3lp);
+        card.addView(pods, podLp);
+
+        // 2-column Top 5 Artists + Top 5 Tracks inside dark HUD panel
+        LinearLayout cols = neonHudCard(c, ICE_SKY, 18);
+        cols.setOrientation(LinearLayout.HORIZONTAL);
+        cols.setPadding(Ui.dp(14), Ui.dp(12), Ui.dp(14), Ui.dp(12));
+        cols.addView(neonTopList(c, c.getString(R.string.recap_top_artists), r.topArtists, ICE_SKY),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams cl2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        cl2.leftMargin = Ui.dp(12);
+        cols.addView(neonTopList(c, c.getString(R.string.recap_top_tracks), r.topTracks, HOT_ROSE), cl2);
+        LinearLayout.LayoutParams colsLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        colsLp.topMargin = Ui.dp(12);
+        card.addView(cols, colsLp);
+
+        // Live spectrum strip + footer
+        WaveStrip wave = new WaveStrip(c, NEON_LIME, ICE_SKY);
+        wave.at = 1200L; // crisp static wave posture on shareable PNG
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(34));
+        wlp.topMargin = Ui.dp(12);
+        card.addView(wave, wlp);
+
+        LinearLayout foot = new LinearLayout(c);
+        foot.setPadding(0, Ui.dp(10), 0, 0);
+        foot.addView(Ui.text(c, "NOWANDTHEN", 11f, fontGeo(c), ICE_SKY), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        foot.addView(Ui.text(c, c.getString(R.string.rc_summary_kicker), 11f, Ui.medium, 0x99FFFFFF));
+        card.addView(foot, Widgets.MW);
+        return card;
+    }
+
+    private static LinearLayout neonStatPod(Context c, String val, String label, int col) {
+        LinearLayout pod = neonHudCard(c, col, 14);
+        pod.setPadding(Ui.dp(10), Ui.dp(9), Ui.dp(10), Ui.dp(9));
+        TextView n = Ui.text(c, val, 21f, fontChunky(c), col);
+        glow(n, col, 8f);
+        n.setSingleLine(true); n.setEllipsize(TextUtils.TruncateAt.END);
+        pod.addView(n);
+        TextView lb = Ui.text(c, label, 11f, Ui.semibold, 0xBBFFFFFF);
+        lb.setSingleLine(true);
+        pod.addView(lb);
+        return pod;
+    }
+
+    private static LinearLayout neonTopList(Context c, String title, List<RecapStats.Rank> list, int accentCol) {
+        LinearLayout l = new LinearLayout(c);
+        l.setOrientation(LinearLayout.VERTICAL);
+        TextView hd = Ui.text(c, title, 11f, fontGeo(c), accentCol);
+        hd.setLetterSpacing(0.05f);
+        l.addView(hd);
+        for (int i = 0; i < Math.min(5, list.size()); i++) {
+            LinearLayout row = new LinearLayout(c);
+            row.setPadding(0, Ui.dp(5), 0, 0);
+            TextView rk = Ui.text(c, String.valueOf(i + 1), 12f, i == 0 ? fontChunky(c) : fontGeo(c), i == 0 ? accentCol : 0x88FFFFFF);
+            rk.setMinWidth(Ui.dp(16));
+            row.addView(rk);
+            TextView nm = Ui.text(c, list.get(i).name, 13f, i == 0 ? Ui.bold : Ui.medium, i == 0 ? 0xFFFFFFFF : 0xCCFFFFFF);
+            nm.setSingleLine(true); nm.setEllipsize(TextUtils.TruncateAt.END);
+            row.addView(nm, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            l.addView(row);
+        }
+        return l;
     }
 
     /** Spotify Wrapped style: Acid-lime brutalist concert pass with hard magenta shadow. */
