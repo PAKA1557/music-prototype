@@ -23,37 +23,48 @@ import android.widget.TextView;
  */
 final class RecapHole extends FrameLayout {
     /** Page length the story should give this page. */
-    static final long PAGE_MS = 21700;
+    static final long PAGE_MS = 23000;
 
     // the clock (ms from the first frame)
     private static final long HOLE_IN = 520, GREET0 = 320, GREET_STEP = 330, POP = 380, HOP = 360, SUMMON = 420;
     private static final long DIVE0 = 6300, DIVE_STEP = 360, DIVE = 900;
+    /** Fast Follower (Zuck) immediately intrudes right after Amodei+Altman jump, shocking the remaining five. */
+    private static final long ZUCK_IN = 6950, SUMMON_ZUCK = 260, SHOCK0 = 7120, SHOCK_DUR = 800, ZUCK_DIVE = 7320, AFTER_ZUCK = 8100;
     /**
      * They have just been summoned out of nowhere and find each other there: at SURPRISE they all notice one another
      * and each takes it in its own way (a mark over the head), for FUSS, then they settle and look at the hole.
      */
     private static final long SURPRISE = 2900, FUSS = 2600;
-    /** How late each notices (by character): Altman, GPT, Deep, Grok, Amodei, Gem, Cl. */
-    private static final long[] LATE = {200, 150, 0, 0, 100, 0, 250};
-    private static final int ALTMAN = 0, GPT = 1, DEEP = 2, GROK = 3, AMODEI = 4, GEM = 5, CL = 6;
-    private final float[] markX = new float[7], markY = new float[7], markA = new float[7], markS = new float[7];
-    private final String[] markT = new String[7];
+    /** Rim member count (original 7 plus Fast Follower index 7; Trendsetter Ahyeon index 8 is the owner finale). */
+    private static final int RIM_N = 8;
+    /** How late each notices (by rim character): Altman, GPT, Deep, Grok, Amodei, Gem, Cl, Zuck. */
+    private static final long[] LATE = {200, 150, 0, 0, 100, 0, 250, 0};
+    private static final int ALTMAN = 0, GPT = 1, DEEP = 2, GROK = 3, AMODEI = 4, GEM = 5, CL = 6, ZUCK = 7;
+    private final float[] markX = new float[RIM_N], markY = new float[RIM_N], markA = new float[RIM_N], markS = new float[RIM_N];
+    private final String[] markT = new String[RIM_N];
     /**
-     * The trendsetter, this app's own character, is not one of the seven: once they have all gone in she walks in
-     * from the right looking at her phone, stops at the edge, takes a selfie with the hole (a flash), winks, and steps
-     * off into it.
+     * Trendsetter Ahyeon (9th type, index 8) has no ties to the others: once everyone else is gone, she walks in
+     * regally from the right, pauses calmly at the edge, and descends invisible stairs step by step into the hole.
      */
-    private static final long OWN0 = DIVE0 + 5 * DIVE_STEP + DIVE + 250, WALK = 1500, LOOK = 400, SELFIE = 700, WINK = 600,
-            OSTEP = 260, ODROP = 620, OWN_END = OWN0 + WALK + LOOK + SELFIE + WINK + OSTEP + ODROP;
+    private static final long OWN0 = AFTER_ZUCK + 4 * DIVE_STEP + DIVE + 260, WALK = 1500, PAUSE = 450, STAIRS = 2000,
+            OWN_END = OWN0 + WALK + PAUSE + STAIRS;
     private static final long CARD0 = OWN_END + 650, RISE = 640, SPIN = 2300, CLOSE = 520;
-    private static final int O_WALK_A = 0, O_WALK_B = 1, O_STAND = 2, O_SELFIE = 3, O_WINK = 4, O_STEP = 5, O_DROP = 6;
+    private static final int O_WALK_A = 0, O_WALK_B = 1, O_STAND = 2, O_STEP_A = 3, O_STEP_B = 4;
 
-    /** The places round the rim, left to right (degrees, 90 is nearest the viewer). */
-    private static final float[] ANGLES = {160, 205, 235, 262, 290, 318, 20};
-    /** Who stands where, left to right (type index): Deep, Amodei, Cl, Gem, GPi, Altman, Grok. */
-    private static final int[] PLACES = {2, 4, 6, 5, 1, 0, 3};
-    /** When each type jumps (slot by type index): Amodei and Altman together, then Gem, GPi, Cl, Deep, Grok. */
-    private static final int[] SLOT = {0, 2, 4, 5, 0, 1, 3};
+    /** The places round the rim, left to right (degrees, 90 is nearest the viewer); 304 is Zuck's intrusion spot. */
+    private static final float[] ANGLES = {160, 205, 235, 262, 290, 304, 318, 20};
+    /** Who stands where, left to right (rim index): Deep, Amodei, Cl, Gem, GPi, Zuck(intrudes), Altman, Grok. */
+    private static final int[] PLACES = {DEEP, AMODEI, CL, GEM, GPT, ZUCK, ALTMAN, GROK};
+    /** Initial summon order (0..6) for the original seven so Zuck's spot leaves no summon gap. */
+    private static final int[] GREET_ORDER = {5, 4, 0, 6, 1, 3, 2, -1};
+    /** Dive sequence slot: 0=Amodei+Altman, -1=Zuck intrusion, 1..5=Gem, GPi, Cl, Deep, Grok. */
+    private static final int[] SLOT = {0, 2, 4, 5, 0, 1, 3, -1};
+
+    private static long diveAt(int k) {
+        if (k == ZUCK) return ZUCK_DIVE;
+        int n = SLOT[k];
+        return n == 0 ? DIVE0 : AFTER_ZUCK + (long) (n - 1) * DIVE_STEP;
+    }
 
     private final int mine;
     /** The runners-up (second and third best fit), small in the mouth of the hole once yours has stopped. */
@@ -73,17 +84,17 @@ final class RecapHole extends FrameLayout {
     private long swipedAt = -1;
     private final String status, note0;
     private final String[] notes;
-    private final ImageView[] chars = new ImageView[7];
+    private final ImageView[] chars = new ImageView[RIM_N];
     private final ImageView owner;
-    private final Bitmap[] ownPose = new Bitmap[7];
+    private final Bitmap[] ownPose = new Bitmap[5];
     private int ownShowing = -1;
     /** Where her feet are on her pictures' canvas, and her size and spot at the edge. */
     private float ownFeet = 0.986f, os, ox, oy;
-    private final int[] spot = new int[7];      // type -> place on the rim
+    private final int[] spot = new int[RIM_N];      // rim character -> place on the rim
     private final Bitmap[] faces = new Bitmap[RecapStory.TYPES];
-    /** Each type's drawn sprites: standing, greeting face, in the air, tucked in for the drop (same canvas, feet at FEET). */
-    private final Bitmap[][] pose = new Bitmap[7][4];
-    private final int[] showing = {-1, -1, -1, -1, -1, -1, -1};
+    /** Each rim character's drawn sprites: standing, greeting face, in the air, tucked in for the drop (same canvas, feet at FEET). */
+    private final Bitmap[][] pose = new Bitmap[RIM_N][4];
+    private final int[] showing = {-1, -1, -1, -1, -1, -1, -1, -1};
     private static final int STAND = 0, GREET = 1, AIR = 2, DROP = 3;
     /** Where the feet are on the sprites' square canvas. */
     private static final float FEET = 862f / 1024f;
@@ -105,7 +116,7 @@ final class RecapHole extends FrameLayout {
     // middle Z0 ahead, its rim R1 wide
     private static final float Z0 = 2.2f, A = 0.38f, RIM = 1.1f;
     private float cx, cy, rx, hy, f, R1, base;
-    private final float[] fx = new float[7], fy = new float[7], fs = new float[7];
+    private final float[] fx = new float[RIM_N], fy = new float[RIM_N], fs = new float[RIM_N];
     private long start = -1, frozen = -1;
     private int shown = -2;   // -1: the one it stopped on, sharp
 
@@ -122,17 +133,17 @@ final class RecapHole extends FrameLayout {
         setWillNotDraw(false);
 
         // back of the rim first, so the ones in front stand over them
-        Integer[] byDepth = {3, 2, 4, 1, 5, 0, 6};
+        Integer[] byDepth = {0, 1, 2, 3, 4, 5, 6, 7};
         java.util.Arrays.sort(byDepth, (a, b) -> Float.compare((float) Math.sin(Math.toRadians(ANGLES[a])), (float) Math.sin(Math.toRadians(ANGLES[b]))));
-        for (int place = 0; place < 7; place++) spot[PLACES[place]] = place;
+        for (int place = 0; place < RIM_N; place++) spot[PLACES[place]] = place;
         int px = Ui.dp(150);
         for (int k = 0; k < RecapStory.TYPES; k++) faces[k] = RecapProps.bitmap(c, RecapProps.typeRes(k), px);
         // the camera comes in close, so the figures are loaded a little larger than they first stand
-        for (int k = 0; k < 7; k++) for (int q = 0; q < 4; q++) pose[k][q] = RecapProps.bitmap(c, poseRes(k, q), Ui.dp(170));
+        for (int k = 0; k < RIM_N; k++) for (int q = 0; q < 4; q++) pose[k][q] = RecapProps.bitmap(c, poseRes(k, q), Ui.dp(170));
         for (int i = 0; i < 3; i++) big[i] = RecapProps.bitmap(c, RecapProps.typeRes(top[i]), Ui.dp(380));
         typeNames = c.getResources().getStringArray(R.array.rc_personas);
-        int[] typeAt = new int[7];
-        for (int k = 0; k < 7; k++) typeAt[spot[k]] = k;
+        int[] typeAt = new int[RIM_N];
+        for (int k = 0; k < RIM_N; k++) typeAt[spot[k]] = k;
         for (int place : byDepth) {
             int k = typeAt[place];
             ImageView iv = new ImageView(c);
@@ -141,10 +152,10 @@ final class RecapHole extends FrameLayout {
             chars[k] = iv;
             addView(iv, new LayoutParams(0, 0));
         }
-        // her pictures: the drawn ones when they are there, else her figure for all of them
+        // Ahyeon's drawn sprites (walk_a, walk_b, base, step_a, step_b), else her full-body card art
         int[] ownRes = ownerRes(c);
-        Bitmap fig = RecapProps.bitmap(c, R.drawable.prop_type_8, Ui.dp(320));
-        for (int q = 0; q < 7; q++) ownPose[q] = ownRes[q] != 0 ? RecapProps.bitmap(c, ownRes[q], Ui.dp(320)) : fig;
+        Bitmap fig = RecapProps.bitmap(c, R.drawable.prop_type_9, Ui.dp(320));
+        for (int q = 0; q < ownPose.length; q++) ownPose[q] = ownRes[q] != 0 ? RecapProps.bitmap(c, ownRes[q], Ui.dp(320)) : fig;
         if (ownRes[O_STAND] != 0) ownFeet = FEET;
         owner = new ImageView(c);
         owner.setAlpha(0f);
@@ -265,7 +276,7 @@ final class RecapHole extends FrameLayout {
         f = (cy - hy) * Z0;
         R1 = rx * Z0 / f;
         base = w * 0.36f;
-        for (int k = 0; k < 7; k++) {
+        for (int k = 0; k < RIM_N; k++) {
             double a = Math.toRadians(ANGLES[spot[k]]);
             float z = foot(RIM, (float) a, 1f);
             fs[k] = base * (Z0 / z) * 0.86f;
@@ -305,7 +316,8 @@ final class RecapHole extends FrameLayout {
                 {R.drawable.hole_t4_base, R.drawable.hole_t4_face, R.drawable.hole_t4_jump, R.drawable.hole_t4_dive},
                 {R.drawable.hole_t5_base, R.drawable.hole_t5_face, R.drawable.hole_t5_jump, R.drawable.hole_t5_dive},
                 {R.drawable.hole_t6_base, R.drawable.hole_t6_face, R.drawable.hole_t6_jump, R.drawable.hole_t6_dive},
-                {R.drawable.hole_t7_base, R.drawable.hole_t7_face, R.drawable.hole_t7_jump, R.drawable.hole_t7_dive}};
+                {R.drawable.hole_t7_base, R.drawable.hole_t7_face, R.drawable.hole_t7_jump, R.drawable.hole_t7_dive},
+                {R.drawable.hole_t8_base, R.drawable.hole_t8_face, R.drawable.hole_t8_jump, R.drawable.hole_t8_dive}};
         return r[k][q];
     }
 
@@ -347,14 +359,6 @@ final class RecapHole extends FrameLayout {
         cv.restore();
         super.dispatchDraw(cv);
         drawMarks(cv);
-        // the selfie's flash
-        float fl = (t - (OWN0 + WALK + LOOK + SELFIE / 2)) / 380f;
-        if (fl > 0 && fl < 1) {
-            p.setStyle(Paint.Style.FILL);
-            p.setShader(null);
-            p.setColor(Ui.alpha(0xFFFFFFFF, 0.85f * (1 - fl) * (1 - fl)));
-            cv.drawRect(0, 0, getWidth(), getHeight(), p);
-        }
         if (frozen < 0 && t < PAGE_MS) postInvalidateOnAnimation();
     }
 
@@ -416,10 +420,12 @@ final class RecapHole extends FrameLayout {
                 else { float c = smooth((u - 450) / 300f); r[2] = 1 + 0.05f * c; r[3] = 1 + 0.06f * c; r[1] = 6 * toward(k, CL) * c; r[4] = 1; }
                 if (!mark(k, u, 0, 450, "!")) mark(k, u, 550, 2000, "\u266A");
                 break;
-            default:       // Cl: composed, a graceful sway towards Amodei, and stays turned to him. Deep does not exist
+            case CL:       // Cl: composed, a graceful sway towards Amodei, and stays turned to him. Deep does not exist
                 // for her: no look, no reaction
                 r[1] = 6 * toward(k, AMODEI) * smooth(u / 500f);
                 mark(k, u, 0, 1600, "\u2661");
+                break;
+            case ZUCK:     // intrudes right after Amodei+Altman jump; holds eerie blank gaze before diving
                 break;
         }
         r[0] *= fade; r[1] *= fade;
@@ -433,7 +439,7 @@ final class RecapHole extends FrameLayout {
         p.setStyle(Paint.Style.FILL);
         p.setTypeface(Ui.heavy);
         p.setTextAlign(Paint.Align.CENTER);
-        for (int k = 0; k < 7; k++) {
+        for (int k = 0; k < RIM_N; k++) {
             if (markA[k] <= 0.01f || chars[k].getVisibility() != VISIBLE) continue;
             float z = cam[0];
             float X = cam[3] + (markX[k] - cam[1]) * z, Y = cam[4] + (markY[k] - cam[2]) * z;
@@ -458,17 +464,17 @@ final class RecapHole extends FrameLayout {
     // ------------------------------------------------------------------ the camera
 
     /**
-     * Where the camera is: it moves in on the hole as they start to jump (so they are seen large going in), closer
-     * still on her when she is the last one at the edge, back to the hole as she drops, and out again for the result.
+     * Where the camera is: moves in on the hole as they start to dive, glides closer to Ahyeon as she walks in
+     * and pauses at the edge, pulls back cleanly as she descends the invisible stairs, and out again for the result.
      */
     private void camera(long t) {
         float w = getWidth(), h = getHeight();
         float[] s0 = {1, cx, cy, cx, cy};
         float[] s1 = {1.5f, cx, cy - rx * 0.25f, cx, h * 0.62f};
-        float[] s2 = {3.4f, ox, oy - os * 0.42f, w * 0.5f, h * 0.48f};
+        float[] s2 = {2.7f, ox, oy - os * 0.42f, w * 0.54f, h * 0.50f};
         long a0 = DIVE0 - 200, a1 = DIVE0 + 1600;
-        long b0 = OWN0 + WALK / 2, b1 = OWN0 + WALK + LOOK;
-        long c0 = OWN0 + WALK + LOOK + SELFIE + WINK, c1 = OWN_END;
+        long b0 = OWN0 + WALK / 3, b1 = OWN0 + WALK + PAUSE;
+        long c0 = OWN0 + WALK + PAUSE, c1 = OWN_END;
         long d0 = OWN_END, d1 = OWN_END + 900;
         float[] from, to;
         float k;
@@ -492,65 +498,144 @@ final class RecapHole extends FrameLayout {
 
     private void update(long t) {
         if (f <= 0) return;   // not laid out yet
-        question.setAlpha(smooth(t / 400f) * (1 - smooth((t - DIVE0 - 5 * DIVE_STEP) / 400f)));
+        question.setAlpha(smooth(t / 400f) * (1 - smooth((t - (AFTER_ZUCK + 4 * DIVE_STEP)) / 400f)));
         float dp = Ui.dpf(1);
-        float open = open(t);
-        for (int k = 0; k < 7; k++) {
+        for (int k = 0; k < RIM_N; k++) {
             ImageView v = chars[k];
             float s = fs[k];
             v.setPivotX(s / 2f);
             v.setPivotY(s * FEET);           // the feet: they stay on the floor while squashing and shrinking
             float a0 = (float) Math.toRadians(ANGLES[spot[k]]);
-            int n = SLOT[k];
-            long g = GREET0 + (long) spot[k] * GREET_STEP;
-            long d = DIVE0 + n * DIVE_STEP;
+            long d = diveAt(k);
             float x = fx[k], y = fy[k];
             float sx = 1, sy = 1, rot = 0, alpha;
             int frame = STAND;
-            if (t < d) {
-                // summoned where they stand: a glow at the feet, and they fade in out of it (no pop, no hop)
-                alpha = smooth((t - g) / (float) SUMMON);
-                float k2 = smooth((t - g) / (float) SUMMON);
-                sx = sy = 0.97f + 0.03f * k2;
-                frame = t >= g + SUMMON && t < g + SUMMON + 900 ? GREET : STAND;
-                // then they find each other there, each in its own way
-                float u = t - SURPRISE - LATE[k];
-                float[] r = react(k, u);
-                y -= r[0] * dp;
-                rot = r[1];
-                sx *= r[2]; sy *= r[3];
-                if (r[4] > 0) frame = GREET;
+            markA[k] = 0;
+            if (k == ZUCK && t < ZUCK_IN) {
+                alpha = 0f;
+            } else if (t < d) {
+                if (k == ZUCK) {
+                    // sudden fast-follower intrusion right after Amodei & Altman dive
+                    float k2 = smooth((t - ZUCK_IN) / (float) SUMMON_ZUCK);
+                    alpha = k2;
+                    sx = sy = 0.94f + 0.06f * k2;
+                    frame = t >= ZUCK_IN + 120 ? GREET : STAND;
+                    mark(k, t - ZUCK_IN, 100, 360, "\u2026");
+                } else {
+                    long g = GREET0 + (long) GREET_ORDER[k] * GREET_STEP;
+                    alpha = smooth((t - g) / (float) SUMMON);
+                    float k2 = smooth((t - g) / (float) SUMMON);
+                    sx = sy = 0.97f + 0.03f * k2;
+                    frame = t >= g + SUMMON && t < g + SUMMON + 900 ? GREET : STAND;
+                    // original cast FUSS interactions
+                    float u = t - SURPRISE - LATE[k];
+                    float[] r = react(k, u);
+                    y -= r[0] * dp;
+                    rot = r[1];
+                    sx *= r[2]; sy *= r[3];
+                    if (r[4] > 0) frame = GREET;
+                    // collective "!?" shock from the remaining five when Zuck suddenly intrudes
+                    float su = t - SHOCK0;
+                    if (su >= 0 && su < SHOCK_DUR) {
+                        float sp = su / (float) SHOCK_DUR;
+                        float hopS = su < 280 ? (float) Math.sin(su / 280f * Math.PI) : 0f;
+                        float amp = (k == GEM || k == DEEP || k == GROK) ? 14f : 7f;
+                        y -= amp * hopS * dp;
+                        rot = 6f * toward(k, ZUCK) * (1f - smooth((sp - 0.65f) / 0.35f));
+                        if (su < 420) frame = GREET;
+                        mark(k, su, 0, SHOCK_DUR, "!?");
+                    }
+                }
                 markX[k] = x;
                 markY[k] = y - s * FEET * 0.92f * sy;
             } else {
-                // a quick crouch, a pop up towards the viewer, and down into the hole: in it goes
                 float u = clamp((t - d) / (float) DIVE);
                 alpha = 1;
                 float dir = (float) Math.cos(a0) < 0 ? 1 : -1;
                 float tx = cx + (fx[k] - cx) * 0.12f, ty = cy + Ui.dpf(6);
-                frame = u < 0.14f ? STAND : u < 0.56f ? AIR : DROP;
-                if (u < 0.14f) {                        // crouch
-                    float c = u / 0.14f;
-                    sy = 1 - 0.18f * c; sx = 1 + 0.1f * c;
-                } else if (u < 0.56f) {                 // up and a little towards the viewer
-                    float c = (u - 0.14f) / 0.42f;
-                    float e = 1 - (1 - c) * (1 - c);
-                    x = fx[k] + (tx - fx[k]) * 0.45f * e;
-                    y = fy[k] - e * 74 * dp;
-                    float st = 1 - smooth(c / 0.4f);
-                    float grow = 1 + 0.15f * e;
-                    sy = grow * (1 + 0.12f * st); sx = grow * (1 - 0.07f * st);
-                    rot = dir * 6 * e;
-                } else {                                // and down into it, quickly smaller
-                    float c = (u - 0.56f) / 0.44f;
-                    float e = c * c;
-                    float x1 = fx[k] + (tx - fx[k]) * 0.45f, y1 = fy[k] - 74 * dp;
-                    x = x1 + (tx - x1) * e;
-                    y = y1 + (ty - y1) * e;
-                    float sc = 1.15f * (1 - 0.92f * smooth(c));
-                    sx = sc; sy = sc * (1 + 0.1f * c);
-                    rot = dir * 6 * (1 - c);
-                    alpha = 1 - smooth((c - 0.7f) / 0.3f);
+                if (k == GROK) {
+                    // Grok: no backflip — cowers trembling flat on the rim, then timidly slips straight in
+                    if (u < 0.42f) {
+                        float c = smooth(u / 0.24f);
+                        frame = u < 0.22f ? STAND : GREET;
+                        sy = 1f - 0.28f * c;
+                        sx = 1f + 0.16f * c;
+                        x += (float) Math.sin(u * 95f) * 2.4f * dp * c;
+                        rot = dir * 4f * c;
+                        mark(k, (t - d), 40, 360, "\u2026!");
+                        markX[k] = x;
+                        markY[k] = y - s * FEET * 0.85f * sy;
+                    } else {
+                        float c = (u - 0.42f) / 0.58f;
+                        float e = c * c;
+                        frame = DROP;
+                        x = fx[k] + (tx - fx[k]) * e;
+                        y = fy[k] + (ty - fy[k]) * e;
+                        float sc = (1f - 0.90f * smooth(c));
+                        sx = sc * (1.12f - 0.12f * c);
+                        sy = sc * (0.76f + 0.24f * c);
+                        rot = dir * 5f * (1 - c);
+                        alpha = 1 - smooth((c - 0.7f) / 0.3f);
+                    }
+                } else if (k == AMODEI) {
+                    // Amodei: unathletic stiff nerd jump (low awkward hop + clumsy mid-air wobble)
+                    float hop = 46 * dp;
+                    frame = u < 0.18f ? STAND : u < 0.58f ? AIR : DROP;
+                    if (u < 0.18f) {
+                        float c = u / 0.18f;
+                        sy = 1 - 0.22f * c; sx = 1 + 0.12f * c;
+                        rot = -dir * 4 * c;
+                    } else if (u < 0.58f) {
+                        float c = (u - 0.18f) / 0.40f;
+                        float e = 1 - (1 - c) * (1 - c);
+                        x = fx[k] + (tx - fx[k]) * 0.42f * e;
+                        y = fy[k] - e * hop;
+                        float grow = 1 + 0.10f * e;
+                        sx = grow * (1f + 0.05f * (float) Math.sin(c * Math.PI * 3));
+                        sy = grow * (1f - 0.04f * (float) Math.sin(c * Math.PI * 3));
+                        rot = dir * 7 * e + 11f * (float) Math.sin(c * Math.PI * 3);
+                    } else {
+                        float c = (u - 0.58f) / 0.42f;
+                        float e = c * c;
+                        float x1 = fx[k] + (tx - fx[k]) * 0.42f, y1 = fy[k] - hop;
+                        x = x1 + (tx - x1) * e;
+                        y = y1 + (ty - y1) * e;
+                        float sc = 1.10f * (1 - 0.92f * smooth(c));
+                        sx = sc; sy = sc * (1 + 0.08f * c);
+                        rot = dir * 10 * (1 - c);
+                        alpha = 1 - smooth((c - 0.7f) / 0.3f);
+                    }
+                } else {
+                    float hop = k == ZUCK ? 44 * dp : 74 * dp;
+                    frame = u < 0.14f ? STAND : u < 0.56f ? AIR : DROP;
+                    if (u < 0.14f) {                        // crouch
+                        float c = u / 0.14f;
+                        sy = 1 - 0.18f * c; sx = 1 + 0.1f * c;
+                    } else if (u < 0.56f) {                 // up and a little towards the viewer
+                        float c = (u - 0.14f) / 0.42f;
+                        float e = 1 - (1 - c) * (1 - c);
+                        x = fx[k] + (tx - fx[k]) * 0.45f * e;
+                        y = fy[k] - e * hop;
+                        float st = 1 - smooth(c / 0.4f);
+                        float grow = 1 + 0.15f * e;
+                        sy = grow * (1 + 0.12f * st); sx = grow * (1 - 0.07f * st);
+                        rot = dir * (k == ZUCK ? 3 : 6) * e;
+                    } else {                                // and down into it, quickly smaller
+                        float c = (u - 0.56f) / 0.44f;
+                        float e = c * c;
+                        float x1 = fx[k] + (tx - fx[k]) * 0.45f, y1 = fy[k] - hop;
+                        x = x1 + (tx - x1) * e;
+                        y = y1 + (ty - y1) * e;
+                        float sc = 1.15f * (1 - 0.92f * smooth(c));
+                        if (k == ZUCK) {
+                            sx = sc * 1.15f; sy = sc * 1.05f;
+                            rot = dir * 2 * (1 - c);
+                        } else {
+                            sx = sc; sy = sc * (1 + 0.1f * c);
+                            rot = dir * 6 * (1 - c);
+                        }
+                        alpha = 1 - smooth((c - 0.7f) / 0.3f);
+                    }
                 }
             }
             if (showing[k] != frame) { showing[k] = frame; v.setImageBitmap(pose[k][frame]); }
@@ -605,55 +690,53 @@ final class RecapHole extends FrameLayout {
         }
     }
 
+    /** Ahyeon (Trendsetter, 9th type): walks in regally, pauses at the rim, and steps calmly down invisible stairs. */
     private void updateOwner(long t, float dp) {
         ImageView v = owner;
         float s = os;
         if (s <= 0) return;
         long u = t - OWN0;
-        if (u < 0 || u > WALK + LOOK + SELFIE + WINK + OSTEP + ODROP) { v.setAlpha(0f); v.setVisibility(INVISIBLE); return; }
+        if (u < 0 || u > WALK + PAUSE + STAIRS) { v.setAlpha(0f); v.setVisibility(INVISIBLE); return; }
         v.setVisibility(VISIBLE);
-        float x = ox, y = oy, sc = 1f, alpha = 1f, rot = 0f;
+        float x = ox, y = oy, sc = 1f, alpha = 1f;
         int frame;
         if (u < WALK) {
-            // in from off the right edge, unhurried, a small bob each step
+            // poised walk from off the right edge to the rim
             float c = u / (float) WALK;
             float e = 1 - (1 - c) * (1 - c);
-            x = getWidth() + s * 0.6f + (ox - getWidth() - s * 0.6f) * e;
-            y = oy - (float) Math.abs(Math.sin(u / 180.0 * Math.PI)) * 4 * dp * (1 - c);
-            frame = (u / 180) % 2 == 0 ? O_WALK_A : O_WALK_B;
-        } else if ((u -= WALK) < LOOK) {
+            x = getWidth() + s * 0.55f + (ox - getWidth() - s * 0.55f) * e;
+            y = oy - (float) Math.abs(Math.sin(u / 280.0 * Math.PI)) * 2f * dp * (1 - c);
+            frame = (u / 280) % 2 == 0 ? O_WALK_A : O_WALK_B;
+        } else if ((u -= WALK) < PAUSE) {
+            // calm ISTP pause at the edge looking down
             frame = O_STAND;
-        } else if ((u -= LOOK) < SELFIE) {
-            frame = O_SELFIE;
-        } else if ((u -= SELFIE) < WINK) {
-            frame = O_WINK;
-        } else if ((u -= WINK) < OSTEP) {
-            float c = u / (float) OSTEP;
-            x = ox + (cx - ox) * 0.18f * c;
-            frame = O_STEP;
         } else {
-            // straight down into it, quickly smaller
-            float c = Math.min(1f, (u - OSTEP) / (float) ODROP);
-            float e = c * c;
-            float x1 = ox + (cx - ox) * 0.18f, tx = cx + (ox - cx) * 0.12f, ty = cy + 6 * dp;
-            x = x1 + (tx - x1) * e;
-            // no jump: she simply sinks, straight down and away, as if the floor gave way under her
-            y = oy + (ty - oy) * e;
-            sc = 1 - 0.85f * smooth(c);
-            alpha = 1 - smooth((c - 0.6f) / 0.4f);
-            frame = O_STEP;   // standing as she goes, not the diving picture
+            // four unhurried steps down invisible stairs into the blue hole (no jump, no flash)
+            u -= PAUSE;
+            int steps = 4;
+            float stepMs = STAIRS / (float) steps;
+            int stepIdx = Math.min(steps - 1, (int) (u / stepMs));
+            float sf = clamp((u - stepIdx * stepMs) / stepMs);
+            float stepped = (stepIdx + smooth(sf)) / (float) steps;
+            float prog = clamp(u / (float) STAIRS);
+            float tx = cx + (ox - cx) * 0.08f, ty = cy + 36 * dp;
+            x = ox + (tx - ox) * smooth(prog);
+            y = oy + (ty - oy) * stepped;
+            sc = 1f - 0.76f * smooth(prog);
+            alpha = 1f - smooth((prog - 0.70f) / 0.30f);
+            frame = (stepIdx % 2 == 0) ? O_STEP_A : O_STEP_B;
         }
         if (ownShowing != frame) { ownShowing = frame; v.setImageBitmap(ownPose[frame]); }
         v.setPivotX(s / 2f);
         v.setPivotY(s * ownFeet);
         place(v, s, ownFeet, x, y, sc, sc);
-        v.setRotation(rot);
+        v.setRotation(0f);
         v.setAlpha(alpha);
     }
 
-    /** Her drawn pictures by name (hole_t8_walk_a ...), 0 where there is none yet. */
+    /** Ahyeon's 5 drawn sprites (hole_t9_walk_a ... step_b), 0 where missing. */
     private static int[] ownerRes(Context c) {
-        String[] names = {"hole_t8_walk_a", "hole_t8_walk_b", "hole_t8_base", "hole_t8_selfie", "hole_t8_face", "hole_t8_step", "hole_t8_dive"};
+        String[] names = {"hole_t9_walk_a", "hole_t9_walk_b", "hole_t9_base", "hole_t9_step_a", "hole_t9_step_b"};
         int[] r = new int[names.length];
         for (int i = 0; i < names.length; i++) r[i] = c.getResources().getIdentifier(names[i], "drawable", c.getPackageName());
         return r;
@@ -748,14 +831,17 @@ final class RecapHole extends FrameLayout {
         p.setShader(null);
 
         // where each one is summoned: a soft ring of light on the floor, flaring and fading
-        for (int k = 0; k < 7; k++) {
-            float q = (t - (GREET0 + (long) spot[k] * GREET_STEP)) / 900f;
+        for (int k = 0; k < RIM_N; k++) {
+            long startAt = k == ZUCK ? ZUCK_IN : GREET0 + (long) GREET_ORDER[k] * GREET_STEP;
+            float q = (t - startAt) / (k == ZUCK ? 650f : 900f);
             if (q <= 0 || q >= 1) continue;
             float a = (float) Math.sin(q * Math.PI) * (1 - q * 0.5f);
             float r0 = fs[k] * (0.22f + 0.18f * q);
             cv.save();
             cv.scale(1f, 0.32f, fx[k], fy[k]);
-            p.setShader(new RadialGradient(fx[k], fy[k], r0, new int[]{Ui.alpha(0xFFBFD4FF, 0.75f * a), Ui.alpha(0xFF7FA2FF, 0.35f * a), 0x007FA2FF},
+            int c0 = k == ZUCK ? 0xFFD8F0C4 : 0xFFBFD4FF;
+            int c1 = k == ZUCK ? 0xFF84B878 : 0xFF7FA2FF;
+            p.setShader(new RadialGradient(fx[k], fy[k], r0, new int[]{Ui.alpha(c0, 0.75f * a), Ui.alpha(c1, 0.35f * a), c1 & 0x00FFFFFF},
                     new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
             cv.drawCircle(fx[k], fy[k], r0, p);
             p.setShader(null);
@@ -813,9 +899,19 @@ final class RecapHole extends FrameLayout {
                 x0 = pt[0]; y0 = pt[1];
             }
         }
-        // a ring of light down the shaft where each one went in
-        for (int n = 0; n < 7; n++) {
-            float q = (t - (n < 6 ? DIVE0 + n * DIVE_STEP + DIVE : OWN_END - 80)) / 800f;
+        // a ring of light down the shaft where each wave went in (Amodei+Altman, Zuck, remaining 5, Ahyeon)
+        long[] splashes = {
+                DIVE0 + DIVE,
+                ZUCK_DIVE + DIVE,
+                AFTER_ZUCK + DIVE,
+                AFTER_ZUCK + DIVE_STEP + DIVE,
+                AFTER_ZUCK + 2 * DIVE_STEP + DIVE,
+                AFTER_ZUCK + 3 * DIVE_STEP + DIVE,
+                AFTER_ZUCK + 4 * DIVE_STEP + DIVE,
+                OWN_END - 80
+        };
+        for (long sp : splashes) {
+            float q = (t - sp) / 800f;
             if (q <= 0 || q >= 1) continue;
             path.reset();
             for (int i = 0; i <= 72; i++) {
@@ -827,6 +923,7 @@ final class RecapHole extends FrameLayout {
             cv.drawPath(path, p);
             p.setStrokeWidth(Ui.dpf(1.1f));
         }
+        drawIlluminati(cv, t, far, near);
         cv.restore();
         // the cut edge: a fine lighter lip
         path.reset();
@@ -838,6 +935,77 @@ final class RecapHole extends FrameLayout {
         p.setColor(0xB3405AA8);
         cv.drawPath(path, p);
         p.setStyle(Paint.Style.FILL);
+    }
+
+    /**
+     * Brief translucent pale-gold triangle + all-seeing eye with vertical slit pupil over the hole grid while Zuck
+     * plunges in his lizard dive (7,824..8,220 ms). Drawn strictly from page clock {@code t} so {@link #at} reproduces it.
+     */
+    private void drawIlluminati(Canvas cv, long t, float far, float near) {
+        long t0 = ZUCK_DIVE + Math.round(DIVE * 0.56f);
+        long t1 = ZUCK_DIVE + DIVE;
+        if (t < t0 || t > t1) return;
+        float dt = t - t0, dur = t1 - t0;
+        float a = dt < 90f ? smooth(dt / 90f) : 1f - smooth((dt - 90f) / (dur - 90f));
+        if (a <= 0.01f) return;
+        float prog = clamp(dt / dur);
+        float my = (far + near) * 0.50f;
+        float ry = Math.max(Ui.dpf(14), (near - far) * 0.44f);
+        float r = Math.min(rx * 0.56f, ry * 1.35f) * (1f - 0.28f * prog);
+
+        cv.save();
+        // perspective compression to lie inside the hole grid
+        cv.translate(cx, my);
+        cv.scale(1f, 0.58f);
+
+        // subtle translucent gold glow
+        p.setStyle(Paint.Style.FILL);
+        p.setShader(new RadialGradient(0, 0, r * 1.4f,
+                new int[]{Ui.alpha(0xFFFFE594, 0.24f * a), Ui.alpha(0xFFD6B25E, 0.08f * a), 0x00D6B25E},
+                new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+        cv.drawCircle(0, 0, r * 1.4f, p);
+        p.setShader(null);
+
+        // equilateral triangle (apex up)
+        float topY = -r * 0.96f, baseY = r * 0.66f, halfW = r * 0.94f;
+        path.reset();
+        path.moveTo(0, topY);
+        path.lineTo(halfW, baseY);
+        path.lineTo(-halfW, baseY);
+        path.close();
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeJoin(Paint.Join.MITER);
+        p.setStrokeWidth(Ui.dpf(1.8f));
+        p.setColor(Ui.alpha(0xFFFFE594, 0.68f * a));
+        cv.drawPath(path, p);
+
+        // almond eye centered inside triangle
+        float ey = r * 0.08f, ew = r * 0.46f, eh = r * 0.26f;
+        path.reset();
+        path.moveTo(-ew, ey);
+        path.quadTo(0, ey - eh * 1.55f, ew, ey);
+        path.quadTo(0, ey + eh * 1.55f, -ew, ey);
+        path.close();
+        p.setStrokeWidth(Ui.dpf(1.5f));
+        p.setColor(Ui.alpha(0xFFFFEEB8, 0.72f * a));
+        cv.drawPath(path, p);
+
+        // iris ring + vertical reptilian slit pupil
+        float ir = eh * 0.68f;
+        cv.drawCircle(0, ey, ir, p);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Ui.alpha(0xFFFFF4CC, 0.78f * a));
+        path.reset();
+        path.moveTo(0, ey - ir * 0.86f);
+        path.quadTo(ir * 0.28f, ey, 0, ey + ir * 0.86f);
+        path.quadTo(-ir * 0.28f, ey, 0, ey - ir * 0.86f);
+        path.close();
+        cv.drawPath(path, p);
+
+        cv.restore();
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeJoin(Paint.Join.ROUND);
+        p.setStrokeWidth(Ui.dpf(1.1f));
     }
 
     /** A grid point, sunk where the funnel is. */

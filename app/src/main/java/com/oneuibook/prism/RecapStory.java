@@ -1444,13 +1444,13 @@ final class RecapStory extends FrameLayout {
     }
 
     /** Number of listener types (rc_personas). */
-    static final int TYPES = 8;
+    static final int TYPES = 9;
 
     private static float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 
     /**
      * How strongly the period's figures fit each listener type, 0..1 (index into rc_personas): replayer, adventurer,
-     * one-and-only, night owl, miracle morning, omnivore, heavy listener, trendsetter.
+     * one-and-only, night owl, miracle morning, omnivore, heavy listener, fast follower, trendsetter.
      */
     static float[] typeScores(RecapStats.Report r) { return typeScores(r, true); }
 
@@ -1459,6 +1459,7 @@ final class RecapStory extends FrameLayout {
 
     private static float[] typeScores(RecapStats.Report r, boolean cap) {
         java.util.function.Function<Float, Float> fitF = v -> cap ? clamp01(v) : Math.max(0f, Math.min(3f, v));
+        java.util.function.Function<Float, Float> fitRaw = v -> Math.max(0f, Math.min(3f, v));
         float[] s = new float[TYPES];
         long total = 0;
         for (long v : r.hourMs) total += v;
@@ -1477,8 +1478,19 @@ final class RecapStory extends FrameLayout {
         long end = Math.min(r.period.end, System.currentTimeMillis());
         float days = r.period.kind == RecapStats.ALL ? 0 : Math.max(1f, (end - r.period.start) / 86_400_000f);
         s[6] = days == 0 ? 0.4f : fitF.apply(r.totalMs / days / 3_600_000f / 2.5f);
-        // only when enough of the listening has a known release year
-        if (r.recentShare >= 0) s[7] = fitF.apply(r.recentShare / 0.5f) * fitF.apply(r.knownYearShare / 0.3f);
+        // 9th (index 8, rare): trendsetter (Ahyeon) — only when enough of the listening has a known release year
+        if (r.recentShare >= 0) s[8] = fitF.apply(r.recentShare / 0.5f) * fitF.apply(r.knownYearShare / 0.3f);
+        // 8th (index 7): fast follower (Reptilian Zuckerberg) — revisits newly discovered tracks on another day within 7 days
+        float raw0 = Math.max(fitRaw.apply(rs / 0.35f), fitRaw.apply((r.mostRepeatedRun - 1) / 6f));
+        float raw1 = fitRaw.apply(r.discoveryShare / 0.5f);
+        float raw8 = r.recentShare >= 0 ? fitRaw.apply(r.recentShare / 0.5f) * fitRaw.apply(r.knownYearShare / 0.3f) : 0f;
+        float m018 = Math.max(raw0, Math.max(raw1, raw8));
+        float a = r.discoveryShare;
+        if (r.fastFollowEligible >= 8 && a >= 0.10f && a < 0.45f && m018 < 1.25f) {
+            float rate = r.fastFollowRevisited / (float) r.fastFollowEligible;
+            float raw7 = 2.0f * clamp01((rate - 0.25f) / 0.45f) * clamp01((a - 0.10f) / 0.10f);
+            s[7] = fitF.apply(raw7);
+        }
         return s;
     }
 

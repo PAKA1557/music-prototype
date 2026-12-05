@@ -122,7 +122,7 @@ final class RecapIds {
 
     /** The ID card of one type: a strip in the type's colour, the figure, the type, a barcode. Gold for a year's. */
     static final class Card extends View {
-        static final int[] COL = {0xFF4A5368, 0xFF2F7DBF, 0xFF3446A8, 0xFF5B5566, 0xFF2B3E73, 0xFFB0406E, 0xFF8E3442, 0xFF2E8A84};
+        static final int[] COL = {0xFF4A5368, 0xFF2F7DBF, 0xFF3446A8, 0xFF5B5566, 0xFF2B3E73, 0xFFB0406E, 0xFF8E3442, 0xFF527A48, 0xFF232833};
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final RectF r = new RectF();
         private final String[] names;
@@ -258,7 +258,7 @@ final class RecapIds {
             boolean[] gold = new boolean[RecapStory.TYPES];
             for (Entry e : list) { count[e.type]++; if (e.kind == RecapStats.YEAR) gold[e.type] = true; }
             int side = Ui.dp(18);
-            TextView prog = Ui.text(m, m.getString(R.string.rc_ids_progress, collected(list)), 22f, Ui.heavy, Ui.text());
+            TextView prog = Ui.text(m, m.getString(R.string.rc_ids_progress, collected(list), RecapStory.TYPES), 22f, Ui.heavy, Ui.text());
             prog.setPadding(side, Ui.dp(4), side, 0);
             content.addView(prog, Widgets.MW);
             TextView hint = Ui.text(m, m.getString(R.string.rc_ids_hint), 13.5f, Ui.regular, Ui.text2());
@@ -266,8 +266,8 @@ final class RecapIds {
             hint.setPadding(side, Ui.dp(4), side, Ui.dp(12));
             content.addView(hint, Widgets.MW);
 
-            // the set: four to a row
-            int per = 4;
+            // the set: three to a row (3x3 for nine types)
+            int per = 3;
             LinearLayout row = null;
             for (int k = 0; k < RecapStory.TYPES; k++) {
                 if (k % per == 0) {
