@@ -47,12 +47,16 @@ final class RadioDigging {
         final String primaryArtistNorm;
         final String genre;
         final boolean seedIsVariant;
-        /** Normalized names of related artists ("Fans also like" + Watch-Next Similar Artists). */
+        /** Normalized names of related artists ("Fans also like" + Watch-Next Similar Artists + Deezer related). */
         final Set<String> peerArtistNames = new LinkedHashSet<>();
+        /** Raw display names of related artists (for fallback YTM song lookup when UC... browseIds are sparse). */
+        final List<String> peerArtistRawNames = new ArrayList<>();
         /** Browse IDs (UC...) of related artists for 2-hop Spotify-style digging. */
         final List<String> peerArtistIds = new ArrayList<>();
         /** Index into {@link #peerArtistIds} already mined during continuations. */
         int peerCursor;
+        /** Index into {@link #peerArtistRawNames} already mined via fallback search. */
+        int rawPeerCursor;
 
         SeedProfile(Player.Track seed, Scene scene, String primaryArtistNorm, String genre, boolean seedIsVariant) {
             this.seed = seed;
@@ -83,6 +87,23 @@ final class RadioDigging {
         /** Only send signed-in Korean account cookies when seeding Korean music; stay neutral for global digging. */
         boolean preferAuth() {
             return scene == Scene.KOREAN;
+        }
+    }
+
+    /** Canonical popularity anchor returned by public global catalog lookup (e.g. Deezer). */
+    static final class CanonicalHint {
+        final String title;
+        final String artist;
+        final String normTitle;
+        final String normArtist;
+        final int rank;
+
+        CanonicalHint(String title, String artist, int rank) {
+            this.title = title == null ? "" : title;
+            this.artist = artist == null ? "" : artist;
+            this.normTitle = norm(this.title.replaceAll("\\([^)]*\\)|\\[[^]]*]", "").trim());
+            this.normArtist = norm(this.artist);
+            this.rank = rank;
         }
     }
 
@@ -442,6 +463,10 @@ final class RadioDigging {
         List<Player.Track> out = new ArrayList<>();
         Map<String, Integer> artistCount = new HashMap<>();
         List<String> recentArtists = new ArrayList<>();
+        // Seed track is already playing as Track #1: avoid playing the exact same artist immediately at Track #2–#3
+        if (seed != null && !seed.primaryArtistNorm.isEmpty()) {
+            recentArtists.add(seed.primaryArtistNorm);
+        }
         int sinceKnown = 0;
         int target = Math.max(1, maxOut);
 
@@ -483,5 +508,147 @@ final class RadioDigging {
             if (!tooClose) return i;
         }
         return -1;
+    }
+
+    // ------------------------------------------------------------------ YouTube Music quality & canonical popularity helpers
+
+    /** True when a YTM subtitle clearly marks a video rather than an official audio track ("Video • …", "동영상 • …", "views"). */
+    static boolean isVideoSubtitle(String sub) {
+        if (sub == null || sub.isEmpty()) return false;
+        String low = sub.toLowerCase(Locale.ROOT).trim();
+        String first = low.split("•|·")[0].trim();
+        if (first.equals("video") || first.equals("동영상") || first.equals("動画")) return true;
+        return low.contains("조회수") || low.contains("views") || low.contains("回視聴");
+    }
+
+    /**
+     * Parses YouTube Music play / view count labels across English, Korean, and Japanese
+     * (e.g. {@code "3.5B plays"}, {@code "381M views"}, {@code "재생 1.2억회"}, {@code "조회수 50만회"}, {@code "580K plays"}).
+     * Returns {@code -1} when no play/view count is present.
+     */
+    static long parsePlayCount(String text) {
+        if (text == null || text.isEmpty()) return -1L;
+        String low = text.toLowerCase(Locale.ROOT);
+        if (!low.contains("play") && !low.contains("view") && !low.contains("재생")
+                && !low.contains("조회") && !low.contains("視聴") && !low.contains("回")) {
+            return -1L;
+        }
+        // Korean / Japanese units: 억 (1e8), 만/万 (1e4), 천/千 (1e3)
+        java.util.regex.Matcher mk = java.util.regex.Pattern.compile("([0-9]+(?:\\.[0-9]+)?)\\s*(억|만|천|万|千)").matcher(text);
+        if (mk.find()) {
+            try {
+                double v = Double.parseDouble(mk.group(1));
+                String u = mk.group(2);
+                double mul = "억".equals(u) ? 100_000_000.0 : (("만".equals(u) || "万".equals(u)) ? 10_000.0 : 1_000.0);
+                return Math.round(v * mul);
+            } catch (Exception ignored) {}
+        }
+        // English suffix: B / M / K
+        java.util.regex.Matcher me = java.util.regex.Pattern.compile("([0-9]+(?:\\.[0-9]+)?)\\s*([bmk])\\b").matcher(low);
+        if (me.find()) {
+            try {
+                double v = Double.parseDouble(me.group(1));
+                String u = me.group(2);
+                double mul = "b".equals(u) ? 1_000_000_000.0 : ("m".equals(u) ? 1_000_000.0 : 1_000.0);
+                return Math.round(v * mul);
+            } catch (Exception ignored) {}
+        }
+        // Plain number before plays/views/회
+        java.util.regex.Matcher mp = java.util.regex.Pattern.compile("([0-9][0-9,]*)\\s*(?:plays?|views?|회)").matcher(low);
+        if (mp.find()) {
+            try { return Long.parseLong(mp.group(1).replace(",", "")); } catch (Exception ignored) {}
+        }
+        return -1L;
+    }
+
+    private static String httpGetQuick(String urlStr, int timeoutMs) {
+        java.net.HttpURLConnection conn = null;
+        try {
+            conn = (java.net.HttpURLConnection) new java.net.URL(urlStr).openConnection();
+            conn.setConnectTimeout(timeoutMs);
+            conn.setReadTimeout(timeoutMs);
+            conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("User-Agent", "NowAndThen/1.0");
+            if (conn.getResponseCode() != 200) return null;
+            try (java.io.InputStream is = conn.getInputStream();
+                 java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream()) {
+                byte[] buf = new byte[4096];
+                int n;
+                while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+                return bos.toString("UTF-8");
+            }
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    /**
+     * Fast optional global popularity cross-check via Deezer's free public search API (900ms cap, no API key).
+     * Gives canonical {@code (title, artist, rank)} anchors so YouTube Music search ranking immediately identifies
+     * the real famous studio track above covers, choreography videos, and obscure bedroom uploads.
+     */
+    static List<CanonicalHint> fetchCanonicalHintsSync(String query) {
+        List<CanonicalHint> out = new ArrayList<>();
+        if (query == null || query.trim().length() < 2) return out;
+        // Skip pure Hangul queries where Deezer's Korean metadata is sparse (keep Latin/mixed/K-pop-English queries)
+        if (hasHangul(query) && !query.matches(".*[A-Za-z]{2,}.*")) return out;
+        try {
+            String raw = httpGetQuick("https://api.deezer.com/search?limit=8&q=" + Spotify.enc(query.trim()), 900);
+            if (raw == null || raw.isEmpty()) return out;
+            org.json.JSONObject root = new org.json.JSONObject(raw);
+            org.json.JSONArray data = root.optJSONArray("data");
+            if (data == null) return out;
+            boolean qHasClutter = hasClutterWord(query);
+            Set<String> seen = new HashSet<>();
+            for (int i = 0; i < data.length(); i++) {
+                org.json.JSONObject it = data.optJSONObject(i);
+                if (it == null) continue;
+                int rank = it.optInt("rank", 0);
+                if (rank < 220_000) continue;
+                String title = it.optString("title", "").trim();
+                org.json.JSONObject ar = it.optJSONObject("artist");
+                String artist = ar == null ? "" : ar.optString("name", "").trim();
+                if (title.isEmpty() || artist.isEmpty()) continue;
+                if (!qHasClutter && hasClutterWord(title)) continue;
+                CanonicalHint h = new CanonicalHint(title, artist, rank);
+                String key = h.normTitle + "|" + h.normArtist;
+                if (seen.add(key)) out.add(h);
+                if (out.size() >= 5) break;
+            }
+            out.sort((a, b) -> Integer.compare(b.rank, a.rank));
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
+    /**
+     * Fetches up to 8 sonically related peer artist names from Deezer's public artist graph (1.1s cap, no key).
+     * Works across Global Pop/Rock/Indie/Electronic as well as K-pop, K-indie (e.g. Silica Gel), and J-pop.
+     */
+    static List<String> fetchDeezerRelatedArtistsSync(String artistName) {
+        List<String> out = new ArrayList<>();
+        if (artistName == null || artistName.trim().length() < 2) return out;
+        try {
+            String raw = httpGetQuick("https://api.deezer.com/search/artist?limit=1&q=" + Spotify.enc(artistName.trim()), 1000);
+            if (raw == null || raw.isEmpty()) return out;
+            org.json.JSONArray data = new org.json.JSONObject(raw).optJSONArray("data");
+            if (data == null || data.length() == 0) return out;
+            org.json.JSONObject a0 = data.optJSONObject(0);
+            long aid = a0 == null ? 0 : a0.optLong("id", 0);
+            if (aid <= 0) return out;
+            String relRaw = httpGetQuick("https://api.deezer.com/artist/" + aid + "/related?limit=10", 1100);
+            if (relRaw == null || relRaw.isEmpty()) return out;
+            org.json.JSONArray rel = new org.json.JSONObject(relRaw).optJSONArray("data");
+            if (rel == null) return out;
+            String wantNorm = norm(artistName);
+            for (int i = 0; i < rel.length(); i++) {
+                org.json.JSONObject r = rel.optJSONObject(i);
+                String nm = r == null ? "" : r.optString("name", "").trim();
+                if (!nm.isEmpty() && !norm(nm).equals(wantNorm)) out.add(nm);
+                if (out.size() >= 8) break;
+            }
+        } catch (Throwable ignored) {}
+        return out;
     }
 }
