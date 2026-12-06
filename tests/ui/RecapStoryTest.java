@@ -223,16 +223,17 @@ public class RecapStoryTest {
         assertTrue("refreshed in place", UnifiedPlaylist.get(a, p1.id).tracks.size() == 2);
         assertTrue("most played first", UnifiedPlaylist.get(a, p1.id).tracks.get(0).title.equals("Song 0"));
 
-        // listener IDs: past periods' cards, one a year's (gold), including Fast Follower (index 8); the collection page
+        // listener IDs: past periods' cards, one a year's (gold), including Fast Follower (index 7); the collection page
         RecapIds.issue(a, RecapStats.month(2026, 8), 1);
         RecapIds.issue(a, RecapStats.month(2026, 9), 1);
         RecapIds.issue(a, RecapStats.month(2026, 10), 5);
-        RecapIds.issue(a, RecapStats.month(2026, 7), 8);
+        RecapIds.issue(a, RecapStats.month(2026, 7), 7);
         RecapIds.issue(a, RecapStats.season(2026, 3), 2);
         RecapIds.issue(a, RecapStats.year(2025), 6);
         RecapIds.issue(a, RecapStats.current(RecapStats.MONTH, System.currentTimeMillis()), 3);
         assertTrue("only periods that are over", RecapIds.all(a).size() == 6);
         assertTrue("five types collected", RecapIds.collected(RecapIds.all(a)) == 5);
+        assertTrue("hidden card stays locked until all 8 regular IDs collected", !RecapIds.allRegularCollected(RecapIds.all(a)));
         if (all) {
             a.push(new RecapIds.IdsPage(a));
             idle(1500);
@@ -352,7 +353,7 @@ public class RecapStoryTest {
         assertTrue("12 eligible new tracks, got " + rep.fastFollowEligible, rep.fastFollowEligible == 12);
         assertTrue("8 distinct-day <=168h revisits, got " + rep.fastFollowRevisited, rep.fastFollowRevisited == 8);
         float[] w = RecapStory.typeWeights(rep);
-        assertTrue("9 types returned", w.length == 9);
+        assertTrue("8 regular types returned", w.length == 8);
         assertTrue("fast follower weight > 1.5, got " + w[7], w[7] > 1.5f);
         assertTrue("fast follower wins #1 (index 7), got " + RecapStory.personaIndex(rep), RecapStory.personaIndex(rep) == 7);
 

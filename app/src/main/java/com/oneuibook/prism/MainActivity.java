@@ -29,7 +29,7 @@ import java.util.Locale;
 import java.util.Random;
 
 public final class MainActivity extends Activity implements Dock.Listener, Header.Listener {
-    static final String VERSION = "v306";   // = "v" + versionCode (AndroidManifest.xml); bump_version.sh raises both
+    static final String VERSION = "v312";   // = "v" + versionCode (AndroidManifest.xml); bump_version.sh raises both
 
     FrameLayout root;
     Glass.Backdrop backdrop;
@@ -1134,6 +1134,32 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
             }
         }
         if (!l.isEmpty()) YouTubeMusic.play(l, target, sourceUri, sourceTitle);
+    }
+
+    /**
+     * Plays a song tapped in Search: ALWAYS starts a single-seed radio playlist (never queues the other same-title
+     * search results as the playlist!).
+     */
+    void playSearchTrack(Widgets.Item item, String query) {
+        if (item == null) return;
+        if (item.track != null) {
+            if (YouTubeMusic.isYtm(item.track)) {
+                YouTubeMusic.playRadio(item.track, query);
+                return;
+            }
+            List<Player.Track> one = new ArrayList<>(1);
+            one.add(item.track);
+            LocalMusic.play(one, 0, query, item.track.album);
+            return;
+        }
+        if ("ytm_album".equals(item.type) || "ytm_playlist".equals(item.type) || "ytm_artist".equals(item.type)) {
+            openItem(item);
+            return;
+        }
+        // Spotify: play ONLY the tapped track so Spotify's own radio/autoplay generates similar tracks instead of playing same-title search results!
+        List<Widgets.Item> one = new ArrayList<>(1);
+        one.add(item);
+        playList(one, 0, null);
     }
 
     void playList(List<Widgets.Item> items, int idx, String ctx) {

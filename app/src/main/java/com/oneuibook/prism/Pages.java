@@ -3508,9 +3508,8 @@ final class Pages {
         private void addRows(LinearLayout into, List<Widgets.Item> src, int from, int to) {
             MainActivity m = main;
             for (int i = from; i < to; i++) {
-                final int idx = i;
                 Widgets.Item it = src.get(i);
-                into.addView(Widgets.trackRow(m, it, 0, v -> m.playList(src, idx, query), v -> m.trackMenu(it, v)), Widgets.MW);
+                into.addView(Widgets.trackRow(m, it, 0, v -> m.playSearchTrack(it, query), v -> m.trackMenu(it, v)), Widgets.MW);
             }
         }
 
@@ -3773,8 +3772,8 @@ final class Pages {
                 if (tr.isEmpty()) { results.addView(Widgets.caption(m, m.getString(R.string.no_results))); return; }
                 results.addView(Widgets.section(m, m.getString(R.string.songs)));
                 for (int i = 0; i < Math.min(100, tr.size()); i++) {
-                    final int idx = i;
-                    results.addView(Widgets.trackRow(m, tr.get(i), 0, v -> m.playList(tr, idx, null), null), Widgets.MW);
+                    Widgets.Item it = tr.get(i);
+                    results.addView(Widgets.trackRow(m, it, 0, v -> m.playSearchTrack(it, q), null), Widgets.MW);
                 }
                 return;
             }
@@ -3791,26 +3790,26 @@ final class Pages {
                         if (bundle == null || !bundle.geoBlocked) results.addView(Widgets.caption(m, m.getString(R.string.no_results)));
                         return;
                     }
+                    // Top Result: if it's a song, show it right at the top and skip duplicating it inside Songs below;
+                    // if it's an artist/album, show the compact card and put playable Songs immediately underneath!
+                    String shownTopTrackId = null;
                     if (bundle.topResult != null) {
                         results.addView(Widgets.section(m, m.getString(R.string.ytm_top_result)));
                         final Widgets.Item top = bundle.topResult;
                         if (top.track != null) {
-                            List<Widgets.Item> single = new ArrayList<>();
-                            single.add(top);
-                            results.addView(Widgets.trackRow(m, top, 0, v -> m.playList(single, 0, q), v -> m.trackMenu(top, v)), Widgets.MW);
+                            shownTopTrackId = top.id;
+                            results.addView(Widgets.trackRow(m, top, 0, v -> m.playSearchTrack(top, q), v -> m.trackMenu(top, v)), Widgets.MW);
                         } else {
                             results.addView(entityRow(m, top), Widgets.MW);
                         }
                     }
-                    // a channel named exactly like the query (an uploader, a fan / cover channel) is what was searched for:
-                    // it goes right under the top result; other channels follow the playlists
-                    List<Widgets.Item> otherChannels = new ArrayList<>(bundle.channels);
-                    if (!otherChannels.isEmpty() && YouTubeMusic.normName(q).equals(YouTubeMusic.normName(otherChannels.get(0).title))) {
-                        results.addView(Widgets.section(m, m.getString(R.string.channels)));
-                        results.addView(entityRow(m, otherChannels.remove(0)), Widgets.MW);
+                    // Playable Songs ALWAYS appear immediately at the top (never pushed below channels/albums)
+                    List<Widgets.Item> songRows = new ArrayList<>();
+                    for (Widgets.Item it : bundle.tracks) {
+                        if (shownTopTrackId != null && shownTopTrackId.equals(it.id)) continue;
+                        songRows.add(it);
                     }
-                    if (!bundle.tracks.isEmpty()) {
-                        // "노래 >": the full song list opens on its own page and keeps loading as you scroll
+                    if (!songRows.isEmpty()) {
                         results.addView(Widgets.sectionMore(m, m.getString(R.string.songs), v -> {
                             SongResultsPage sp = new SongResultsPage(m, q, bundle);
                             sp.returnToSearch = true;
@@ -3819,7 +3818,12 @@ final class Pages {
                         LinearLayout songList = new LinearLayout(m);
                         songList.setOrientation(LinearLayout.VERTICAL);
                         results.addView(songList, Widgets.MW);
-                        addSearchRows(songList, bundle.tracks, 0, Math.min(8, bundle.tracks.size()), q);
+                        addSearchRows(songList, songRows, 0, Math.min(8, songRows.size()), q);
+                    }
+                    List<Widgets.Item> otherChannels = new ArrayList<>(bundle.channels);
+                    if (!otherChannels.isEmpty() && YouTubeMusic.normName(q).equals(YouTubeMusic.normName(otherChannels.get(0).title))) {
+                        results.addView(Widgets.section(m, m.getString(R.string.channels)));
+                        results.addView(entityRow(m, otherChannels.remove(0)), Widgets.MW);
                     }
                     rail(R.string.artists, bundle.artists);
                     rail(R.string.albums, bundle.albums);
@@ -3858,8 +3862,8 @@ final class Pages {
                     if (!tr.isEmpty()) {
                         results.addView(Widgets.section(m, m.getString(R.string.songs)));
                         for (int i = 0; i < tr.size(); i++) {
-                            final int idx = i;
-                            results.addView(Widgets.trackRow(m, tr.get(i), 0, v -> m.playList(tr, idx, null), v -> m.trackMenu(tr.get(idx), v)), Widgets.MW);
+                            Widgets.Item it = tr.get(i);
+                            results.addView(Widgets.trackRow(m, it, 0, v -> m.playSearchTrack(it, q), v -> m.trackMenu(it, v)), Widgets.MW);
                         }
                     }
                     rail(R.string.artists, ar);
@@ -3877,9 +3881,8 @@ final class Pages {
         private void addSearchRows(LinearLayout list, List<Widgets.Item> items, int from, int to, String q) {
             MainActivity m = main;
             for (int i = from; i < to; i++) {
-                final int idx = i;
                 Widgets.Item it = items.get(i);
-                list.addView(Widgets.trackRow(m, it, 0, v -> m.playList(items, idx, q), v -> m.trackMenu(it, v)), Widgets.MW);
+                list.addView(Widgets.trackRow(m, it, 0, v -> m.playSearchTrack(it, q), v -> m.trackMenu(it, v)), Widgets.MW);
             }
         }
 
