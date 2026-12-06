@@ -1350,19 +1350,23 @@ final class YouTubeMusic {
         });
     }
 
-    /** Versions people rarely mean unless they type the word: instrumentals, karaoke, sped-up edits, covers, dance/lyric videos… */
+    /** Versions people rarely mean unless they type the word: instrumentals, karaoke, sped-up edits, covers, compilations… */
     private static final String[] VARIANT_WORDS = {"instrumental", "inst", "karaoke", "backing track", "minus one",
             "sped up", "speed up", "slowed", "reverb", "nightcore", "8d", "bass boosted", "cover", "remix", "acoustic",
             "piano", "lofi", "lo-fi", "music box", "orchestra", "tribute", "originally performed", "in the style of",
-            "made famous", "choreography", "dance practice", "lyric video", "lyrics", "1 hour", "1hr", "drum cover",
-            "guitar cover", "vocal cover", "반주", "노래방", "커버", "피아노", "오르골", "남자키", "여자키", "1시간", "가사", "インスト", "カラオケ"};
+            "made famous", "choreography", "dance practice", "lyric video", "lyrics", "1 hour", "1hr", "2 hour", "3 hour",
+            "drum cover", "guitar cover", "vocal cover", "study music", "sleep music", "compilation", "continuous", "bgm",
+            "반주", "노래방", "커버", "피아노", "오르골", "남자키", "여자키", "1시간", "2시간", "3시간", "가사",
+            "모음", "플레이리스트", "공부할 때", "잠잘 때", "수면", "배경음악", "카페음악", "インスト", "カラオケ"};
 
     private static boolean hasWord(String low, String w) {
         int i = low.indexOf(w);
         while (i >= 0) {
-            boolean a = i == 0 || !Character.isLetterOrDigit(low.charAt(i - 1));
+            boolean asciiA = w.charAt(0) < 128;
+            boolean asciiZ = w.charAt(w.length() - 1) < 128;
+            boolean a = !asciiA || i == 0 || !Character.isLetterOrDigit(low.charAt(i - 1));
             int e = i + w.length();
-            boolean z = e >= low.length() || !Character.isLetterOrDigit(low.charAt(e));
+            boolean z = !asciiZ || e >= low.length() || !Character.isLetterOrDigit(low.charAt(e));
             if (a && z) return true;
             i = low.indexOf(w, i + 1);
         }
@@ -1378,27 +1382,32 @@ final class YouTubeMusic {
     }
 
     /**
-     * Popularity- &amp; studio-authenticity-aware song reranker:
+     * Popularity-, studio-authenticity-, and scene-coherence-aware song reranker:
      * <ul>
-     *   <li>Preserves each track's best upstream YouTube Music shelf rank ({@code sourceRank}) so items merged from
-     *       {@code allRes} aren't penalized behind {@code songsRes}.</li>
-     *   <li>Pins YouTube Music's official non-video Top Result song ({@code topResult}) to #1.</li>
-     *   <li>Rewards genuine studio catalog tracks linked to an official album ({@code albumUri}) and high play counts
-     *       ({@code playCount}: 100M+ / 10M+ / 1M+) while penalizing obscure &lt;5K uploads.</li>
-     *   <li>Rewards canonical global popularity consensus ({@code canonicalHints}) so the real hit beats covers/impersonators.</li>
-     *   <li>Demotes karaoke/cover/instrumental/sped-up/choreography/lyric clutter hard (+140) unless requested in {@code query}.</li>
-     *   <li>Matches artists per-credit (via {@link #splitArtists}).</li>
+     *   <li>Preserves each track's best upstream YouTube Music shelf rank ({@code sourceRank}).</li>
+     *   <li>Pins YouTube Music's official non-video Top Result song ({@code topResult}) to #1 (when scene-compatible).</li>
+     *   <li>Rewards genuine studio catalog tracks linked to an official album ({@code albumUri}) and high play counts.</li>
+     *   <li>Rewards canonical global popularity consensus ({@code canonicalHints}).</li>
+     *   <li>Classical queries ({@code classicalQ}): never penalizes "piano"/"orchestra"/"피아노", boosts genuine classical
+     *       recordings (-70), and strongly demotes non-classical pop/vocal/K-pop clutter (+160).</li>
+     *   <li>Western queries ({@code westernQ}): strongly demotes both Hangul tracks (+140) and English-titled K-pop
+     *       artists (+130) so Korean songs never jump into Western search results.</li>
      * </ul>
      */
     static void rankSongs(String query, List<Widgets.Item> list, Widgets.Item topResult, List<RadioDigging.CanonicalHint> canonicalHints) {
         if (query == null || list == null || list.size() < 2) return;
         final String q = query.toLowerCase(Locale.ROOT);
         final String nq = normName(query);
-        final boolean westernQ = RadioDigging.isWesternQuery(query);
-        final boolean topIsOfficialSong = topResult != null && topResult.track != null && !topResult.videoCard && topResult.id != null;
-        final String topTrackId = topIsOfficialSong ? topResult.id : "";
+        final boolean classicalQ = RadioDigging.isClassicalQuery(query);
+        final String latinCls = classicalQ && RadioDigging.hasHangul(query) ? RadioDigging.classicalLatinQuery(query) : "";
+        final String nLatinCls = normName(latinCls);
+        final boolean westernQ = !classicalQ && RadioDigging.isWesternQuery(query);
+        final boolean topSceneOk = topResult != null && topResult.track != null && !topResult.videoCard && topResult.id != null
+                && (!classicalQ || RadioDigging.isClassicalTrack(topResult.track, null))
+                && (!westernQ || (!RadioDigging.hasHangul(topResult.track.name) && !RadioDigging.isKoreanArtist(topResult.track.artist, null)));
+        final String topTrackId = topSceneOk ? topResult.id : "";
         final List<String> qTokens = new ArrayList<>();
-        for (String tok : q.split("\\s+")) {
+        for (String tok : (q + " " + latinCls.toLowerCase(Locale.ROOT)).split("\\s+")) {
             String nt = normName(tok);
             if (nt.length() >= 2) qTokens.add(nt);
         }
@@ -1414,10 +1423,23 @@ final class YouTubeMusic {
             if (!topTrackId.isEmpty() && topTrackId.equals(it.id)) sc -= 200;
 
             boolean clutter = false;
-            for (String w : VARIANT_WORDS) {
-                if (hasWord(low, w) && !hasWord(q, w)) { clutter = true; break; }
+            if (classicalQ) {
+                clutter = RadioDigging.hasClutterWord(low, true) && !RadioDigging.hasClutterWord(q, true);
+            } else {
+                for (String w : VARIANT_WORDS) {
+                    if (hasWord(low, w) && !hasWord(q, w)) { clutter = true; break; }
+                }
             }
-            if (clutter) sc += 140;
+            if (clutter) sc += 150;
+
+            // Classical coherence: boost real classical repertoire, hard-demote non-classical pop/vocal songs
+            if (classicalQ) {
+                boolean isCls = it.track != null
+                        ? RadioDigging.isClassicalTrack(it.track, null)
+                        : RadioDigging.isClassicalText(title + " " + artist, null);
+                if (isCls && !clutter) sc -= 70;
+                else if (!isCls) sc += 160;
+            }
 
             // Official studio catalog authenticity (albumUri MPREb... separates official ATV studio releases from fan uploads)
             boolean hasAlbum = it.track != null && it.track.albumUri != null && !it.track.albumUri.isEmpty();
@@ -1439,8 +1461,9 @@ final class YouTubeMusic {
 
             String cleanT = title.replaceAll("\\([^)]*\\)|\\[[^]]*]", "").trim();
             String nt = normName(cleanT);
-            boolean exactTitle = !nt.isEmpty() && nt.equals(nq);
-            boolean strongTitle = !nt.isEmpty() && (exactTitle || nq.contains(nt) || nt.contains(nq));
+            boolean exactTitle = !nt.isEmpty() && (nt.equals(nq) || (!nLatinCls.isEmpty() && nt.equals(nLatinCls)));
+            boolean strongTitle = !nt.isEmpty() && (exactTitle || nq.contains(nt) || nt.contains(nq)
+                    || (!nLatinCls.isEmpty() && (nLatinCls.contains(nt) || nt.contains(nLatinCls))));
             boolean artistHit = false;
             for (String part : splitArtists(artist)) {
                 String np = normName(part);
@@ -1478,14 +1501,47 @@ final class YouTubeMusic {
                 }
             }
 
-            // On a Western/Latin query, push Hangul-titled covers / KR re-uploads below original matches
-            if (westernQ && (RadioDigging.hasHangul(title) || RadioDigging.hasHangul(artist))) sc += 55;
+            // On a Western/Latin query, hard-demote Hangul tracks AND English-titled K-pop artists so KR songs never hijack results
+            if (westernQ) {
+                if (RadioDigging.hasHangul(title) || RadioDigging.hasHangul(artist)) sc += 140;
+                else if (RadioDigging.isKoreanArtist(artist, null)) sc += 130;
+            }
             score.put(it, sc);
         }
         java.util.List<Widgets.Item> sorted = new ArrayList<>(list);
         sorted.sort((a, c) -> Integer.compare(score.get(a), score.get(c)));
         list.clear();
         list.addAll(sorted);
+    }
+
+    /**
+     * Removes obvious off-scene Korean/vocal pollution from search results once enough clean matches exist:
+     * <ul>
+     *   <li>Classical queries: drops non-classical songs (e.g. Korean pop/ballads mixed into "그노시엔느") when &gt;= 3 classical tracks exist.</li>
+     *   <li>Western/Latin queries: drops Hangul tracks and English-titled K-pop tracks when &gt;= 4 clean Western tracks exist.</li>
+     * </ul>
+     */
+    static void pruneScenePollution(String query, List<Widgets.Item> list) {
+        if (query == null || list == null || list.size() < 4) return;
+        boolean classicalQ = RadioDigging.isClassicalQuery(query);
+        boolean westernQ = !classicalQ && RadioDigging.isWesternQuery(query);
+        if (!classicalQ && !westernQ) return;
+        List<Widgets.Item> clean = new ArrayList<>();
+        for (Widgets.Item it : list) {
+            if (it.track == null) continue;
+            if (classicalQ) {
+                if (RadioDigging.isClassicalTrack(it.track, null)) clean.add(it);
+            } else {
+                boolean isKr = RadioDigging.hasHangul(it.track.name) || RadioDigging.hasHangul(it.track.artist)
+                        || RadioDigging.isKoreanArtist(it.track.artist, null);
+                if (!isKr) clean.add(it);
+            }
+        }
+        int minClean = classicalQ ? 3 : 4;
+        if (clean.size() >= minClean) {
+            list.clear();
+            list.addAll(clean);
+        }
     }
 
     /** Collapses duplicate recordings of the exact same (cleanTitle + primaryArtist) while keeping the best-ranked version. */
@@ -1535,13 +1591,15 @@ final class YouTubeMusic {
         if (names.isEmpty()) return;
         List<Widgets.Item> featured = new ArrayList<>(), rest = new ArrayList<>();
         String qLow = query.toLowerCase(Locale.ROOT);
+        boolean classicalQ = RadioDigging.isClassicalQuery(query);
         for (Widgets.Item it : b.tracks) {
             boolean hit = false;
             String artist = it.track != null && it.track.artist != null ? it.track.artist : it.subtitle;
             String title = it.track != null && it.track.name != null ? it.track.name : it.title;
             boolean clutter = false;
             String low = ((title == null ? "" : title) + " " + (artist == null ? "" : artist)).toLowerCase(Locale.ROOT);
-            for (String w : VARIANT_WORDS) if (hasWord(low, w) && !hasWord(qLow, w)) { clutter = true; break; }
+            if (classicalQ) clutter = RadioDigging.hasClutterWord(low, true) && !RadioDigging.hasClutterWord(qLow, true);
+            else for (String w : VARIANT_WORDS) if (hasWord(low, w) && !hasWord(qLow, w)) { clutter = true; break; }
             if (!clutter) {
                 for (String part : splitArtists(artist)) if (names.contains(normName(part))) { hit = true; break; }
             }
@@ -1601,9 +1659,13 @@ final class YouTubeMusic {
     static SearchBundle searchAllSync(String cleanQ, String gl) {
         SearchBundle b = new SearchBundle();
         boolean useAuth = signedIn(app);
-        final boolean westernQ = gl == null && RadioDigging.isWesternQuery(cleanQ);
-        final String songsGl = westernQ ? "US" : gl;
-        final String songsHl = westernQ ? "en" : null;
+        final boolean classicalQ = gl == null && RadioDigging.isClassicalQuery(cleanQ);
+        final String latinClassical = classicalQ && RadioDigging.hasHangul(cleanQ) ? RadioDigging.classicalLatinQuery(cleanQ) : "";
+        final boolean westernQ = gl == null && !classicalQ && RadioDigging.isWesternQuery(cleanQ);
+        final boolean useGlobalMarket = westernQ || classicalQ;
+        final String songsGl = useGlobalMarket ? "US" : gl;
+        final String songsHl = useGlobalMarket ? "en" : null;
+        final String songsQuery = !latinClassical.isEmpty() ? latinClassical : cleanQ;
         java.util.concurrent.Future<JSONObject> fAll = IO.submit(() -> {
             try {
                 JSONObject req = new JSONObject().put("context", webRemixContext(songsGl, songsHl)).put("query", cleanQ);
@@ -1620,7 +1682,7 @@ final class YouTubeMusic {
             try {
                 JSONObject req = new JSONObject()
                         .put("context", webRemixContext(songsGl, songsHl))
-                        .put("query", cleanQ)
+                        .put("query", songsQuery)
                         .put("params", SEARCH_PARAMS_SONGS);
                 // Always send auth when signed in (unauthenticated YTM hides the entire ATV Songs catalog on Korea IPs!)
                 JSONObject r = postJson(API_BASE + "search?prettyPrint=false", req, null, useAuth);
@@ -1641,7 +1703,7 @@ final class YouTubeMusic {
             b.songsCont = findContinuationToken(songsRes);
         }
         // If US-gl Songs query yielded 0 songs, retry with device default market
-        if (b.tracks.isEmpty() && westernQ && useAuth) {
+        if (b.tracks.isEmpty() && useGlobalMarket && useAuth) {
             try {
                 JSONObject retryReq = new JSONObject()
                         .put("context", webRemixContext(gl, null))
@@ -1665,7 +1727,7 @@ final class YouTubeMusic {
         try { hints = fCanonical.get(1, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception ignored) {}
 
         // 3) Surgical rescue: if canonical #1 hit (high popularity) wasn't returned in b.tracks at all, fetch it directly!
-        if (!hints.isEmpty() && hints.get(0).rank >= 450_000) {
+        if (!hints.isEmpty() && hints.get(0).rank >= (classicalQ ? 200_000 : 450_000)) {
             RadioDigging.CanonicalHint topH = hints.get(0);
             boolean foundTop = false;
             for (Widgets.Item it : b.tracks) {
@@ -1689,8 +1751,19 @@ final class YouTubeMusic {
         }
 
         rankSongs(cleanQ, b.tracks, b.topResult, hints);
+        pruneScenePollution(cleanQ, b.tracks);
         dedupSearchTracks(b.tracks);
         preferFeaturedArtists(b, cleanQ);
+        // Drop off-scene Top Result card (e.g. Korean song or compilation hijacking a Classical or Western search)
+        if (b.topResult != null && b.topResult.track != null && !b.tracks.isEmpty()) {
+            boolean badClassicalTop = classicalQ && !RadioDigging.isClassicalTrack(b.topResult.track, null);
+            boolean badWesternTop = westernQ && (RadioDigging.hasHangul(b.topResult.track.name)
+                    || RadioDigging.hasHangul(b.topResult.track.artist)
+                    || RadioDigging.isKoreanArtist(b.topResult.track.artist, null));
+            if (badClassicalTop || badWesternTop) {
+                b.topResult = b.tracks.get(0);
+            }
+        }
         // Pin official non-video Top Result song right at index 0 of tracks if present
         if (b.topResult != null && b.topResult.track != null && !b.topResult.videoCard && b.topResult.id != null) {
             for (int i = 1; i < b.tracks.size(); i++) {
@@ -4307,6 +4380,18 @@ final class YouTubeMusic {
                 } catch (Exception ignored) {}
             }
 
+            // For Classical radio, guarantee a rich classical composer neighborhood (Debussy, Ravel, Chopin, Fauré, Liszt…)
+            if (seedProf.scene == RadioDigging.Scene.CLASSICAL) {
+                synchronized (seedProf) {
+                    if (seedProf.peerArtistIds.size() + seedProf.peerArtistRawNames.size() < 4) {
+                        Map<String, String> clsMap = new java.util.LinkedHashMap<>();
+                        List<String> defaults = RadioDigging.defaultClassicalPeers(seedProf.primaryArtistNorm);
+                        for (int i = 0; i < defaults.size(); i++) clsMap.put("cls:" + i, defaults.get(i));
+                        registerCompatiblePeers(seedProf, clsMap);
+                    }
+                }
+            }
+
             // 4) 2-hop Spotify Digging: pull tracks from up to 3 scene-compatible peer artists ("Fans also like" + Deezer graph)
             List<String> toMineIds = new ArrayList<>();
             List<String> toMineNames = new ArrayList<>();
@@ -4318,10 +4403,11 @@ final class YouTubeMusic {
                     toMineNames.add(seedProf.peerArtistRawNames.get(seedProf.rawPeerCursor++));
                 }
             }
+            final boolean isClassicalSeed = seedProf.scene == RadioDigging.Scene.CLASSICAL;
             if (!toMineIds.isEmpty() || !toMineNames.isEmpty()) {
                 List<java.util.concurrent.Future<List<Player.Track>>> fPeers = new ArrayList<>();
                 for (String pid : toMineIds) fPeers.add(IO.submit(() -> fetchArtistTopTracksSync(pid, gl, hl, useAuth, 6)));
-                for (String pName : toMineNames) fPeers.add(IO.submit(() -> searchPeerArtistSongsSync(pName, gl, hl, useAuth, 4)));
+                for (String pName : toMineNames) fPeers.add(IO.submit(() -> searchPeerArtistSongsSync(pName, gl, hl, useAuth, 4, isClassicalSeed)));
                 for (java.util.concurrent.Future<List<Player.Track>> fp : fPeers) {
                     try {
                         List<Player.Track> pt = fp.get(6, java.util.concurrent.TimeUnit.SECONDS);
@@ -4516,14 +4602,15 @@ final class YouTubeMusic {
         return out;
     }
 
-    /** Fallback 2-hop peer digging by artist name (used when Deezer supplies sonic neighbors without YTM UC browseIds). */
-    private static List<Player.Track> searchPeerArtistSongsSync(String artistName, String gl, String hl, boolean useAuth, int max) {
+    /** Fallback 2-hop peer digging by artist/composer name (used when Deezer or classical defaults supply neighbors). */
+    private static List<Player.Track> searchPeerArtistSongsSync(String artistName, String gl, String hl, boolean useAuth, int max, boolean classicalMode) {
         List<Player.Track> out = new ArrayList<>();
         if (artistName == null || artistName.trim().isEmpty()) return out;
         try {
+            String queryStr = classicalMode ? (artistName.trim() + " classical") : artistName.trim();
             JSONObject req = new JSONObject()
                     .put("context", webRemixContext(gl, hl))
-                    .put("query", artistName.trim())
+                    .put("query", queryStr)
                     .put("params", SEARCH_PARAMS_SONGS);
             JSONObject res = postJsonOnce(API_BASE + "search?prettyPrint=false", req, null, useAuth);
             if (res == null && useAuth) res = postJsonOnce(API_BASE + "search?prettyPrint=false", req, null, false);
@@ -4531,14 +4618,24 @@ final class YouTubeMusic {
             SearchBundle sb = new SearchBundle();
             parseSearchResponse(res, sb, true);
             String want = normName(artistName);
+            String lastName = "";
+            String[] toks = artistName.trim().split("\\s+");
+            if (toks.length >= 2) lastName = normName(toks[toks.length - 1]);
             for (Widgets.Item it : sb.tracks) {
                 if (it.track == null) continue;
-                boolean matchArtist = false;
-                for (String part : splitArtists(it.track.artist)) {
-                    if (normName(part).equals(want)) { matchArtist = true; break; }
+                if (classicalMode) {
+                    if (!RadioDigging.isClassicalTrack(it.track, null)) continue;
+                    if (RadioDigging.hasClutterWord(it.track.name, true)) continue;
+                    String comb = normName(it.track.name + " " + it.track.artist);
+                    if (!comb.contains(want) && (lastName.length() < 4 || !comb.contains(lastName))) continue;
+                } else {
+                    boolean matchArtist = false;
+                    for (String part : splitArtists(it.track.artist)) {
+                        if (normName(part).equals(want)) { matchArtist = true; break; }
+                    }
+                    if (!matchArtist) continue;
+                    if (RadioDigging.hasClutterWord(it.track.name, false)) continue;
                 }
-                if (!matchArtist) continue;
-                if (RadioDigging.hasClutterWord(it.track.name)) continue;
                 out.add(it.track);
                 if (out.size() >= max) break;
             }

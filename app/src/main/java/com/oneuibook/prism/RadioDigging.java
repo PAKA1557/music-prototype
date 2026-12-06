@@ -33,7 +33,8 @@ final class RadioDigging {
     enum Scene {
         WESTERN_GLOBAL,
         KOREAN,
-        JAPANESE
+        JAPANESE,
+        CLASSICAL
     }
 
     /** Source bitflags for candidate consensus scoring. */
@@ -162,8 +163,136 @@ final class RadioDigging {
             "slowed", "reverb", "nightcore", "8d", "bass boosted", "1 hour", "1hr", "loop",
             "music box", "lullaby", "piano cover", "guitar cover", "drum cover", "vocal cover",
             "tribute", "originally performed", "in the style of", "made famous", "mashup",
+            "study music", "sleep music", "compilation", "continuous", "bgm",
             "반주", "노래방", "커버", "피아노", "오르골", "1시간", "가사", "플레이리스트", "모음",
+            "공부할 때", "잠잘 때", "수면", "배경음악", "카페음악",
             "インスト", "カラオケ", "歌ってみた", "弾いてみた"
+    };
+
+    /** Classical-only clutter words (never penalizes genuine piano/orchestra/instrumental classical recordings). */
+    private static final String[] CLASSICAL_CLUTTER_WORDS = {
+            "karaoke", "sped up", "speed up", "slowed", "nightcore", "8d", "bass boosted",
+            "1 hour", "1hr", "2 hour", "3 hour", "loop", "music box", "study music", "sleep music",
+            "compilation", "continuous", "playlist", "remix", "lofi", "lo-fi", "hip hop", "trap",
+            "노래방", "오르골", "1시간", "2시간", "3시간", "플레이리스트", "모음", "공부할 때", "잠잘 때", "수면", "배경음악", "리믹스", "로파이"
+    };
+
+    /** Composers, canonical classical performers, and neoclassical pianists (English + Korean). */
+    private static final String[] CLASSICAL_NAMES = {
+            "satie", "erik satie", "사티", "에릭 사티", "에릭사티",
+            "chopin", "쇼팽", "debussy", "드뷔시", "ravel", "라벨", "bach", "바흐",
+            "mozart", "모차르트", "beethoven", "베토벤", "rachmaninoff", "rachmaninov", "라흐마니노프",
+            "tchaikovsky", "차이코프스키", "vivaldi", "비발디", "liszt", "리스트",
+            "schubert", "슈베르트", "schumann", "슈만", "brahms", "브람스",
+            "handel", "händel", "헨델", "haydn", "하이든", "mendelssohn", "멘델스존",
+            "mahler", "말러", "dvorak", "dvořák", "드보르작", "드보르자크",
+            "grieg", "그리그", "elgar", "엘가", "saint-saens", "saint-saëns", "생상스",
+            "faure", "fauré", "포레", "prokofiev", "프로코피예프", "shostakovich", "쇼스타코비치",
+            "stravinsky", "스트라빈스키", "paganini", "파가니니", "wagner", "바그너",
+            "verdi", "베르디", "puccini", "푸치니", "rossini", "로시니", "bizet", "비제",
+            "berlioz", "베를리오즈", "sibelius", "시벨리우스", "bartok", "bartók", "바르톡",
+            "scriabin", "스크랴빈", "albeniz", "albéniz", "알베니스", "granados", "그라나도스",
+            "pachelbel", "파헬벨", "albinoni", "알비노니", "scarlatti", "스카를라티",
+            "telemann", "텔레만", "boccherini", "보케리니", "holst", "홀스트", "barber", "바버",
+            "gershwin", "거슈윈", "copland", "코플랜드", "piazzolla", "피아졸라",
+            "einaudi", "ludovico einaudi", "에이나우디", "yiruma", "이루마",
+            "max richter", "막스 리히터", "olafur arnalds", "ólafur arnalds", "올라퍼 아르날즈",
+            "nils frahm", "닐스 프람", "yann tiersen", "얀 티르센",
+            "ryuichi sakamoto", "사카모토 류이치", "joe hisaishi", "히사이시 조",
+            "alexis ffrench", "alexandre tharaud", "pascal roge", "pascal rogé",
+            "reinbert de leeuw", "aldo ciccolini", "jean-yves thibaudet", "alice sara ott",
+            "seong-jin cho", "조성진", "yunchan lim", "임윤찬", "lang lang", "랑랑",
+            "yuja wang", "유자 왕", "martha argerich", "아르헤리치", "glenn gould", "글렌 굴드",
+            "horowitz", "호로비츠", "zimerman", "짐머만", "ashkenazy", "아쉬케나지",
+            "rubinstein", "루빈스타인", "pollini", "폴리니", "brendel", "브렌델",
+            "hilary hahn", "힐러리 한", "yo-yo ma", "요요 마", "perlman", "펄만",
+            "karajan", "카라얀", "bernstein", "번스타인", "abbado", "아바도",
+            "philharmonic", "symphony orchestra", "chamber orchestra", "string quartet",
+            "필하모닉", "교향악단", "오케스트라", "실내악단", "현악 사중주"
+    };
+
+    /** Classical musical forms, iconic work titles, and catalogue markers (English + Korean). */
+    private static final String[] CLASSICAL_WORKS = {
+            "gnossienne", "그노시엔느", "그노시엔", "gymnopedie", "gymnopédie", "짐노페디",
+            "nocturne", "녹턴", "야상곡", "etude", "étude", "에튀드", "연습곡",
+            "prelude", "prélude", "프렐류드", "전주곡", "sonata", "소나타",
+            "concerto", "협주곡", "symphony", "교향곡", "waltz", "valse", "왈츠",
+            "ballade", "polonaise", "폴로네이즈", "mazurka", "마주르카",
+            "impromptu", "즉흥곡", "rhapsody", "랩소디", "광시곡", "arabesque", "아라베스크",
+            "clair de lune", "달빛 소나타", "월광", "reverie", "rêverie", "pavane", "파반느",
+            "bolero", "boléro", "볼레로", "canon in d", "캐논 변주곡", "requiem", "레퀴엠",
+            "fantasie", "fantasia", "환상곡", "intermezzo", "간주곡", "barcarolle", "뱃노래",
+            "berceuse", "serenade", "세레나데", "fugue", "푸가", "toccata", "토카타",
+            "partita", "파르티타", "goldberg", "골드베르크", "well-tempered", "평균율",
+            "cello suite", "첼로 모음곡", "pathetique", "pathétique", "비창",
+            "appassionata", "fur elise", "für elise", "엘리제를 위하여",
+            "liebestraum", "사랑의 꿈", "la campanella", "라 캄파넬라",
+            "four seasons", "사계", "swan lake", "백조의 호수", "nutcracker", "호두까기",
+            "humoresque", "유모레스크", "meditation from thais", "타이스의 명상곡",
+            "adagio", "allegro", "andante", "largo", "presto", "moderato", "lento", "vivace",
+            "scherzo", "minuet", "미뉴에트", "아다지오", "알레그로", "안단테", "스케르초",
+            "op.", "bwv", "kv ", "k. ", "hob.", "rv ", "woo ", "작품번호",
+            "단조", "장조", "in c minor", "in d minor", "in e minor", "in f minor", "in g minor",
+            "in a minor", "in b minor", "in c major", "in d major", "in e major", "in f major",
+            "in g major", "in a major", "in b major", "in c-sharp", "in f-sharp", "in b-flat", "in e-flat",
+            "classical", "클래식"
+    };
+
+    /** Vocal / lyric / pop indicators that must NEVER sneak into a pure Classical radio playlist. */
+    private static final String[] VOCAL_INDICATORS = {
+            "feat.", "ft.", "featuring", "vocal", "lyrics", "lyric", "rap", "hip hop", "hip-hop",
+            "k-pop", "kpop", "j-pop", "jpop", "pop", "r&b", "trap", "drill", "singing", "singer",
+            "ost", "가사", "보컬", "랩", "힙합", "발라드", "노래방"
+    };
+
+    /** Korean-to-Latin bridge for common Korean classical searches so YTM US & Deezer return pure studio recordings. */
+    private static final String[][] CLASSICAL_KO_MAP = {
+            {"그노시엔느", "Erik Satie Gnossienne"},
+            {"그노시엔", "Erik Satie Gnossienne"},
+            {"짐노페디", "Erik Satie Gymnopedie"},
+            {"에릭 사티", "Erik Satie"},
+            {"에릭사티", "Erik Satie"},
+            {"사티", "Erik Satie"},
+            {"쇼팽", "Chopin"},
+            {"드뷔시", "Debussy"},
+            {"라벨", "Ravel"},
+            {"바흐", "Bach"},
+            {"베토벤", "Beethoven"},
+            {"모차르트", "Mozart"},
+            {"라흐마니노프", "Rachmaninoff"},
+            {"차이코프스키", "Tchaikovsky"},
+            {"비발디", "Vivaldi"},
+            {"리스트", "Liszt"},
+            {"슈베르트", "Schubert"},
+            {"슈만", "Schumann"},
+            {"브람스", "Brahms"},
+            {"파가니니", "Paganini"},
+            {"포레", "Faure"},
+            {"생상스", "Saint-Saens"},
+            {"에이나우디", "Ludovico Einaudi"},
+            {"녹턴", "Nocturne"},
+            {"야상곡", "Nocturne"},
+            {"에튀드", "Etude"},
+            {"전주곡", "Prelude"},
+            {"프렐류드", "Prelude"},
+            {"소나타", "Sonata"},
+            {"협주곡", "Concerto"},
+            {"교향곡", "Symphony"},
+            {"왈츠", "Waltz"},
+            {"월광", "Moonlight Sonata"},
+            {"비창", "Pathetique"},
+            {"달빛", "Clair de Lune"},
+            {"엘리제를 위하여", "Fur Elise"},
+            {"사랑의 꿈", "Liebestraum"},
+            {"라 캄파넬라", "La Campanella"},
+            {"조성진", "Seong-Jin Cho"},
+            {"임윤찬", "Yunchan Lim"},
+            {"피아노", "Piano"},
+            {"1번", "No. 1"},
+            {"2번", "No. 2"},
+            {"3번", "No. 3"},
+            {"4번", "No. 4"},
+            {"5번", "No. 5"}
     };
 
     static String norm(String s) {
@@ -195,6 +324,90 @@ final class RadioDigging {
             char c = s.charAt(i);
             if (c >= 0x4E00 && c <= 0x9FFF) return true;
         }
+        return false;
+    }
+
+    private static boolean containsToken(String low, String token) {
+        int idx = low.indexOf(token);
+        while (idx >= 0) {
+            boolean asciiStart = token.charAt(0) < 128;
+            boolean asciiEnd = token.charAt(token.length() - 1) < 128;
+            boolean leftOk = !asciiStart || idx == 0 || !Character.isLetterOrDigit(low.charAt(idx - 1));
+            int end = idx + token.length();
+            boolean rightOk = !asciiEnd || end >= low.length() || !Character.isLetterOrDigit(low.charAt(end));
+            if (leftOk && rightOk) return true;
+            idx = low.indexOf(token, idx + 1);
+        }
+        return false;
+    }
+
+    /** True when a track or text clearly belongs to Classical / Neoclassical instrumental repertoire. */
+    static boolean isClassicalText(String text, String cachedGenre) {
+        if (cachedGenre != null && !cachedGenre.isEmpty()) {
+            String g = cachedGenre.toLowerCase(Locale.ROOT);
+            if (g.contains("classical") || g.contains("baroque") || g.contains("romantic")
+                    || g.contains("chamber") || g.contains("orchestral") || g.contains("neoclassical")
+                    || g.contains("piano solo") || g.contains("impressionis")) return true;
+        }
+        if (text == null || text.isEmpty()) return false;
+        String low = text.toLowerCase(Locale.ROOT);
+        for (String w : CLASSICAL_NAMES) if (containsToken(low, w)) return true;
+        for (String w : CLASSICAL_WORKS) if (containsToken(low, w)) return true;
+        return false;
+    }
+
+    static boolean isClassicalTrack(Player.Track t, String cachedGenre) {
+        if (t == null) return false;
+        if (hasVocalCue(t, cachedGenre)) return false;
+        String combined = (t.name == null ? "" : t.name) + " "
+                + (t.artist == null ? "" : t.artist) + " "
+                + (t.album == null ? "" : t.album);
+        return isClassicalText(combined, cachedGenre);
+    }
+
+    /** True when a search query is looking for classical / neoclassical instrumental music (in Korean or English). */
+    static boolean isClassicalQuery(String query) {
+        return isClassicalText(query, null);
+    }
+
+    /** Translates common Korean classical queries (e.g. "그노시엔느 1번") into a clean Latin query for global US catalog lookup. */
+    static String classicalLatinQuery(String query) {
+        if (query == null || query.trim().isEmpty()) return "";
+        String out = query.trim();
+        if (!hasHangul(out)) return out;
+        for (String[] kv : CLASSICAL_KO_MAP) {
+            if (out.contains(kv[0])) out = out.replace(kv[0], " " + kv[1] + " ");
+        }
+        // Strip leftover Hangul filler words like "노래", "곡", "연주"
+        out = out.replaceAll("[\\uAC00-\\uD7A3\\u3130-\\u318F]+", " ").replaceAll("\\s+", " ").trim();
+        return out.length() >= 3 ? out : "";
+    }
+
+    /** Default classical composer neighbors when YTM/Deezer returns sparse classical peers. */
+    static List<String> defaultClassicalPeers(String seedArtistNorm) {
+        List<String> base = Arrays.asList(
+                "Claude Debussy", "Maurice Ravel", "Frédéric Chopin", "Gabriel Fauré",
+                "Erik Satie", "Franz Liszt", "Sergei Rachmaninoff", "Franz Schubert",
+                "Johann Sebastian Bach", "Ludovico Einaudi", "Max Richter", "Robert Schumann"
+        );
+        List<String> out = new ArrayList<>();
+        for (String a : base) {
+            if (seedArtistNorm == null || !norm(a).contains(seedArtistNorm)) out.add(a);
+        }
+        return out;
+    }
+
+    private static boolean hasVocalCue(Player.Track t, String cachedGenre) {
+        if (cachedGenre != null && !cachedGenre.isEmpty()) {
+            String g = cachedGenre.toLowerCase(Locale.ROOT);
+            if (g.contains("pop") || g.contains("hip hop") || g.contains("hip-hop") || g.contains("rap")
+                    || g.contains("r&b") || g.contains("rock") || g.contains("indie") || g.contains("ballad")) {
+                return !g.contains("classical");
+            }
+        }
+        if (t == null) return false;
+        String low = ((t.name == null ? "" : t.name) + " " + (t.artist == null ? "" : t.artist)).toLowerCase(Locale.ROOT);
+        for (String w : VOCAL_INDICATORS) if (containsToken(low, w)) return true;
         return false;
     }
 
@@ -237,24 +450,25 @@ final class RadioDigging {
     }
 
     static boolean hasClutterWord(String text) {
+        return hasClutterWord(text, false);
+    }
+
+    static boolean hasClutterWord(String text, boolean classicalMode) {
         if (text == null || text.isEmpty()) return false;
         String low = text.toLowerCase(Locale.ROOT);
-        for (String w : CLUTTER_WORDS) {
-            int idx = low.indexOf(w);
-            while (idx >= 0) {
-                boolean leftOk = idx == 0 || !Character.isLetterOrDigit(low.charAt(idx - 1));
-                int end = idx + w.length();
-                boolean rightOk = end >= low.length() || !Character.isLetterOrDigit(low.charAt(end));
-                if (leftOk && rightOk) return true;
-                idx = low.indexOf(w, idx + 1);
-            }
+        String[] dict = classicalMode ? CLASSICAL_CLUTTER_WORDS : CLUTTER_WORDS;
+        for (String w : dict) {
+            if (containsToken(low, w)) return true;
         }
         return false;
     }
 
-    /** Classifies a track into its primary cultural/musical scene. */
+    /** Classifies a track into its primary cultural/musical scene. Classical is checked BEFORE script so Korean-labeled Satie/Chopin stays Classical! */
     static Scene classify(Player.Track t, String cachedGenre) {
         if (t == null) return Scene.WESTERN_GLOBAL;
+        if (isClassicalTrack(t, cachedGenre)) {
+            return Scene.CLASSICAL;
+        }
         String title = t.name == null ? "" : t.name;
         String artist = t.artist == null ? "" : t.artist;
         String album = t.album == null ? "" : t.album;
@@ -288,13 +502,18 @@ final class RadioDigging {
             List<String> parts = YouTubeMusic.splitArtists(seed.artist);
             if (!parts.isEmpty()) pArt = norm(parts.get(0));
         }
-        boolean variant = seed != null && hasClutterWord(seed.name);
+        boolean variant = seed != null && hasClutterWord(seed.name, sc == Scene.CLASSICAL);
         return new SeedProfile(seed, sc, pArt, cachedGenre, variant);
     }
 
-    /** True if a peer artist (from "Fans also like") is scene-compatible with the seed before digging into it. */
+    /** True if a peer artist (from "Fans also like" / Deezer) is scene-compatible with the seed before digging into it. */
     static boolean peerCompatible(SeedProfile seed, String artistName, String cachedGenre) {
         if (seed == null || artistName == null || artistName.isEmpty()) return false;
+        if (seed.scene == Scene.CLASSICAL) {
+            // Only allow classical composers/performers or classical-tagged artists (never vocal pop/K-pop/indie!)
+            if (isKoreanArtist(artistName, cachedGenre) && !isClassicalText(artistName, cachedGenre)) return false;
+            return isClassicalText(artistName, cachedGenre);
+        }
         if (seed.scene == Scene.WESTERN_GLOBAL) {
             return !hasHangul(artistName) && !hasKana(artistName)
                     && !isKoreanArtist(artistName, cachedGenre)
@@ -316,15 +535,32 @@ final class RadioDigging {
 
     /**
      * Scores a candidate track against the anchored {@link SeedProfile}.
-     * Negative scores (&lt;= -80) indicate strong scene/style mismatches (e.g. K-pop injected into Western Pop).
+     * Negative scores (&lt;= -80) indicate strong scene/style mismatches (e.g. vocal pop in Classical, or K-pop in Western Pop).
      */
     static int score(SeedProfile seed, Candidate c, String candGenre, boolean familiar) {
         Player.Track t = c.track;
         int sc = 0;
 
-        // 1) Scene coherence guard (prevents Western Pop -> K-pop / Hangul / J-pop pollution)
+        // 1) Scene coherence guard (strict Classical-only guard + Western Pop K-pop/Hangul guard)
         Scene cScene = classify(t, candGenre);
-        if (seed.scene == Scene.WESTERN_GLOBAL) {
+        boolean classicalSeed = seed.scene == Scene.CLASSICAL;
+        boolean inPeers = false;
+        if (t.artist != null) {
+            for (String part : YouTubeMusic.splitArtists(t.artist)) {
+                if (seed.peerArtistNames.contains(norm(part))) { inPeers = true; break; }
+            }
+        }
+        if (classicalSeed) {
+            if (hasVocalCue(t, candGenre)) {
+                sc -= 240; // hard reject vocal/rap/pop/lyrics-heavy songs in Classical radio!
+            } else if (cScene == Scene.CLASSICAL) {
+                sc += 48;  // strong reward for genuine classical repertoire
+            } else if (inPeers && !isKoreanArtist(t.artist, candGenre)) {
+                sc += 18;  // classical peer performer/ensemble whose title lacks composer keyword
+            } else {
+                sc -= 190; // hard reject non-classical songs (indie vocal, K-pop, ballads, etc.)
+            }
+        } else if (seed.scene == Scene.WESTERN_GLOBAL) {
             if (hasHangul(t.name) || hasHangul(t.artist) || hasHangul(t.album)) {
                 sc -= 200; // hard reject Hangul tracks in Western global radio
             } else if (cScene == Scene.KOREAN) {
@@ -341,23 +577,18 @@ final class RadioDigging {
             if (cScene == Scene.KOREAN) sc += 16;
         }
 
-        // 2) Audio quality & clutter filter (karaoke, covers, sped up, 1-hour loops, shorts)
-        if (!seed.seedIsVariant && hasClutterWord(t.name)) {
-            sc -= 75;
+        // 2) Audio quality & clutter filter (karaoke, covers, sped up, 1-hour loops, compilations, shorts)
+        if (!seed.seedIsVariant && hasClutterWord(t.name, classicalSeed)) {
+            sc -= 95;
         }
         if (t.duration > 0) {
             long seedDur = seed.seed != null ? seed.seed.duration : 0;
-            if (t.duration < 75_000L && (seedDur <= 0 || seedDur >= 90_000L)) sc -= 60;
-            else if (t.duration > 600_000L && (seedDur <= 0 || seedDur <= 480_000L)) sc -= 60;
+            long maxDur = classicalSeed ? 1_200_000L : 600_000L; // classical movements can run up to 20m; block 1-hr mixes
+            if (t.duration < 60_000L && (seedDur <= 0 || seedDur >= 80_000L)) sc -= 60;
+            else if (t.duration > maxDur && (seedDur <= 0 || seedDur <= maxDur)) sc -= 90;
         }
 
         // 3) Spotify digging graph signals
-        boolean inPeers = false;
-        if (t.artist != null) {
-            for (String part : YouTubeMusic.splitArtists(t.artist)) {
-                if (seed.peerArtistNames.contains(norm(part))) { inPeers = true; break; }
-            }
-        }
         if (inPeers) sc += 48;
 
         if ((c.sources & SRC_RELATED) != 0) sc += 28;
@@ -592,26 +823,32 @@ final class RadioDigging {
     static List<CanonicalHint> fetchCanonicalHintsSync(String query) {
         List<CanonicalHint> out = new ArrayList<>();
         if (query == null || query.trim().length() < 2) return out;
-        // Skip pure Hangul queries where Deezer's Korean metadata is sparse (keep Latin/mixed/K-pop-English queries)
-        if (hasHangul(query) && !query.matches(".*[A-Za-z]{2,}.*")) return out;
+        boolean classicalQ = isClassicalQuery(query);
+        String effectiveQ = query.trim();
+        if (classicalQ && hasHangul(effectiveQ)) {
+            String latin = classicalLatinQuery(effectiveQ);
+            if (!latin.isEmpty()) effectiveQ = latin;
+        }
+        // Skip pure Hangul non-classical queries where Deezer's Korean metadata is sparse
+        if (hasHangul(effectiveQ) && !effectiveQ.matches(".*[A-Za-z]{2,}.*")) return out;
         try {
-            String raw = httpGetQuick("https://api.deezer.com/search?limit=8&q=" + Spotify.enc(query.trim()), 900);
+            String raw = httpGetQuick("https://api.deezer.com/search?limit=8&q=" + Spotify.enc(effectiveQ), 900);
             if (raw == null || raw.isEmpty()) return out;
             org.json.JSONObject root = new org.json.JSONObject(raw);
             org.json.JSONArray data = root.optJSONArray("data");
             if (data == null) return out;
-            boolean qHasClutter = hasClutterWord(query);
+            boolean qHasClutter = hasClutterWord(effectiveQ, classicalQ);
             Set<String> seen = new HashSet<>();
             for (int i = 0; i < data.length(); i++) {
                 org.json.JSONObject it = data.optJSONObject(i);
                 if (it == null) continue;
                 int rank = it.optInt("rank", 0);
-                if (rank < 220_000) continue;
+                if (rank < (classicalQ ? 120_000 : 220_000)) continue;
                 String title = it.optString("title", "").trim();
                 org.json.JSONObject ar = it.optJSONObject("artist");
                 String artist = ar == null ? "" : ar.optString("name", "").trim();
                 if (title.isEmpty() || artist.isEmpty()) continue;
-                if (!qHasClutter && hasClutterWord(title)) continue;
+                if (!qHasClutter && hasClutterWord(title, classicalQ)) continue;
                 CanonicalHint h = new CanonicalHint(title, artist, rank);
                 String key = h.normTitle + "|" + h.normArtist;
                 if (seen.add(key)) out.add(h);
