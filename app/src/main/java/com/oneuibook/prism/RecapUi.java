@@ -9,6 +9,7 @@ import android.graphics.Shader;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -379,6 +380,61 @@ final class RecapUi {
             List<Widgets.Item> one = new ArrayList<>();
             one.add(trackItem(m, rep.mostRepeated, m.getString(R.string.rc_in_a_row, rep.mostRepeatedRun)));
             out.addView(trackCard(m, one, 1, ctx));
+        }
+        // countries listening breakdown (world atlas + proportional country list)
+        if (!rep.topCountries.isEmpty()) {
+            out.addView(Widgets.section(m, m.getString(R.string.rc_countries)));
+            LinearLayout wc = card(m);
+            long countryKnownMs = 0;
+            for (RecapStats.Rank cr : rep.topCountries) countryKnownMs += cr.ms;
+            long denom = Math.max(1L, countryKnownMs);
+            wc.addView(Ui.text(m, m.getString(R.string.rc_world_count, rep.topCountries.size()), 15f, Ui.semibold, Ui.text()));
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(168));
+            mlp.topMargin = Ui.dp(10);
+            mlp.bottomMargin = Ui.dp(10);
+            wc.addView(new RecapWorld.WorldMapView(m, rep.topCountries, denom, RecapThemes.NEON), mlp);
+            int maxShow = Math.min(6, rep.topCountries.size());
+            for (int i = 0; i < maxShow; i++) {
+                RecapStats.Rank cr = rep.topCountries.get(i);
+                RecapWorld.CountryMeta cm = RecapWorld.metaOf(cr.key);
+                String flag = cm != null ? cm.flag : "";
+                int col = cm != null ? cm.color : RecapCharts.series(i);
+                float share = cr.ms / (float) denom;
+                LinearLayout row = new LinearLayout(m);
+                row.setOrientation(LinearLayout.VERTICAL);
+                row.setPadding(0, Ui.dp(6), 0, Ui.dp(6));
+                LinearLayout head = new LinearLayout(m);
+                head.setGravity(Gravity.CENTER_VERTICAL);
+                TextView left = Ui.text(m, flag + " " + cr.name, 14f, Ui.semibold, Ui.text());
+                head.addView(left);
+                if (cr.sub != null && !cr.sub.isEmpty()) {
+                    TextView song = Ui.text(m, " · " + cr.sub, 12.5f, Ui.regular, Ui.text2());
+                    song.setSingleLine(true);
+                    song.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    head.addView(song, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                } else {
+                    head.addView(new View(m), new LinearLayout.LayoutParams(0, 1, 1f));
+                }
+                TextView pctV = Ui.text(m, pct(share), 13.5f, Ui.bold, col);
+                pctV.setPadding(Ui.dp(8), 0, 0, 0);
+                head.addView(pctV);
+                row.addView(head, Widgets.MW);
+                // Crisp proportional bar
+                FrameLayout track = new FrameLayout(m);
+                track.setBackground(Ui.round(Ui.alpha(Ui.text(), 0.08f), 4));
+                View fill = new View(m);
+                fill.setBackground(Ui.round(col, 4));
+                int pctW = Math.max(4, Math.round(share * 100f));
+                LinearLayout barWrap = new LinearLayout(m);
+                barWrap.addView(fill, new LinearLayout.LayoutParams(0, Ui.dp(6), pctW));
+                if (pctW < 100) barWrap.addView(new View(m), new LinearLayout.LayoutParams(0, Ui.dp(6), 100 - pctW));
+                track.addView(barWrap, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(6)));
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(6));
+                blp.topMargin = Ui.dp(5);
+                row.addView(track, blp);
+                wc.addView(row, Widgets.MW);
+            }
+            out.addView(wc, cardLp());
         }
         // genres and release decades
         if (!rep.topGenres.isEmpty() || !rep.decades.isEmpty()) {

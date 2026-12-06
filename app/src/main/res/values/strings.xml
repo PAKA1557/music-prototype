@@ -324,6 +324,8 @@
     <string name="lyrics_from">Lyrics: %1$s</string>
     <string name="lyrics_source_usual">source\'s usual %1$s</string>
     <string name="lyrics_sync_offset">Sync offset</string>
+    <string name="lyrics_sync_snapped">Synced lyrics to this line (%1$s)</string>
+    <string name="lyrics_sync_reset">Reset sync offset (0.00s)</string>
     <string name="lyrics_bt_timing">Bluetooth timing (all songs)</string>
     <string name="lyrics_ko_trans">Show Korean subtitle track</string>
     <string name="lyrics_ko_trans_note">Displays native Korean subtitle tracks embedded in lyric sources under non-Korean lyrics (no machine translation).</string>
@@ -763,5 +765,12 @@
     <string name="rc_ids_added">Added to your listener IDs</string>
     <string name="rc_ids_later">You\'ll get this ID when the period ends</string>
     <string name="rc_ids_empty">No IDs yet. You get the first one when this month ends.</string>
+    <string name="rc_ids_hidden_title">Hidden Listener ID</string>
+    <string name="rc_ids_hidden_locked">Collect all %2$d listener IDs to unlock the hidden card (%1$d/%2$d)</string>
+    <string name="rc_ids_hidden_unlocked">Unlocked by collecting every listener ID</string>
     <string name="rc_rank_n">#%1$d</string>
+    <string name="rc_countries">Countries</string>
+    <string name="rc_world_kicker">Your sound across the world</string>
+    <string name="rc_world_count">Music from %1$d countries</string>
+    <string name="rc_world_top">%1$s %2$s · %3$s</string>
 </resources>

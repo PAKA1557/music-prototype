@@ -2113,6 +2113,12 @@ final class NowPlaying extends FrameLayout {
                 Lyrics.setSyncOffsetMs(c, t.id, curOff + 250L);
                 lyrics.invalidate();
             }));
+            if (Lyrics.hasOwnOffset(c, t.id)) {
+                e.add(new GlassMenu.Entry(c.getString(R.string.lyrics_sync_reset), Icons.CLOCK, false, () -> {
+                    Lyrics.clearSyncOffset(c, t.id);
+                    lyrics.invalidate();
+                }));
+            }
             if (Lyrics.bluetoothOut(c)) {
                 // for every song while on Bluetooth: earlier / later
                 long bt = Lyrics.btOffsetMs(c);
@@ -2817,6 +2823,38 @@ final class NowPlaying extends FrameLayout {
         private android.view.VelocityTracker vt;
         private LinearGradient fadeShader;
         private int fadeH = -1;
+        private int downLine = -1;
+        private boolean longPressed;
+        private final Runnable longPressTask = () -> {
+            if (res == null || !res.synced || downLine < 0 || downLine >= res.lines.size()) return;
+            Player.Track t = Player.track;
+            if (t == null || t.id == null) return;
+            long curSync = Lyrics.syncOffsetMs(getContext(), t.id);
+            long otherDelay = Lyrics.playbackOffsetMs(getContext(), t) - curSync;
+            long newOff = res.lines.get(downLine).time - Player.position() - otherDelay;
+            Lyrics.setSyncOffsetMs(getContext(), t.id, newOff);
+            long applied = Lyrics.syncOffsetMs(getContext(), t.id);
+            longPressed = true;
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            manualUntil = 0;
+            manual = 0;
+            current = -1;
+            invalidate();
+            android.widget.Toast.makeText(getContext(),
+                    getContext().getString(R.string.lyrics_sync_snapped, String.format(java.util.Locale.US, "%+.2fs", applied / 1000f)),
+                    android.widget.Toast.LENGTH_SHORT).show();
+        };
+
+        private int lineAtY(float touchY) {
+            if (res == null || layouts.isEmpty()) return -1;
+            float y = -offset.value - manual + Ui.dpf(16);
+            for (int i = 0; i < layouts.size(); i++) {
+                float h = blockHeight(i);
+                if (touchY >= y && touchY <= y + h) return i;
+                y += h + gap;
+            }
+            return -1;
+        }
 
         Lyrics.Result result() { return res; }
 
@@ -3075,6 +3113,11 @@ final class NowPlaying extends FrameLayout {
             if ((flinging || (res.synced && Player.playing)) && isShown()) postInvalidateOnAnimation();
         }
 
+        @Override protected void onDetachedFromWindow() {
+            removeCallbacks(longPressTask);
+            super.onDetachedFromWindow();
+        }
+
         @Override public boolean onTouchEvent(MotionEvent e) {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
@@ -3082,9 +3125,15 @@ final class NowPlaying extends FrameLayout {
                     fling.forceFinished(true);
                     if (vt == null) vt = android.view.VelocityTracker.obtain(); else vt.clear();
                     vt.addMovement(e);
+                    removeCallbacks(longPressTask);
+                    longPressed = false;
+                    downLine = (res != null && res.synced) ? lineAtY(e.getY()) : -1;
+                    if (downLine >= 0) postDelayed(longPressTask, 450L);
                     getParent().requestDisallowInterceptTouchEvent(true);
                     return true;
                 case MotionEvent.ACTION_MOVE:
+                    if (longPressed) return true;
+                    if (Math.abs(e.getY() - startY) >= Ui.dpf(8)) removeCallbacks(longPressTask);
                     if (vt != null) vt.addMovement(e);
                     manual += lastY - e.getY();
                     lastY = e.getY();
@@ -3093,9 +3142,19 @@ final class NowPlaying extends FrameLayout {
                     invalidate();
                     return true;
                 case MotionEvent.ACTION_CANCEL:
+                    removeCallbacks(longPressTask);
+                    longPressed = false;
+                    downLine = -1;
                     if (vt != null) { vt.recycle(); vt = null; }
                     return true;
                 case MotionEvent.ACTION_UP:
+                    removeCallbacks(longPressTask);
+                    if (longPressed) {
+                        longPressed = false;
+                        downLine = -1;
+                        if (vt != null) { vt.recycle(); vt = null; }
+                        return true;
+                    }
                     if (vt != null) {
                         vt.addMovement(e);
                         vt.computeCurrentVelocity(1000);
@@ -3116,15 +3175,11 @@ final class NowPlaying extends FrameLayout {
                         }
                     }
                     if (Math.abs(e.getY() - startY) < Ui.dpf(8) && res != null && res.synced) {
-                        float y = -offset.value - manual + Ui.dpf(16);
-                        for (int i = 0; i < layouts.size(); i++) {
-                            float h = blockHeight(i);
-                            if (e.getY() >= y && e.getY() <= y + h) {
-                                manualUntil = 0;
-                                Player.seek(res.lines.get(i).time);
-                                break;
-                            }
-                            y += h + gap;
+                        int i = lineAtY(e.getY());
+                        if (i >= 0 && i < res.lines.size()) {
+                            manualUntil = 0;
+                            long seekMs = Math.max(0L, res.lines.get(i).time - Lyrics.playbackOffsetMs(getContext(), Player.track));
+                            Player.seek(seekMs);
                         }
                     }
                     return true;

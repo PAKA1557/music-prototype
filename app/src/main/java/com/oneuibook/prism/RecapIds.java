@@ -114,8 +114,17 @@ final class RecapIds {
     static int collected(List<Entry> list) {
         boolean[] got = new boolean[RecapStory.TYPES];
         int n = 0;
-        for (Entry e : list) if (!got[e.type]) { got[e.type] = true; n++; }
+        for (Entry e : list) if (e.type >= 0 && e.type < RecapStory.TYPES && !got[e.type]) { got[e.type] = true; n++; }
         return n;
+    }
+
+    /** True once every regular listener ID (0..TYPES-1) has been collected, unlocking the Hidden Card (Ahyeon). */
+    static boolean allRegularCollected(List<Entry> list) {
+        return collected(list) >= RecapStory.TYPES;
+    }
+
+    static boolean allRegularCollected(Context c) {
+        return allRegularCollected(all(c));
     }
 
     // ------------------------------------------------------------------ the card
@@ -126,7 +135,7 @@ final class RecapIds {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final RectF r = new RectF();
         private final String[] names;
-        private final Bitmap[] art = new Bitmap[RecapStory.TYPES];
+        private final Bitmap[] art = new Bitmap[RecapStory.TOTAL_TYPES];
         private int k;
         private boolean gold, locked;
 
@@ -169,29 +178,38 @@ final class RecapIds {
         @Override protected void onDraw(Canvas cv) {
             float w = getWidth(), h = getHeight();
             if (w <= 0) return;
+            boolean hidden = k == RecapStory.HIDDEN_TYPE && !locked;
             int col = locked ? 0xFF8A8D99 : COL[k];
             float rad = w * 0.07f;
             p.setStyle(Paint.Style.FILL);
             p.setShader(null);
             r.set(0, 0, w, h);
-            p.setColor(locked ? 0xFFE9EAEF : 0xFFF7F8FB);
+            if (hidden) {
+                p.setShader(new LinearGradient(0, 0, w, h, new int[]{0xFF1A1E2A, 0xFF282E40, 0xFF141824}, null, Shader.TileMode.CLAMP));
+                p.setColor(0xFFFFFFFF);
+            } else {
+                p.setColor(locked ? 0xFFE9EAEF : 0xFFF7F8FB);
+            }
             cv.drawRoundRect(r, rad, rad, p);
+            p.setShader(null);
             // the strip
             cv.save();
             cv.clipRect(0, 0, w, h * 0.17f);
             p.setColor(0xFFFFFFFF);
-            if (gold && !locked) p.setShader(new LinearGradient(0, 0, w, h * 0.17f, new int[]{0xFFB07F25, 0xFFE8C76A, 0xFFB07F25}, null, Shader.TileMode.CLAMP));
+            if (hidden) p.setShader(new LinearGradient(0, 0, w, h * 0.17f, new int[]{0xFF8CA0C4, 0xFFE6EEFF, 0xFFA6B4D8}, null, Shader.TileMode.CLAMP));
+            else if (gold && !locked) p.setShader(new LinearGradient(0, 0, w, h * 0.17f, new int[]{0xFFB07F25, 0xFFE8C76A, 0xFFB07F25}, null, Shader.TileMode.CLAMP));
             else p.setColor(col);
             cv.drawRoundRect(r, rad, rad, p);
             p.setShader(null);
             cv.restore();
             r.set(w * 0.4f, h * 0.03f, w * 0.6f, h * 0.055f);
-            p.setColor(locked ? 0xFFE9EAEF : 0xFFF7F8FB);
+            p.setColor(hidden ? 0xFF181C28 : (locked ? 0xFFE9EAEF : 0xFFF7F8FB));
             cv.drawRoundRect(r, h * 0.02f, h * 0.02f, p);
-            text(cv, gold && !locked ? "LISTENER ID · GOLD" : "LISTENER ID", w / 2, h * 0.125f, h * (gold ? 0.034f : 0.04f), 0xFFFFFFFF, Ui.heavy, 0.2f);
+            String hdr = hidden ? "HIDDEN ID · SPECIAL" : (gold && !locked ? "LISTENER ID · GOLD" : "LISTENER ID");
+            text(cv, hdr, w / 2, h * 0.125f, h * (hidden || gold ? 0.032f : 0.04f), hidden ? 0xFF121622 : 0xFFFFFFFF, Ui.heavy, 0.18f);
             // the photo
             r.set(w * 0.16f, h * 0.2f, w * 0.84f, h * 0.68f);
-            p.setColor(locked ? 0xFFD9DBE2 : mix(col, 0xFFFFFF, 0.85f));
+            p.setColor(hidden ? 0xFF2E3548 : (locked ? 0xFFD9DBE2 : mix(col, 0xFFFFFF, 0.85f)));
             cv.drawRoundRect(r, rad * 0.5f, rad * 0.5f, p);
             Bitmap bm = art();
             if (bm != null) {
@@ -205,20 +223,20 @@ final class RecapIds {
                 cv.drawBitmap(bm, null, d, p);
                 p.setColorFilter(null);
             }
-            text(cv, locked ? "???" : names[k], w / 2, h * 0.765f, h * 0.065f, 0xFF1A1730, Ui.heavy, -0.02f);
-            text(cv, "No." + String.format(Locale.US, "%03d", k + 1) + "  ·  NowAndThen", w / 2, h * 0.81f, h * 0.028f, 0xFF7A7F8F, Ui.medium, 0.05f);
+            text(cv, locked ? "???" : names[k], w / 2, h * 0.765f, h * 0.065f, hidden ? 0xFFF5F8FF : 0xFF1A1730, Ui.heavy, -0.02f);
+            text(cv, (hidden ? "HIDDEN" : "No." + String.format(Locale.US, "%03d", k + 1)) + "  ·  NowAndThen", w / 2, h * 0.81f, h * 0.028f, hidden ? 0xFFA5B4D4 : 0xFF7A7F8F, Ui.medium, 0.05f);
             java.util.Random rnd = new java.util.Random(31 + k);
-            p.setColor(locked ? 0xFFB5B8C2 : 0xFF1A1730);
+            p.setColor(hidden ? 0xFFDCE6FF : (locked ? 0xFFB5B8C2 : 0xFF1A1730));
             float x = w * 0.18f;
             while (x < w * 0.82f) {
                 float bw = Math.max(1f, w * 0.006f * (1 + rnd.nextInt(3)));
                 cv.drawRect(x, h * 0.85f, x + bw, h * 0.94f, p);
                 x += bw + Math.max(1f, w * 0.006f * (1 + rnd.nextInt(3)));
             }
-            if (gold && !locked) {
+            if ((gold || hidden) && !locked) {
                 p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(Math.max(2f, w * 0.012f));
-                p.setColor(0xFFD9B35A);
+                p.setStrokeWidth(Math.max(2f, w * 0.014f));
+                p.setColor(hidden ? 0xFFC8D6F5 : 0xFFD9B35A);
                 r.set(0, 0, w, h);
                 r.inset(p.getStrokeWidth() / 2, p.getStrokeWidth() / 2);
                 cv.drawRoundRect(r, rad, rad, p);
@@ -234,7 +252,7 @@ final class RecapIds {
 
     // ------------------------------------------------------------------ the page
 
-    /** "My listener IDs": the eight as a set (got ones in colour, ×count; missing ones as ???), then the history. */
+    /** "My listener IDs": the eight regular types as a 4x2 set, the Hidden Card once all 8 are collected, then history. */
     static final class IdsPage extends Page {
         IdsPage(MainActivity m) {
             super(m, m.getString(R.string.rc_ids_title), true);
@@ -256,9 +274,13 @@ final class RecapIds {
             content.removeAllViews();
             int[] count = new int[RecapStory.TYPES];
             boolean[] gold = new boolean[RecapStory.TYPES];
-            for (Entry e : list) { count[e.type]++; if (e.kind == RecapStats.YEAR) gold[e.type] = true; }
+            for (Entry e : list) if (e.type >= 0 && e.type < RecapStory.TYPES) {
+                count[e.type]++;
+                if (e.kind == RecapStats.YEAR) gold[e.type] = true;
+            }
+            int got = collected(list);
             int side = Ui.dp(18);
-            TextView prog = Ui.text(m, m.getString(R.string.rc_ids_progress, collected(list), RecapStory.TYPES), 22f, Ui.heavy, Ui.text());
+            TextView prog = Ui.text(m, m.getString(R.string.rc_ids_progress, got, RecapStory.TYPES), 22f, Ui.heavy, Ui.text());
             prog.setPadding(side, Ui.dp(4), side, 0);
             content.addView(prog, Widgets.MW);
             TextView hint = Ui.text(m, m.getString(R.string.rc_ids_hint), 13.5f, Ui.regular, Ui.text2());
@@ -266,8 +288,8 @@ final class RecapIds {
             hint.setPadding(side, Ui.dp(4), side, Ui.dp(12));
             content.addView(hint, Widgets.MW);
 
-            // the set: three to a row (3x3 for nine types)
-            int per = 3;
+            // regular 8 types in a crisp 4x2 grid
+            int per = 4;
             LinearLayout row = null;
             for (int k = 0; k < RecapStory.TYPES; k++) {
                 if (k % per == 0) {
@@ -289,8 +311,54 @@ final class RecapIds {
                 cl.leftMargin = cl.rightMargin = Ui.dp(5);
                 row.addView(cell, cl);
             }
-            // keep the last row's cells the same width as the others
             for (int k = RecapStory.TYPES; k % per != 0; k++) row.addView(new View(m), new LinearLayout.LayoutParams(0, 1, 1f) {{ leftMargin = rightMargin = Ui.dp(5); }});
+
+            // Hidden Listener ID (Trendsetter Ahyeon): unlocked strictly once all 8 regular IDs are collected.
+            String[] names = m.getResources().getStringArray(R.array.rc_personas);
+            String[] notes = m.getResources().getStringArray(R.array.rc_persona_notes);
+            boolean unlocked = allRegularCollected(list);
+            LinearLayout hiddenBox = new LinearLayout(m);
+            hiddenBox.setGravity(Gravity.CENTER_VERTICAL);
+            hiddenBox.setBackground(Ui.round(unlocked
+                    ? (Ui.dark ? 0xFF1D2231 : 0xFFE9EEF8)
+                    : (Ui.dark ? 0xFF17181E : 0xFFF1F2F6), 20));
+            hiddenBox.setPadding(Ui.dp(16), Ui.dp(14), Ui.dp(14), Ui.dp(14));
+            LinearLayout hTxt = new LinearLayout(m);
+            hTxt.setOrientation(LinearLayout.VERTICAL);
+            TextView ht1 = Ui.text(m, m.getString(R.string.rc_ids_hidden_title) + (unlocked ? " · " + names[RecapStory.HIDDEN_TYPE] : ""),
+                    15.5f, Ui.bold, Ui.text());
+            ht1.setSingleLine(false);
+            hTxt.addView(ht1);
+            TextView ht2 = Ui.text(m, unlocked ? m.getString(R.string.rc_ids_hidden_unlocked)
+                    : m.getString(R.string.rc_ids_hidden_locked, got, RecapStory.TYPES), 13f, Ui.regular, Ui.text2());
+            ht2.setSingleLine(false);
+            ht2.setPadding(0, Ui.dp(4), 0, 0);
+            hTxt.addView(ht2);
+            if (unlocked) {
+                TextView ht3 = Ui.text(m, notes[RecapStory.HIDDEN_TYPE], 13f, Ui.regular, Ui.text());
+                ht3.setSingleLine(false);
+                ht3.setPadding(0, Ui.dp(6), 0, 0);
+                hTxt.addView(ht3);
+            }
+            hiddenBox.addView(hTxt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            if (unlocked) {
+                Card hCard = new Card(m).set(RecapStory.HIDDEN_TYPE, true, false);
+                hCard.setElevation(Ui.dpf(4));
+                LinearLayout.LayoutParams hcl = new LinearLayout.LayoutParams(Ui.dp(74), Ui.dp(80));
+                hcl.leftMargin = Ui.dp(12);
+                hiddenBox.addView(hCard, hcl);
+                // TODO(hidden-card-anim): open dedicated hidden ID card reveal animation when finalized.
+            } else {
+                TextView lockMark = Ui.text(m, "?", 24f, Ui.heavy, Ui.text2());
+                lockMark.setGravity(Gravity.CENTER);
+                lockMark.setBackground(Ui.round(Ui.dark ? 0xFF262834 : 0xFFE2E4EC, 14));
+                LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(Ui.dp(54), Ui.dp(58));
+                llp.leftMargin = Ui.dp(12);
+                hiddenBox.addView(lockMark, llp);
+            }
+            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            hlp.setMargins(side - Ui.dp(4), Ui.dp(8), side - Ui.dp(4), Ui.dp(4));
+            content.addView(hiddenBox, hlp);
 
             // the history
             TextView h = Ui.text(m, m.getString(R.string.rc_ids_history), 20.5f, Ui.bold, Ui.text());
@@ -300,8 +368,6 @@ final class RecapIds {
                 content.addView(Widgets.messageCard(m, Icons.RECAP, m.getString(R.string.rc_ids_empty), null, null));
                 return;
             }
-            String[] notes = m.getResources().getStringArray(R.array.rc_persona_notes);
-            String[] names = m.getResources().getStringArray(R.array.rc_personas);
             java.text.DateFormat df = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM);
             for (Entry e : list) {
                 LinearLayout b = new LinearLayout(m);
