@@ -88,25 +88,25 @@ final class RecapThemes {
         }
     }
 
-    /** Chunky bubbly display (BagelFatOne) — luminous hero numbers like YouTube Music Recap. */
+    /** Sharp neo-grotesque black display (GothicA1-Black) — crisp high-impact numerals & Neon titles. */
     static Typeface fontChunky(Context c) {
         if (tfChunky == null) tfChunky = loadFont(c, R.font.recap_chunky, Ui.heavy);
         return tfChunky;
     }
 
-    /** Ultra-black poster display (BlackHanSans) — bold punchy headlines & big stats. */
+    /** Ultra-black poster display (BlackHanSans) — bold sharp headlines & big stats. */
     static Typeface fontHeavy(Context c) {
         if (tfHeavy == null) tfHeavy = loadFont(c, R.font.recap_heavy, Ui.heavy);
         return tfHeavy;
     }
 
-    /** Bold geometric display (DoHyeon) — crisp kinetic poster typography for Wrapped. */
+    /** Technical geometric display (IBMPlexSansKR-Bold) — crisp Swiss-grid typography for Wrapped & data tags. */
     static Typeface fontGeo(Context c) {
         if (tfGeo == null) tfGeo = loadFont(c, R.font.recap_geo, Ui.heavy);
         return tfGeo;
     }
 
-    /** Soft rounded handcrafted display (Jua) — warm friendly Scrapbook typography. */
+    /** High-contrast editorial display serif (NanumMyeongjo-ExtraBold) — sharp magazine typography for Scrapbook. */
     static Typeface fontRound(Context c) {
         if (tfRound == null) tfRound = loadFont(c, R.font.recap_round, Ui.bold);
         return tfRound;

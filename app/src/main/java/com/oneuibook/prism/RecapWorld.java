@@ -1,6 +1,7 @@
 package com.oneuibook.prism;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.DashPathEffect;
 import android.graphics.LinearGradient;
@@ -8,6 +9,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PathMeasure;
 import android.graphics.RadialGradient;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
@@ -472,11 +474,11 @@ final class RecapWorld {
                         placedLabels.add(box);
                         p.setStyle(Paint.Style.FILL);
                         p.setColor(0xE00B0D16);
-                        cv.drawRoundRect(box, Ui.dpf(9), Ui.dpf(9), p);
+                        cv.drawRoundRect(box, Ui.dpf(3.5f), Ui.dpf(3.5f), p);
                         p.setStyle(Paint.Style.STROKE);
                         p.setStrokeWidth(Ui.dpf(1));
                         p.setColor(Ui.alpha(col, 0.85f));
-                        cv.drawRoundRect(box, Ui.dpf(9), Ui.dpf(9), p);
+                        cv.drawRoundRect(box, Ui.dpf(3.5f), Ui.dpf(3.5f), p);
                         tp.setColor(col);
                         cv.drawText(tag, box.centerX(), box.centerY() + Ui.dpf(3.6f), tp);
                     }
@@ -497,18 +499,36 @@ final class RecapWorld {
     // ------------------------------------------------------------------ Anti-Template Spatial View: ArtistConstellation
 
     /**
-     * Orbital solar-system visualization for Top Artists: #1 pulses at center while #2–#6 orbit on tilted rings
-     * with connecting telemetry lines and glowing share badges.
+     * Rich 3D orbital orrery / constellation visualization for Top Artists:
+     * <ul>
+     *   <li>Twinkling deep-space starfield, celestial compass ring ({@code 0°/90°/180°/270°}), and tilted 3D elliptical orbits.</li>
+     *   <li>Real circular artist cover art inside #1 core sun and #2–#6 orbiting planets (with 3D gradient sphere fallback).</li>
+     *   <li>Vinyl mode: spinning LP micro-grooves + rotating brass astrolabe ticks around #1; Neon mode: dual counter-rotating radar arcs + pulsing corona.</li>
+     *   <li>True 3D depth Z-sorting (far-side planets sweep behind the sun, near-side planets pass in front) + glowing orbital comet wake trails + telemetry pulse beads + mini-moons on top satellites + crisp sharp-edged nameplates.</li>
+     * </ul>
      */
     static final class ArtistConstellation extends View {
+        private static final int MAX_SHOW = 6;
+        private static final int STAR_COUNT = 48;
         private final List<RecapStats.Rank> artists;
+        private final Bitmap[] covers = new Bitmap[MAX_SHOW];
         private final long totalMs;
         private final int accent;
         private final boolean vinyl;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint imgPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF oval = new RectF();
+        private final RectF tagBox = new RectF();
+        private final Rect srcRect = new Rect();
+        private final Path clipPath = new Path();
+        private final DashPathEffect dashOrbit = new DashPathEffect(new float[]{Ui.dpf(4), Ui.dpf(5)}, 0f);
+        private final DashPathEffect dashFine = new DashPathEffect(new float[]{Ui.dpf(2), Ui.dpf(4)}, 0f);
+        private final float[] starX = new float[STAR_COUNT];
+        private final float[] starY = new float[STAR_COUNT];
+        private final float[] starR = new float[STAR_COUNT];
+        private final float[] starPhase = new float[STAR_COUNT];
         private final long born = android.os.SystemClock.uptimeMillis();
         long at = -1;
 
@@ -518,108 +538,407 @@ final class RecapWorld {
             this.totalMs = Math.max(1L, totalMs);
             this.accent = accent;
             this.vinyl = vinyl;
-            tp.setTypeface(vinyl ? RecapThemes.fontSerif(c) : RecapThemes.fontHeavy(c));
+            tp.setTypeface(vinyl ? RecapThemes.fontSerif(c) : RecapThemes.fontGeo(c));
             tp.setTextAlign(Paint.Align.CENTER);
-            sp.setTypeface(vinyl ? Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) : Ui.bold);
+            sp.setTypeface(vinyl ? Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) : RecapThemes.fontChunky(c));
             sp.setTextAlign(Paint.Align.CENTER);
+            // Deterministic starfield (no random flicker across frames)
+            int seed = 0x51A7;
+            for (int i = 0; i < STAR_COUNT; i++) {
+                seed = seed * 1664525 + 1013904223;
+                starX[i] = ((seed >>> 8) & 0xFFFF) / 65535f;
+                seed = seed * 1664525 + 1013904223;
+                starY[i] = ((seed >>> 8) & 0xFFFF) / 65535f;
+                seed = seed * 1664525 + 1013904223;
+                starR[i] = 0.7f + (((seed >>> 8) & 0xFF) / 255f) * 1.45f;
+                starPhase[i] = (i * 0.73f) % 6.283f;
+            }
+            // Load circular artist covers asynchronously (instant hit from cache if already decoded)
+            int n = Math.min(MAX_SHOW, this.artists.size());
+            for (int i = 0; i < n; i++) {
+                final int idx = i;
+                String url = this.artists.get(i).art;
+                if (url == null || url.isEmpty()) continue;
+                Bitmap cached = Img.cached(url, 160);
+                if (cached != null) {
+                    covers[idx] = cached;
+                } else {
+                    Img.load(url, 160, bmp -> {
+                        if (bmp != null) {
+                            covers[idx] = bmp;
+                            postInvalidate();
+                        }
+                    });
+                }
+            }
+        }
+
+        private static float[] orbitPoint(float cx, float cy, float rx, float ry, float tiltRad, float ang) {
+            float lx = (float) Math.cos(ang) * rx;
+            float ly = (float) Math.sin(ang) * ry;
+            float ct = (float) Math.cos(tiltRad), st = (float) Math.sin(tiltRad);
+            return new float[]{cx + lx * ct - ly * st, cy + lx * st + ly * ct};
+        }
+
+        private void drawClippedCover(Canvas cv, Bitmap bmp, float cx, float cy, float r, int tintCol, float alpha) {
+            if (bmp == null || bmp.isRecycled()) return;
+            int bw = bmp.getWidth(), bh = bmp.getHeight();
+            if (bw <= 0 || bh <= 0) return;
+            int sq = Math.min(bw, bh);
+            int ox = (bw - sq) / 2, oy = (bh - sq) / 2;
+            srcRect.set(ox, oy, ox + sq, oy + sq);
+            oval.set(cx - r, cy - r, cx + r, cy + r);
+            cv.save();
+            clipPath.reset();
+            clipPath.addCircle(cx, cy, r, Path.Direction.CW);
+            cv.clipPath(clipPath);
+            imgPaint.setAlpha(Math.round(255 * alpha));
+            cv.drawBitmap(bmp, srcRect, oval, imgPaint);
+            // Subtle glossy rim shading so the portrait sits cleanly inside the planetary ring
+            p.setShader(new RadialGradient(cx - r * 0.25f, cy - r * 0.25f, r * 1.25f,
+                    new int[]{0x00000000, Ui.alpha(0xFF000000, 0.22f * alpha), Ui.alpha(tintCol, 0.34f * alpha)},
+                    new float[]{0.45f, 0.82f, 1f}, Shader.TileMode.CLAMP));
+            p.setStyle(Paint.Style.FILL);
+            cv.drawCircle(cx, cy, r, p);
+            p.setShader(null);
+            cv.restore();
+        }
+
+        private void drawPlanetFallback(Canvas cv, float cx, float cy, float r, int col, float alpha) {
+            int rgb = col & 0xFFFFFF;
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(new RadialGradient(cx - r * 0.32f, cy - r * 0.32f, r * 1.45f,
+                    new int[]{Ui.alpha(0xFFFFFFFF, 0.72f * alpha), Ui.alpha(col, 0.90f * alpha), Ui.alpha(0xFF0B0C14, 0.96f * alpha)},
+                    new float[]{0f, 0.42f, 1f}, Shader.TileMode.CLAMP));
+            cv.drawCircle(cx, cy, r, p);
+            p.setShader(null);
+            // Subtle equatorial band
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Ui.dpf(0.9f));
+            p.setColor((Math.round(90 * alpha) << 24) | rgb);
+            oval.set(cx - r * 0.85f, cy - r * 0.28f, cx + r * 0.85f, cy + r * 0.28f);
+            cv.drawOval(oval, p);
         }
 
         @Override protected void onDraw(Canvas cv) {
             float w = getWidth(), h = getHeight();
             if (w <= 0 || h <= 0 || artists.isEmpty()) return;
-            float cx = w * 0.5f, cy = h * 0.5f;
-            float maxR = Math.min(w, h) * 0.42f;
+            float cx = w * 0.5f, cy = h * 0.485f;
+            float maxR = Math.min(w, h) * 0.435f;
             float t = (at >= 0 ? at : android.os.SystemClock.uptimeMillis() - born) / 1000f;
 
-            // Concentric elliptical orbital tracks
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(Ui.dpf(1));
             int[] cols = vinyl
-                    ? new int[]{RecapThemes.AMBER, RecapThemes.GOLD_CREAM, RecapThemes.TERRA, 0xFFF5EFE6, RecapThemes.PEACH}
-                    : new int[]{RecapThemes.NEON_LIME, RecapThemes.ICE_SKY, RecapThemes.HOT_ROSE, RecapThemes.PERIWINKLE, RecapThemes.PEACH};
-            for (int ring = 1; ring <= 3; ring++) {
-                float rx = maxR * (0.44f + ring * 0.19f);
-                float ry = rx * 0.72f;
-                p.setColor(Ui.alpha(accent, 0.24f - ring * 0.05f));
-                oval.set(cx - rx, cy - ry, cx + rx, cy + ry);
-                cv.drawOval(oval, p);
-            }
+                    ? new int[]{RecapThemes.AMBER, RecapThemes.GOLD_CREAM, RecapThemes.TERRA, 0xFFE5C49F, RecapThemes.PEACH, 0xFFD4A373}
+                    : new int[]{RecapThemes.NEON_LIME, RecapThemes.ICE_SKY, RecapThemes.HOT_ROSE, RecapThemes.PERIWINKLE, RecapThemes.EMERALD, RecapThemes.PEACH};
 
-            // Orbiting satellite artists (#2..#6)
-            int count = Math.min(6, artists.size());
-            float[] baseAngles = {-0.65f, 0.52f, 2.18f, 3.35f, -2.15f};
-            for (int i = 1; i < count; i++) {
-                RecapStats.Rank ar = artists.get(i);
-                int col = cols[i % cols.length];
-                float orbitFrac = 0.56f + (i - 1) * 0.11f;
-                float rx = maxR * orbitFrac;
-                float ry = rx * 0.74f;
-                float ang = baseAngles[i - 1] + t * (0.14f - i * 0.015f) * (i % 2 == 0 ? 1 : -1);
-                float nx = cx + (float) Math.cos(ang) * rx;
-                float ny = cy + (float) Math.sin(ang) * ry;
-
-                // Telemetry spoke back to core
-                p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(Ui.dpf(1));
-                p.setColor(Ui.alpha(col, 0.34f));
-                cv.drawLine(cx, cy, nx, ny, p);
-
-                // Satellite node
-                float nr = Ui.dpf(20 - i * 1.6f);
-                p.setStyle(Paint.Style.FILL);
-                p.setColor(0xDC0E1019);
-                cv.drawCircle(nx, ny, nr, p);
-                p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(Ui.dpf(1.6f));
-                p.setColor(col);
-                cv.drawCircle(nx, ny, nr, p);
-
-                sp.setTextSize(Ui.dpf(10.5f));
-                sp.setColor(col);
-                cv.drawText("#" + (i + 1), nx, ny + Ui.dpf(3.8f), sp);
-
-                // Name pill below node
-                String shortNm = ar.name.length() > 14 ? ar.name.substring(0, 13) + "…" : ar.name;
-                int pct = Math.max(1, Math.round(ar.ms * 100f / totalMs));
-                tp.setTextSize(Ui.dpf(11.5f));
-                tp.setColor(0xFFFFFFFF);
-                cv.drawText(shortNm, nx, ny + nr + Ui.dpf(14), tp);
-                sp.setTextSize(Ui.dpf(9.5f));
-                sp.setColor(Ui.alpha(col, 0.88f));
-                cv.drawText(pct + "%", nx, ny + nr + Ui.dpf(25), sp);
-            }
-
-            // #1 Core Sun Artist at center
-            RecapStats.Rank top = artists.get(0);
-            float coreR = Ui.dpf(48);
-            float pulse = 1f + 0.05f * (float) Math.sin(t * 2.8f);
+            // 1) Deep nebula haze + twinkling starfield
             p.setStyle(Paint.Style.FILL);
-            int rgb = accent & 0xFFFFFF;
-            p.setShader(new RadialGradient(cx, cy, coreR * 1.9f * pulse,
-                    new int[]{(0x55 << 24) | rgb, (0x18 << 24) | rgb, rgb},
-                    new float[]{0.35f, 0.72f, 1f}, Shader.TileMode.CLAMP));
-            cv.drawCircle(cx, cy, coreR * 1.9f * pulse, p);
+            int accRgb = accent & 0xFFFFFF;
+            p.setShader(new RadialGradient(cx, cy, maxR * 1.35f,
+                    new int[]{(0x2A << 24) | accRgb, (0x10 << 24) | (cols[1] & 0xFFFFFF), 0x00000000},
+                    new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+            cv.drawCircle(cx, cy, maxR * 1.35f, p);
             p.setShader(null);
-            p.setColor(0xEE10121B);
-            cv.drawCircle(cx, cy, coreR, p);
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(Ui.dpf(2.4f));
-            p.setColor(accent);
-            cv.drawCircle(cx, cy, coreR, p);
 
-            sp.setTextSize(Ui.dpf(10.5f));
-            sp.setColor(accent);
-            cv.drawText("#1", cx, cy - Ui.dpf(14), sp);
-            String topNm = top.name.length() > 12 ? top.name.substring(0, 11) + "…" : top.name;
-            tp.setTextSize(Ui.dpf(14.5f));
-            tp.setColor(0xFFFFFFFF);
-            cv.drawText(topNm, cx, cy + Ui.dpf(4), tp);
-            int topPct = Math.max(1, Math.round(top.ms * 100f / totalMs));
-            sp.setTextSize(Ui.dpf(11.5f));
-            sp.setColor(accent);
-            cv.drawText(topPct + "%", cx, cy + Ui.dpf(20), sp);
+            for (int i = 0; i < STAR_COUNT; i++) {
+                float sx = starX[i] * w, sy = starY[i] * h;
+                float tw = 0.22f + 0.78f * (0.5f + 0.5f * (float) Math.sin(t * (1.4f + (i % 5) * 0.45f) + starPhase[i]));
+                int sCol = (i % 7 == 0) ? accent : (vinyl ? 0xFFF5EFE6 : 0xFFE2F1FF);
+                p.setColor(Ui.alpha(sCol, tw * 0.72f));
+                float r = Ui.dpf(starR[i]);
+                cv.drawCircle(sx, sy, r, p);
+                if (i % 9 == 0 && tw > 0.75f) {
+                    // Subtle 4-point star glint
+                    p.setStrokeWidth(Ui.dpf(0.75f));
+                    float gLen = r * 3.1f;
+                    cv.drawLine(sx - gLen, sy, sx + gLen, sy, p);
+                    cv.drawLine(sx, sy - gLen, sx, sy + gLen, p);
+                }
+            }
+
+            // 2) Calibrated outer celestial compass / brass orrery degree ring + faint axes
+            float compassR = maxR * 1.04f;
+            p.setStyle(Paint.Style.STROKE);
+            p.setPathEffect(null);
+            p.setStrokeWidth(Ui.dpf(0.9f));
+            p.setColor(Ui.alpha(accent, vinyl ? 0.24f : 0.18f));
+            cv.drawCircle(cx, cy, compassR, p);
+            // Crosshair axis hairlines
+            p.setColor(Ui.alpha(accent, 0.10f));
+            cv.drawLine(cx - compassR, cy, cx + compassR, cy, p);
+            cv.drawLine(cx, cy - compassR * 0.88f, cx, cy + compassR * 0.88f, p);
+            // 24 degree ticks around outer bezel
+            for (int deg = 0; deg < 360; deg += 15) {
+                double rad = Math.toRadians(deg);
+                boolean major = deg % 90 == 0;
+                float r0 = compassR - Ui.dpf(major ? 7f : 3.5f);
+                float r1 = compassR + Ui.dpf(major ? 2f : 0f);
+                p.setStrokeWidth(Ui.dpf(major ? 1.4f : 0.8f));
+                p.setColor(Ui.alpha(accent, major ? 0.52f : 0.22f));
+                cv.drawLine(cx + (float) Math.cos(rad) * r0, cy + (float) Math.sin(rad) * r0,
+                        cx + (float) Math.cos(rad) * r1, cy + (float) Math.sin(rad) * r1, p);
+            }
+            sp.setTextSize(Ui.dpf(8.5f));
+            sp.setColor(Ui.alpha(accent, 0.48f));
+            String[] degLbls = {"0°", "90°", "180°", "270°"};
+            float lblR = compassR + Ui.dpf(10);
+            for (int d = 0; d < 4; d++) {
+                double rad = Math.toRadians(d * 90 - 90);
+                float lx = cx + (float) Math.cos(rad) * lblR;
+                float ly = cy + (float) Math.sin(rad) * lblR + Ui.dpf(3f);
+                if (lx > Ui.dpf(12) && lx < w - Ui.dpf(12) && ly > Ui.dpf(10) && ly < h - Ui.dpf(6)) {
+                    cv.drawText(degLbls[d], lx, ly, sp);
+                }
+            }
+
+            // 3) Precompute orbital geometry for #2..#6 planets (tilted 3D ellipses)
+            int count = Math.min(MAX_SHOW, artists.size());
+            float[] baseAngles = {-0.72f, 0.58f, 2.15f, 3.42f, -2.08f};
+            float[] tiltDegs = {-11f, 9f, -6f, 13f, -8f};
+            float[] px = new float[count], py = new float[count], pDepth = new float[count];
+            float[] pRx = new float[count], pRy = new float[count], pTilt = new float[count], pAng = new float[count];
+            int[] pDir = new int[count];
+
+            for (int i = 1; i < count; i++) {
+                float frac = 0.54f + (i - 1) * 0.115f;
+                pRx[i] = maxR * frac;
+                pRy[i] = pRx[i] * (0.64f + (i % 2) * 0.08f);
+                pTilt[i] = (float) Math.toRadians(tiltDegs[i - 1]);
+                pDir[i] = (i % 2 == 0) ? 1 : -1;
+                float speed = (0.20f - (i - 1) * 0.024f) * pDir[i];
+                pAng[i] = baseAngles[i - 1] + t * speed;
+                float[] pt = orbitPoint(cx, cy, pRx[i], pRy[i], pTilt[i], pAng[i]);
+                px[i] = pt[0];
+                py[i] = pt[1];
+                // Depth along screen Z: sin(ang) in [-1..+1] -> -1 is behind sun, +1 is in front
+                pDepth[i] = (float) Math.sin(pAng[i]);
+            }
+
+            // 4) Draw tilted orbital rings + glowing comet wake trails
+            for (int i = 1; i < count; i++) {
+                int col = cols[i % cols.length];
+                cv.save();
+                cv.rotate(tiltDegs[i - 1], cx, cy);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Ui.dpf(i == 1 ? 1.25f : 0.95f));
+                p.setPathEffect(i % 2 == 0 ? dashOrbit : null);
+                p.setColor(Ui.alpha(col, vinyl ? 0.30f : 0.26f));
+                oval.set(cx - pRx[i], cy - pRy[i], cx + pRx[i], cy + pRy[i]);
+                cv.drawOval(oval, p);
+                cv.restore();
+                p.setPathEffect(null);
+
+                // Luminous comet wake trailing behind each orbiting planet
+                int segs = 12;
+                float wakeSpan = 0.72f * pDir[i];
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeCap(Paint.Cap.ROUND);
+                for (int s = 0; s < segs; s++) {
+                    float f0 = s / (float) segs;
+                    float f1 = (s + 1) / (float) segs;
+                    float[] a0 = orbitPoint(cx, cy, pRx[i], pRy[i], pTilt[i], pAng[i] - wakeSpan * f0);
+                    float[] a1 = orbitPoint(cx, cy, pRx[i], pRy[i], pTilt[i], pAng[i] - wakeSpan * f1);
+                    float fade = (1f - f0);
+                    p.setStrokeWidth(Ui.dpf(3.0f * fade + 0.6f));
+                    p.setColor(Ui.alpha(col, 0.58f * fade * fade));
+                    cv.drawLine(a0[0], a0[1], a1[0], a1[1], p);
+                }
+            }
+
+            // 5) Z-sorted 3D rendering: far-side planets (depth < 0) -> #1 Core Star -> near-side planets (depth >= 0)
+            for (int pass = 0; pass < 2; pass++) {
+                for (int i = 1; i < count; i++) {
+                    boolean front = pDepth[i] >= 0f;
+                    if ((pass == 0 && front) || (pass == 1 && !front)) continue;
+                    drawSatellite(cv, i, cx, cy, px[i], py[i], pDepth[i], cols[i % cols.length], t);
+                }
+                if (pass == 0) {
+                    drawCoreStar(cv, cx, cy, t, cols[0]);
+                }
+            }
 
             if (at < 0) postInvalidateDelayed(33);
+        }
+
+        private void drawCoreStar(Canvas cv, float cx, float cy, float t, int coreCol) {
+            RecapStats.Rank top = artists.get(0);
+            float coreR = Ui.dpf(44);
+            float pulse = 1f + 0.045f * (float) Math.sin(t * 2.8f);
+            int rgb = coreCol & 0xFFFFFF;
+
+            // Ambient solar corona glow
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(new RadialGradient(cx, cy, coreR * 2.15f * pulse,
+                    new int[]{(0x58 << 24) | rgb, (0x1E << 24) | rgb, rgb},
+                    new float[]{0.30f, 0.68f, 1f}, Shader.TileMode.CLAMP));
+            cv.drawCircle(cx, cy, coreR * 2.15f * pulse, p);
+            p.setShader(null);
+
+            if (vinyl) {
+                // Spinning LP vinyl outer skirt + concentric grooves + rotating brass astrolabe ring
+                float discR = coreR * 1.32f;
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0xF012100E);
+                cv.drawCircle(cx, cy, discR, p);
+                // Specular vinyl light wedge rotating slowly
+                cv.save();
+                cv.rotate((t * 24f) % 360f, cx, cy);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Ui.dpf(0.85f));
+                for (float gr = coreR * 1.07f; gr < discR - Ui.dpf(2); gr += Ui.dpf(3.2f)) {
+                    p.setColor(0x28F5EFE6);
+                    cv.drawCircle(cx, cy, gr, p);
+                }
+                // Warm amber specular arcs on opposite quadrants
+                oval.set(cx - discR * 0.88f, cy - discR * 0.88f, cx + discR * 0.88f, cy + discR * 0.88f);
+                p.setStrokeWidth(Ui.dpf(5f));
+                p.setColor(Ui.alpha(RecapThemes.AMBER, 0.16f));
+                cv.drawArc(oval, -35f, 45f, false, p);
+                cv.drawArc(oval, 145f, 45f, false, p);
+                cv.restore();
+
+                // Outer brass astrolabe tick bezel
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Ui.dpf(1.3f));
+                p.setColor(Ui.alpha(RecapThemes.AMBER, 0.72f));
+                cv.drawCircle(cx, cy, discR, p);
+            } else {
+                // Neon dual counter-rotating radar arcs + pulsing sonar ring
+                float ring1 = coreR * 1.24f;
+                float ring2 = coreR * 1.42f;
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Ui.dpf(1.8f));
+                p.setColor(Ui.alpha(coreCol, 0.78f));
+                oval.set(cx - ring1, cy - ring1, cx + ring1, cy + ring1);
+                float a1 = (t * 42f) % 360f;
+                cv.drawArc(oval, a1, 78f, false, p);
+                cv.drawArc(oval, a1 + 180f, 78f, false, p);
+
+                p.setStrokeWidth(Ui.dpf(1.1f));
+                p.setColor(Ui.alpha(RecapThemes.ICE_SKY, 0.56f));
+                oval.set(cx - ring2, cy - ring2, cx + ring2, cy + ring2);
+                float a2 = (-t * 28f) % 360f;
+                cv.drawArc(oval, a2, 54f, false, p);
+                cv.drawArc(oval, a2 + 120f, 54f, false, p);
+                cv.drawArc(oval, a2 + 240f, 54f, false, p);
+            }
+
+            // Core portrait disk (#1 artist cover art or 3D solar sphere fallback)
+            if (covers[0] != null && !covers[0].isRecycled()) {
+                drawClippedCover(cv, covers[0], cx, cy, coreR, coreCol, 1f);
+            } else {
+                drawPlanetFallback(cv, cx, cy, coreR, coreCol, 1f);
+            }
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Ui.dpf(2.4f));
+            p.setColor(coreCol);
+            cv.drawCircle(cx, cy, coreR, p);
+
+            // Sharp-cornered #1 nameplate anchored right below core sun
+            String topNm = top.name.length() > 14 ? top.name.substring(0, 13) + "…" : top.name;
+            int topPct = Math.max(1, Math.round(top.ms * 100f / totalMs));
+            String line = "#1  " + topNm + "  " + topPct + "%";
+            tp.setTextSize(Ui.dpf(12.2f));
+            float tw = tp.measureText(line) + Ui.dpf(16);
+            float th = Ui.dpf(22);
+            float py = cy + coreR + Ui.dpf(14);
+            tagBox.set(cx - tw * 0.5f, py - th * 0.5f, cx + tw * 0.5f, py + th * 0.5f);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xEB0E1018);
+            cv.drawRoundRect(tagBox, Ui.dpf(3), Ui.dpf(3), p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Ui.dpf(1.3f));
+            p.setColor(coreCol);
+            cv.drawRoundRect(tagBox, Ui.dpf(3), Ui.dpf(3), p);
+            tp.setColor(0xFFFFFFFF);
+            cv.drawText(line, cx, py + Ui.dpf(4.2f), tp);
+        }
+
+        private void drawSatellite(Canvas cv, int i, float cx, float cy, float nx, float ny, float depth, int col, float t) {
+            RecapStats.Rank ar = artists.get(i);
+            float share = Math.max(0.02f, Math.min(0.6f, ar.ms / (float) totalMs));
+            float scale = 0.88f + 0.14f * ((depth + 1f) * 0.5f); // 0.88x far -> 1.02x near
+            float alpha = 0.72f + 0.28f * ((depth + 1f) * 0.5f);
+            float nr = Ui.dpf(17.5f + 14.0f * (float) Math.sqrt(share)) * scale;
+
+            // Gravity / telemetry tether back to sun + animated pulse bead
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Ui.dpf(0.95f));
+            p.setPathEffect(dashFine);
+            p.setColor(Ui.alpha(col, 0.30f * alpha));
+            cv.drawLine(cx, cy, nx, ny, p);
+            p.setPathEffect(null);
+
+            float pulseFrac = (t * 0.45f + i * 0.21f) % 1f;
+            float bx = cx + (nx - cx) * pulseFrac;
+            float by = cy + (ny - cy) * pulseFrac;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(Ui.alpha(col, 0.82f * alpha));
+            cv.drawCircle(bx, by, Ui.dpf(2.2f), p);
+
+            // Soft planetary atmosphere halo
+            p.setColor(Ui.alpha(col, 0.20f * alpha));
+            cv.drawCircle(nx, ny, nr * 1.38f, p);
+
+            // Planet body: real circular artist cover art or 3D shaded sphere fallback
+            if (covers[i] != null && !covers[i].isRecycled()) {
+                drawClippedCover(cv, covers[i], nx, ny, nr, col, alpha);
+            } else {
+                drawPlanetFallback(cv, nx, ny, nr, col, alpha);
+            }
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Ui.dpf(1.8f));
+            p.setColor(Ui.alpha(col, 0.92f * alpha));
+            cv.drawCircle(nx, ny, nr, p);
+
+            // Mini orbiting moonlet around top 2 satellites (#2, #3)
+            if (i <= 2) {
+                float moonR = nr * 1.46f;
+                float mAng = t * (i == 1 ? 1.6f : -1.3f) + i * 2.1f;
+                float mx = nx + (float) Math.cos(mAng) * moonR;
+                float my = ny + (float) Math.sin(mAng) * moonR * 0.65f;
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Ui.dpf(0.7f));
+                p.setColor(Ui.alpha(col, 0.28f * alpha));
+                oval.set(nx - moonR, ny - moonR * 0.65f, nx + moonR, ny + moonR * 0.65f);
+                cv.drawOval(oval, p);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0xFFFFFFFF);
+                cv.drawCircle(mx, my, Ui.dpf(2.4f), p);
+            }
+
+            // Sharp rank tag (#2..#6) at top-right rim
+            String rkTxt = "#" + (i + 1);
+            sp.setTextSize(Ui.dpf(8.8f));
+            float rw = sp.measureText(rkTxt) + Ui.dpf(7);
+            float rh = Ui.dpf(14);
+            float rx = nx + nr * 0.72f;
+            float ry = ny - nr * 0.72f;
+            tagBox.set(rx - rw * 0.5f, ry - rh * 0.5f, rx + rw * 0.5f, ry + rh * 0.5f);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(col);
+            cv.drawRoundRect(tagBox, Ui.dpf(2.5f), Ui.dpf(2.5f), p);
+            sp.setColor(RecapThemes.INK);
+            cv.drawText(rkTxt, rx, ry + Ui.dpf(3.2f), sp);
+
+            // Crisp sharp-bordered telemetry nameplate below planet (Artist · XX%)
+            String shortNm = ar.name.length() > 11 ? ar.name.substring(0, 10) + "…" : ar.name;
+            int pct = Math.max(1, Math.round(ar.ms * 100f / totalMs));
+            String cap = shortNm + " " + pct + "%";
+            tp.setTextSize(Ui.dpf(10.2f));
+            float cw = tp.measureText(cap) + Ui.dpf(11);
+            float ch = Ui.dpf(17);
+            float cyTag = ny + nr + Ui.dpf(12);
+            tagBox.set(nx - cw * 0.5f, cyTag - ch * 0.5f, nx + cw * 0.5f, cyTag + ch * 0.5f);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(Ui.alpha(0xFF0C0E16, 0.86f * alpha));
+            cv.drawRoundRect(tagBox, Ui.dpf(3), Ui.dpf(3), p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Ui.dpf(0.9f));
+            p.setColor(Ui.alpha(col, 0.65f * alpha));
+            cv.drawRoundRect(tagBox, Ui.dpf(3), Ui.dpf(3), p);
+            tp.setColor(Ui.alpha(0xFFFFFFFF, alpha));
+            cv.drawText(cap, nx, cyTag + Ui.dpf(3.6f), tp);
         }
     }
 
