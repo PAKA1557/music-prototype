@@ -764,4 +764,15 @@
     <string name="rc_ids_later">You\'ll get this ID when the period ends</string>
     <string name="rc_ids_empty">No IDs yet. You get the first one when this month ends.</string>
     <string name="rc_rank_n">#%1$d</string>
+    <string name="reco_mixes">Your mixes</string>
+    <string name="reco_mix_title">%1$s Mix</string>
+    <string name="reco_mix_note">Built around %1$s. New every day.</string>
+    <string name="reco_new">New</string>
+    <string name="reco_new_note">Songs you haven\'t heard yet, picked from what you play. New every day.</string>
+    <string name="reco_new_cold">Not much listening to go by yet, so this starts from popular songs.</string>
+    <string name="reco_picks">Today\'s finds</string>
+    <string name="reco_fresh">Recent releases</string>
+    <string name="reco_new_artists">Artists new to you</string>
+    <string name="reco_albums">New albums</string>
+    <string name="reco_because">After “%1$s”</string>
 </resources>

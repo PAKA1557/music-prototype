@@ -37,6 +37,8 @@ final class Widgets {
         Runnable action;
         /** Set for on-device songs (no Spotify JSON). */
         Player.Track track;
+        /** YouTube Music play count as listed (0: not given). */
+        long plays;
 
         static Item of(JSONObject o) {
             if (o == null) return null;

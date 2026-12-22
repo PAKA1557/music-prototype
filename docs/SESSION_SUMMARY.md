@@ -71,3 +71,15 @@
   - `448×448` RGBA 투명 배경, 머리 `y≈75` ~ 발끝 `y≈380` (`FEET = 862f / 1024f`) 정렬.
   - 8번(패스트 팔로워): `base`, `face`, `jump`, `dive` (4컷)
   - 9번(아현): `walk_a`, `walk_b`, `base`, `step_a`, `step_b` (5컷, 계단 스텝 인)
+
+---
+
+## v307: 검색·추천·New·가사 싱크
+
+- **검색** (`SearchRank.java`): 예전엔 제목이 똑같기만 하면 무조건 위로 올려 재생수 적은 동명곡이 원곡을 이겼다. 엔진 순위 + 글자 일치 + 재생수 + 취향 점수로 바꿈. 실제 검색 37개로 확인.
+- **취향/추천** (`Taste.java`, `Reco.java`, `RecoUi.java`): 하루 한 번(새벽 4시 기준) `filesDir/reco.json`에 저장. New의 '새로 추천'은 믹스를 바꾸지 않는다.
+- **가사** (`LyricSync.java`):
+  - NetEase `search/get/web`은 암호화된 응답을 줘서 단어별 타이밍을 하나도 못 받고 있었다 → `search/get` + `song/lyric/v1`.
+  - 단어별 타이밍은 서양·일본 곡 일부에만 있고 한국 곡엔 드물다. 없으면 추정 채움을 쓴다. 정답이 있는 약 80곡에서 단어 시작 오차 평균 442 → 377ms(한국어 454 → 356ms), 0.5초 넘게 틀린 단어 27 → 20%(한국어 28 → 17%).
+  - 다른 버전의 가사가 도입만 맞고 뒤에서 어긋나는 경우는 줄마다 되돌려 맞추고, 가사 자체가 다르면(예: 일본어판) 쓰지 않는다.
+- **테스트**: ParseTest 33, PrismUiTest 20, PlaybackStabilityTest 7, RecapStoryTest 6, ListenTest 5, EqualizerTest 5, RecapUiTest 3 = 79개 통과.

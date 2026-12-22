@@ -755,4 +755,15 @@
     <string name="rc_ids_later">期間が終わるとIDが発行されます</string>
     <string name="rc_ids_empty">まだIDはありません。今月が終わると最初のIDが発行されます。</string>
     <string name="rc_rank_n">%1$d位</string>
+    <string name="reco_mixes">あなたのミックス</string>
+    <string name="reco_mix_title">%1$s ミックス</string>
+    <string name="reco_mix_note">%1$s から始まるミックスです。毎日更新されます。</string>
+    <string name="reco_new">New</string>
+    <string name="reco_new_note">再生履歴から選んだ、まだ聴いていない曲です。毎日更新されます。</string>
+    <string name="reco_new_cold">再生履歴が少ないため、人気曲から選びました。</string>
+    <string name="reco_picks">今日の発見</string>
+    <string name="reco_fresh">最近の曲</string>
+    <string name="reco_new_artists">はじめてのアーティスト</string>
+    <string name="reco_albums">新しいアルバム</string>
+    <string name="reco_because">「%1$s」の次に聴く曲</string>
 </resources>

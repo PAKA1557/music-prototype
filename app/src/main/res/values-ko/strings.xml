@@ -764,4 +764,15 @@
     <string name="rc_ids_later">기간이 끝나면 리스너 ID가 발급돼요</string>
     <string name="rc_ids_empty">아직 발급된 ID가 없어요. 이번 달이 끝나면 첫 ID가 발급돼요.</string>
     <string name="rc_rank_n">%1$d위</string>
+    <string name="reco_mixes">나를 위한 믹스</string>
+    <string name="reco_mix_title">%1$s 믹스</string>
+    <string name="reco_mix_note">%1$s에서 출발했어요. 매일 새로 골라요.</string>
+    <string name="reco_new">New</string>
+    <string name="reco_new_note">아직 안 들어본 노래만 취향에 맞춰 매일 새로 골라요.</string>
+    <string name="reco_new_cold">들은 기록이 적어 인기곡에서 골랐어요. 들을수록 취향에 맞아요.</string>
+    <string name="reco_picks">오늘의 발견</string>
+    <string name="reco_fresh">요즘 나온 곡</string>
+    <string name="reco_new_artists">처음 만나는 아티스트</string>
+    <string name="reco_albums">새 앨범</string>
+    <string name="reco_because">‘%1$s’ 다음에 들어볼 곡</string>
 </resources>

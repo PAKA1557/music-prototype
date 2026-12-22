@@ -110,7 +110,7 @@ final class Lyrics {
         synchronized (CACHE) { CACHE.clear(); MISSING.clear(); generation++; }
         Context ctx = c != null ? c : Img.appContext;
         if (ctx != null) {
-            for (String dirName : new String[]{"lyrics_v4", "lyrics_v5", "lyrics_v6", "lyrics_v7", "lyrics_v8", "lyrics_v9", "lyrics_v10"}) {
+            for (String dirName : new String[]{"lyrics_v4", "lyrics_v5", "lyrics_v6", "lyrics_v7", "lyrics_v8", "lyrics_v9", "lyrics_v10", "lyrics_v11"}) {
                 File d = new File(ctx.getCacheDir(), dirName);
                 File[] fs = d.listFiles();
                 if (fs != null) for (File f : fs) f.delete();
@@ -165,7 +165,7 @@ final class Lyrics {
     private static final Pattern OFFSET_TAG = Pattern.compile("\\[offset:([+-]?\\d+)]", Pattern.CASE_INSENSITIVE);
     private static final Pattern ELRC_WORD = Pattern.compile("<(\\d+):(\\d+)(?:[.:](\\d+))?>([^<]*)");
     private static final Pattern YRC_LINE = Pattern.compile("^\\[(\\d+),(\\d+)](.*)$");
-    private static final Pattern YRC_WORD = Pattern.compile("\\((\\d+),(\\d+),\\d+\\)([^(]*)");
+    private static final Pattern YRC_WORD = Pattern.compile("\\((\\d+),(\\d+),\\d+\\)(.*?)(?=\\(\\d+,\\d+,\\d+\\)|$)");
     private static final String LRCLIB = "https://lrclib.net/api/";
 
     static boolean isKoreanApp(Context c) {
@@ -663,7 +663,7 @@ final class Lyrics {
         Result plain = null;
         try {
             JSONObject o = getObj(LRCLIB + "get-cached?" + q + "&album_name=" + Spotify.enc(album == null ? "" : album) + "&duration=" + dur, 5000);
-            if (o != null && (dur <= 0 || Math.abs((long) o.optDouble("duration", dur) - dur) <= 4)) {
+            if (o != null && (dur <= 0 || Math.abs(o.optDouble("duration", dur) - dur) <= 1.5)) {
                 Result r = parse(o.optString("syncedLyrics", ""), o.optString("plainLyrics", ""));
                 if (r != null) { r.source = "LRCLIB"; if (r.synced) return r; plain = r; }
             }
@@ -693,6 +693,8 @@ final class Lyrics {
             JSONArray a = new JSONArray(body);
             JSONObject best = null;
             long bestScore = Long.MAX_VALUE;
+            List<JSONObject> close = new ArrayList<>();
+            List<Long> scores = new ArrayList<>();
             String nTitle = norm(cleanTitle(wantTitle));
             String nArtist = norm(wantArtist);
             for (int i = 0; i < a.length(); i++) {
@@ -700,16 +702,25 @@ final class Lyrics {
                 String cTitle = o.optString("trackName", "");
                 String cArtist = o.optString("artistName", "");
                 if (isVersionMismatch(wantTitle, cTitle)) continue;
-                long d = Math.abs((long) o.optDouble("duration", 0) - dur);
-                if (dur > 0 && d > 4) continue;
+                // the exact length matters: two seconds more is often a longer intro or interlude, i.e. other times
+                double d = dur <= 0 ? 0 : Math.abs(o.optDouble("duration", 0) - dur);
+                if (d > 4) continue;
                 boolean synced = !o.isNull("syncedLyrics") && !o.optString("syncedLyrics", "").isEmpty();
                 boolean plain = !o.isNull("plainLyrics") && !o.optString("plainLyrics", "").isEmpty();
                 if (!synced && !plain) continue;
-                long score = d * 25 + (synced ? 0 : 200);
+                long score = Math.round((d <= 1 ? 0 : d - 1) * 50) + (synced ? 0 : 200);
                 if (!nTitle.isEmpty() && !norm(cleanTitle(cTitle)).contains(nTitle) && !nTitle.contains(norm(cleanTitle(cTitle)))) score += 120;
                 if (!nArtist.isEmpty() && !norm(cArtist).contains(nArtist) && !nArtist.contains(norm(cArtist))) score += 120;
                 if (score < bestScore) { bestScore = score; best = o; }
+                if (synced) { close.add(o); scores.add(score); }
             }
+            // several people timed the same recording: take the version most of the others agree with
+            List<Result> timed = new ArrayList<>();
+            for (int i = 0; i < close.size() && timed.size() < 12; i++) if (scores.get(i) <= bestScore + 50) {
+                Result r = parse(close.get(i).optString("syncedLyrics", ""), "");
+                if (r != null && r.synced) timed.add(r);
+            }
+            if (timed.size() >= 3) return LyricSync.mostAgreed(timed);
             return best == null ? null : parse(best.optString("syncedLyrics", ""), best.optString("plainLyrics", ""));
         } catch (Exception e) { return null; }
     }
@@ -717,14 +728,19 @@ final class Lyrics {
     // ---- Provider 2: NetEase Cloud Music (YRC + LRC + native Korean tlyric) ----
     private static Result lookupNetEase(String artist, String origTitle, String clean, long durMs, boolean wantKoSub) {
         try {
+            // "新時代 - New Genesis", "怪獣の花唄 - Kaiju no Hanauta": YouTube adds the reading, NetEase knows the first part
+            clean = clean.replaceAll("(?i)\\s*[(\\[][^)\\]]*\\bfrom\\b[^)\\]]*[)\\]]", "").trim();     // (ウタ from ONE PIECE FILM RED)
+            int dash = clean.indexOf(" - ");
+            if (dash > 0 && clean.charAt(dash - 1) >= 0x3040 && clean.substring(dash + 3).matches("[\\p{ASCII}]+")) clean = clean.substring(0, dash).trim();
             String kw = (artist + " " + clean).trim();
             if (kw.isEmpty()) return null;
-            JSONObject s = getObj("https://music.163.com/api/search/get/web?s=" + Spotify.enc(kw) + "&type=1&limit=10", 5500);
+            // ("search/get/web" answers in an encrypted form)
+            JSONObject s = getObj("https://music.163.com/api/search/get?s=" + Spotify.enc(kw) + "&type=1&limit=10", 5500);
             if (s == null) return null;
             JSONObject res = s.optJSONObject("result");
             JSONArray songs = res == null ? null : res.optJSONArray("songs");
             if (songs == null || songs.length() == 0) return null;
-            long bestId = -1, bestScore = Long.MAX_VALUE;
+            java.util.TreeMap<Long, Long> byScore = new java.util.TreeMap<>();
             String nTitle = norm(clean);
             for (int i = 0; i < songs.length(); i++) {
                 JSONObject item = songs.optJSONObject(i);
@@ -736,22 +752,23 @@ final class Lyrics {
                 if (durMs > 0 && d > 0 && diff > 4500) continue;
                 long score = diff + i * 150L;
                 if (!nTitle.isEmpty() && !norm(cleanTitle(cname)).contains(nTitle) && !nTitle.contains(norm(cleanTitle(cname)))) score += 3000;
-                if (score < bestScore) { bestScore = score; bestId = item.optLong("id", -1); }
+                if (item.optLong("id", -1) > 0) byScore.putIfAbsent(score, item.optLong("id"));
             }
-            if (bestId <= 0) return null;
-            JSONObject lyr = getObj("https://music.163.com/api/song/lyric?id=" + bestId + "&lv=1&yv=1&tv=1", 5500);
-            if (lyr == null) return null;
+            // one song is often listed several times, and only some of the listings are timed word by word
+            JSONObject lyr = null;
             Result out = null;
-            JSONObject yrc = lyr.optJSONObject("yrc");
-            if (yrc != null) {
-                Result r = parseYrc(yrc.optString("lyric", ""));
-                if (r != null && r.synced) { r.source = "NetEase"; out = r; }
-            }
-            if (out == null) {
-                JSONObject lrc = lyr.optJSONObject("lrc");
-                if (lrc != null) {
-                    Result r = parse(lrc.optString("lyric", ""), "");
-                    if (r != null) { r.source = "NetEase"; out = r; }
+            int asked = 0;
+            for (Map.Entry<Long, Long> cand : byScore.entrySet()) {
+                if (asked++ >= 3 || (asked > 1 && cand.getKey() >= 3000)) break;
+                JSONObject l = getObj("https://music.163.com/api/song/lyric/v1?id=" + cand.getValue() + "&cp=false&tv=0&lv=0&rv=0&kv=0&yv=0&ytv=0&yrv=0", 5500);
+                if (l == null) continue;
+                JSONObject yrc = l.optJSONObject("yrc");
+                Result r = yrc == null ? null : parseYrc(yrc.optString("lyric", ""));
+                if (r != null && r.synced) { r.source = "NetEase"; out = r; lyr = l; break; }
+                if (out == null) {
+                    JSONObject lrc = l.optJSONObject("lrc");
+                    r = lrc == null ? null : parse(lrc.optString("lyric", ""), "");
+                    if (r != null) { r.source = "NetEase"; out = r; lyr = l; }
                 }
             }
             if (out != null && wantKoSub) {
@@ -1675,7 +1692,7 @@ final class Lyrics {
     // ---- disk cache (v5: Namuwiki top-priority lyrics + native translation tracks) ----
     private static File file(String id) {
         if (Img.appContext == null) return null;
-        File d = new File(Img.appContext.getCacheDir(), "lyrics_v10");
+        File d = new File(Img.appContext.getCacheDir(), "lyrics_v11");
         d.mkdirs();
         return new File(d, Integer.toHexString(id.hashCode()) + "_" + id.length() + ".json");
     }
@@ -1775,8 +1792,20 @@ final class Lyrics {
      * too few lines to tell.
      */
     static long songPaceMs(Result r) {
+        float pace = pace(r, 0, r.lines.size(), 6);
+        return pace <= 0 ? 0L : Math.round(Math.max(110f, Math.min(700f, pace)));
+    }
+
+    /** The pace around line {@code i}: a slow chorus after a fast verse is sung slower than the song on the whole. */
+    static long paceNear(Result r, int i, long song) {
+        if (song <= 0) return song;
+        float near = pace(r, i - 4, i + 5, 5);
+        return near <= 0 ? song : Math.round(Math.max(0.6f * song, Math.min(2.2f * song, near)));
+    }
+
+    private static float pace(Result r, int from, int to, int least) {
         List<Float> rates = new ArrayList<>();
-        for (int i = 0; i + 1 < r.lines.size(); i++) {
+        for (int i = Math.max(0, from); i + 1 < r.lines.size() && i < to; i++) {
             Line l = r.lines.get(i);
             if (l.words != null && !l.words.isEmpty()) continue;
             int syl = syllables(l.text);
@@ -1784,10 +1813,9 @@ final class Lyrics {
             if (syl < 4 || gap < 600L || gap > 15000L) continue;
             rates.add(gap / (float) syl);
         }
-        if (rates.size() < 6) return 0L;
+        if (rates.size() < least) return 0f;
         java.util.Collections.sort(rates);
-        float pace = rates.get((int) (rates.size() * 0.3f));
-        return Math.round(Math.max(110f, Math.min(700f, pace)));
+        return rates.get((int) (rates.size() * 0.3f));
     }
 
     /** Share of lines that carry their own word timing. */
@@ -1799,19 +1827,20 @@ final class Lyrics {
     }
 
     /**
-     * {@code wordTimed} when it has word timing and is clearly the same lyrics as {@code lineOnly} (similar line
-     * count, first lines starting within 1.5 s of each other); otherwise {@code lineOnly}.
+     * {@code lineOnly} with {@code wordTimed}'s word timing when both are the same lyrics, else {@code lineOnly}. The
+     * line starts stay {@code lineOnly}'s, which was chosen for this recording's length: another source's version can
+     * agree on the first lines and drift apart later (a different edit), so its times are never taken as they are
+     * unless every line agrees.
      */
     static Result preferWordTimed(Result lineOnly, Result wordTimed) {
         if (wordTimed == null || !wordTimed.synced || wordCoverage(wordTimed) < 0.6f) return lineOnly;
         if (lineOnly == null || !lineOnly.synced) return wordTimed;
-        int a = lineOnly.lines.size(), b = wordTimed.lines.size();
-        if (a == 0 || b < a * 0.7f || b > a * 1.4f) return lineOnly;
-        int n = Math.min(3, Math.min(a, b));
-        for (int i = 0; i < n; i++) {
-            if (Math.abs(lineOnly.lines.get(i).time - wordTimed.lines.get(i).time) > 1500L) return lineOnly;
-        }
-        return wordTimed;
+        Result cleanWords = stripCredits(wordTimed);
+        if (cleanWords == null) return lineOnly;
+        Result grafted = LyricSync.graft(lineOnly, cleanWords);
+        if (grafted == null) return lineOnly;
+        if (LyricSync.sameStarts(lineOnly, wordTimed, 300L)) return wordTimed;
+        return grafted;
     }
 
     static Result finalizeEndTimes(Result r, long trackDurationMs) {
@@ -1857,11 +1886,11 @@ final class Lyrics {
                 if (next > cur.time && cur.endTime > next) cur.endTime = next;
                 continue;
             }
-            long est = pace > 0 ? Math.max(1200L, Math.round(syllables(cur.text) * pace * 1.2) + 250L) : estimateVocalDurationMs(cur.text);
+            long est = pace > 0 ? Math.max(1200L, Math.round(syllables(cur.text) * paceNear(r, i, pace) * 1.07) + 700L) : estimateVocalDurationMs(cur.text);
             if (next > cur.time) {
                 long gap = next - cur.time;
                 // sung in less time than the gap: the fill ends there and the rest is the pause before the next line
-                cur.endTime = gap > est + (pace > 0 ? 400L : 2200L) ? cur.time + est : next;
+                cur.endTime = gap > (pace > 0 ? est * 1.08 : est + 2200L) ? cur.time + est : next;
             } else {
                 long tail = trackDurationMs > cur.time ? Math.min(cur.time + Math.max(est, 4800L), trackDurationMs) : cur.time + est;
                 cur.endTime = Math.max(cur.time + 1800L, tail);

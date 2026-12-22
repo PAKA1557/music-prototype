@@ -392,6 +392,10 @@ final class Pages {
         int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
         c.addView(Widgets.section(m, m.getString(h >= 5 && h < 12 ? R.string.greet_morning : (h >= 12 && h < 18 ? R.string.greet_afternoon : R.string.greet_evening))));
         if (Settings.pref(m, "home_recap", true)) c.addView(recapBanner(m, 1), Widgets.MW);
+        LinearLayout reco = new LinearLayout(m);
+        reco.setOrientation(LinearLayout.VERTICAL);
+        c.addView(reco, Widgets.MW);
+        RecoUi.home(p, reco);
         // Show user's cross-platform Shared Playlists right on Home if created
         List<UnifiedPlaylist.Playlist> upls = UnifiedPlaylist.list(m);
         if (!upls.isEmpty()) {
@@ -725,7 +729,7 @@ final class Pages {
             load(currentIdx);
         }
 
-        private static View makeRefreshChip(Context c, Runnable onClick) {
+        static View makeRefreshChip(Context c, Runnable onClick) {
             LinearLayout b = new LinearLayout(c);
             b.setOrientation(LinearLayout.HORIZONTAL);
             b.setGravity(Gravity.CENTER);
@@ -751,7 +755,12 @@ final class Pages {
                 return;
             }
             String[] genres = m.getResources().getStringArray(R.array.genres);
-            Widgets.Chips chips = new Widgets.Chips(m, genres, idx -> loadYtmGenre(idx));
+            // "New" (songs never heard, from the user's taste) comes second, before the genres
+            String[] labels = new String[genres.length + 1];
+            labels[0] = genres[0];
+            labels[1] = m.getString(R.string.reco_new);
+            System.arraycopy(genres, 1, labels, 2, genres.length - 1);
+            Widgets.Chips chips = new Widgets.Chips(m, labels, idx -> { if (idx == 1) loadNew(); else loadYtmGenre(idx == 0 ? 0 : idx - 1); });
             LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             cl.topMargin = Ui.dp(10);
             cl.bottomMargin = Ui.dp(10);
@@ -760,6 +769,16 @@ final class Pages {
             body.setOrientation(LinearLayout.VERTICAL);
             content.addView(body, Widgets.MW);
             loadYtmGenre(0);
+        }
+
+        private void loadNew() {
+            req++;
+            body.removeAllViews();
+            // its own container: an answer that arrives after another chip was tapped lands in a detached view
+            LinearLayout box = new LinearLayout(main);
+            box.setOrientation(LinearLayout.VERTICAL);
+            body.addView(box, Widgets.MW);
+            RecoUi.fill(main, box, false);
         }
 
         private void loadYtmGenre(int idx) {

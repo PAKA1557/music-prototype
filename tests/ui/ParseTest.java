@@ -169,13 +169,13 @@ public class ParseTest {
         l.add(YouTubeMusic.buildItem("aaaaaaaaaa2", "Die For You - Karaoke Version", "Sing King", "", "", 260000));
         l.add(YouTubeMusic.buildItem("aaaaaaaaaa3", "Die For You", "The Weeknd", "", "", 260000));
         l.add(YouTubeMusic.buildItem("aaaaaaaaaa4", "Die For You (Remix)", "The Weeknd, Ariana Grande", "", "", 232000));
-        YouTubeMusic.rankSongs("die for you", l);
+        SearchRank.rank("die for you", l);
         assertEquals("aaaaaaaaaa3", YouTubeMusic.videoIdOf(l.get(0).track.uri));
         // asked for by name: the remix stays where YouTube Music put it among the matches
         List<Widgets.Item> r = new ArrayList<>();
         r.add(YouTubeMusic.buildItem("bbbbbbbbbb1", "Die For You (Remix)", "The Weeknd, Ariana Grande", "", "", 232000));
         r.add(YouTubeMusic.buildItem("bbbbbbbbbb2", "Die For You", "The Weeknd", "", "", 260000));
-        YouTubeMusic.rankSongs("die for you remix", r);
+        SearchRank.rank("die for you remix", r);
         assertEquals("bbbbbbbbbb1", YouTubeMusic.videoIdOf(r.get(0).track.uri));
     }
     // ---------------------------------------------------------------- YouTube channels
@@ -307,12 +307,54 @@ public class ParseTest {
         b.tracks.add(YouTubeMusic.buildItem("aaaaaaaaaa3", "Sour Candy", "Lady Gaga", "", "", 158000));
         b.artists.add(artistItem("UCxxxxxxxxxxxxxxxxxxxxxx", "Sour Candy"));   // a 6-subscriber namesake
         b.tracks.add(YouTubeMusic.buildItem("aaaaaaaaaa4", "Candy", "Sour Candy", "", "", 150000));
-        YouTubeMusic.preferFeaturedArtists(b);
-        assertEquals("ytm:aaaaaaaaaa2", b.tracks.get(0).id);
-        assertEquals("ytm:aaaaaaaaaa3", b.tracks.get(1).id);
-        assertEquals("ytm:aaaaaaaaaa1", b.tracks.get(2).id);
-        assertEquals("ytm:aaaaaaaaaa4", b.tracks.get(3).id);
+        SearchRank.Engine e = new SearchRank.Engine();
+        e.top = b.topResult;
+        for (int i = 0; i < b.tracks.size(); i++) e.songs.put(b.tracks.get(i).id, i);
+        SearchRank.rank("sour candy", b.tracks, e, null);
+        // the song itself first, the live take nobody asked for not before the other namesakes' studio songs
+        assertEquals("ytm:aaaaaaaaaa3", b.tracks.get(0).id);
+        assertEquals("ytm:aaaaaaaaaa1", b.tracks.get(1).id);
+        assertEquals("ytm:aaaaaaaaaa3", SearchRank.topResult("sour candy", b.topResult, b.tracks.get(0)).id);
     }
+
+    private static Widgets.Item song(String id, String title, String artist, long ms, long plays) {
+        Widgets.Item it = YouTubeMusic.buildItem((id + "xxxxxxxxxxx").substring(0, 11), title, artist, "", "", ms);
+        it.plays = plays;
+        return it;
+    }
+
+    private static String firstFor(String q, Widgets.Item... l) {
+        List<Widgets.Item> x = new ArrayList<>(java.util.Arrays.asList(l));
+        SearchRank.rank(q, x);
+        return x.get(0).track.artist;
+    }
+
+    @Test public void playCountsAreRead() {
+        assertEquals(150_000_000L, SearchRank.plays("1.5억회 재생"));
+        assertEquals(26_000L, SearchRank.plays("조회수 2.6만회"));
+        assertEquals(1_200_000_000L, SearchRank.plays("1.2B plays"));
+        assertEquals(34_000L, SearchRank.plays("3.4万 回再生"));
+        assertEquals(124L, SearchRank.plays("124회 재생"));
+        assertEquals(0L, SearchRank.plays("아이유 • 3:54"));
+    }
+
+    @Test public void theKnownSongComesBeforeItsNamesakes() {
+        assertEquals("ROSÉ & Bruno Mars", firstFor("아파트", song("a", "APT.", "ROSÉ & Bruno Mars", 170_000, 4_500_000_000L),
+                song("b", "아파트", "뽕짝메들리", 187_000, 14_000)));
+        assertEquals("EXO", firstFor("첫눈", song("a", "첫 눈 The First Snow", "EXO", 208_000, 140_000_000L), song("b", "첫눈", "TotoDays", 190_000, 124)));
+        assertEquals("NewJeans", firstFor("hype boy", song("b", "Boy", "Someone", 190_000, 90_000_000L), song("a", "Hype Boy", "NewJeans", 180_000, 800_000_000L)));
+        // the artist named decides, whatever the play counts
+        assertEquals("WOODZ", firstFor("woodz drowning", song("b", "Drowning (feat. Kodak Black)", "A Boogie Wit da Hoodie", 210_000, 1_200_000_000L),
+                song("a", "Drowning", "WOODZ", 245_000, 200_000_000L)));
+    }
+
+    @Test public void repeatedListingsOfOneRecordingAreDropped() {
+        List<Widgets.Item> l = new ArrayList<>(java.util.Arrays.asList(song("a", "Spring Day", "BTS", 275_000, 900_000_000L),
+                song("b", "Spring Day", "BTS", 275_600, 100_000L), song("c", "Spring Day", "BaB", 147_000, 1000)));
+        SearchRank.rank("spring day", l);
+        assertEquals(2, l.size());
+    }
+
     @Test public void recapDatesReadTwoDigitYearsAndMonthRanges() {
         assertEquals(2025, YouTubeMusic.recapYear("25년 6~8월 Recap"));
         assertEquals(2026, YouTubeMusic.recapYear("Recap '26"));
@@ -397,5 +439,177 @@ public class ParseTest {
         long gap = r.lines.get(2).time - l.time;
         assertTrue("fill " + (l.endTime - l.time) + " of gap " + gap, l.endTime - l.time < gap - 500);
         assertTrue(l.endTime - l.time > 2_000);
+    }
+
+    // ---------------------------------------------------------------- lyrics timing
+    /** Six lines sung a word every 400 ms; {@code shift}: ms added from line {@code from} on. */
+    private static String yrc(int from, long shift) {
+        String[] lines = {"In the middle of the night", "I was calling out your name", "Every street was full of light",
+                "Nothing here will be the same", "Hold me closer till the dawn", "Now the summer days are gone"};
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < lines.length; i++) {
+            long t = 10_000L + i * 5_000L + (i >= from ? shift : 0);
+            String[] w = lines[i].split(" ");
+            b.append("[").append(t).append(",").append(w.length * 400).append("]");
+            for (int k = 0; k < w.length; k++) b.append("(").append(t + k * 400).append(",400,0)").append(w[k]).append(k + 1 < w.length ? " " : "");
+            b.append("\n");
+        }
+        return b.toString();
+    }
+
+    private static final String LRC = "[00:10.10]In the middle of the night\n[00:14.90]I was calling out your name\n[00:20.00]Every street was full of light\n"
+            + "[00:25.10]Nothing here will be the same\n[00:30.00]Hold me closer till the dawn\n[00:35.00]Now the summer days are gone";
+
+    @Test public void wordTimingThatDriftsAfterTheIntroIsMovedBackOntoTheLines() {
+        // the first three lines agree, then the other source's version runs 6 s later: once taken as it was
+        Lyrics.Result r = Lyrics.preferWordTimed(Lyrics.parse(LRC, ""), Lyrics.parseYrc(yrc(3, 6_000L)));
+        assertEquals(6, r.lines.size());
+        long[] want = {10_000, 15_000, 20_000, 25_000, 30_000, 35_000};
+        for (int i = 0; i < 6; i++) {
+            assertTrue("line " + i + " starts " + r.lines.get(i).time, Math.abs(r.lines.get(i).time - want[i]) <= 300);
+            assertNotNull(r.lines.get(i).words);
+        }
+        // the third word of the fourth line, 800 ms into it
+        assertEquals(25_800, r.lines.get(3).words.get(2).start, 300);
+        assertEquals("lrclib", Lyrics.sourceKey(Lyrics.preferWordTimed(named(Lyrics.parse(LRC, ""), "LRCLIB"), named(Lyrics.parseYrc(yrc(3, 6_000L)), "NetEase")).source));
+    }
+
+    private static Lyrics.Result named(Lyrics.Result r, String s) { r.source = s; return r; }
+
+    @Test public void wordTimingFitsLinesThatAreSplitDifferently() {
+        // two of the source's lines are one line here
+        String joined = "[00:10.00]In the middle of the night I was calling out your name\n[00:20.00]Every street was full of light\n"
+                + "[00:25.00]Nothing here will be the same\n[00:30.00]Hold me closer till the dawn\n[00:35.00]Now the summer days are gone";
+        Lyrics.Result r = Lyrics.preferWordTimed(Lyrics.parse(joined, ""), Lyrics.parseYrc(yrc(0, 0)));
+        assertEquals(5, r.lines.size());
+        assertEquals(12, r.lines.get(0).words.size());
+        assertEquals(15_000, r.lines.get(0).words.get(6).start, 50);     // "I", in the second half
+        // unrelated lyrics: nothing is taken over
+        Lyrics.Result line = Lyrics.parse("[00:10.00]완전히 다른 노래의 가사\n[00:15.00]한 글자도 겹치지 않아요\n[00:20.00]그래서 그대로 둬요", "");
+        assertSame(line, Lyrics.preferWordTimed(line, Lyrics.parseYrc(yrc(0, 0))));
+    }
+
+    @Test public void wordsWithBracketsAreKept() {
+        Lyrics.Result r = Lyrics.parseYrc("[1000,2000](1000,500,0)(Hey) (1500,500,0)you (2000,1000,0)(ooh)");
+        assertEquals("(Hey) you (ooh)", r.lines.get(0).text);
+        assertEquals(3, r.lines.get(0).words.size());
+    }
+
+    @Test public void theFillFollowsTheWords() {
+        Lyrics.Line l = Lyrics.parseYrc("[1000,3000](1000,500,0)Oh (2500,1500,0)baby").lines.get(0);
+        assertEquals(0f, LyricSync.charsSung(l, 6000, 900), 0.01f);
+        assertEquals(1f, LyricSync.charsSung(l, 6000, 1250), 0.01f);
+        assertEquals(2f, LyricSync.charsSung(l, 6000, 2400), 0.01f);     // rests between the words
+        assertEquals(7f, LyricSync.charsSung(l, 6000, 4000), 0.01f);
+        // no word timing: steady over the syllables, waits at the comma, holds the end, and never runs backwards
+        Lyrics.Line g = new Lyrics.Line(1000, "사랑해, 너만을");
+        g.endTime = 5000;
+        float last = 0;
+        for (long p = 1000; p <= 5000; p += 50) { float x = LyricSync.charsSung(g, 9000, p); assertTrue(x >= last); last = x; }
+        assertEquals(8f, last, 0.01f);
+        assertTrue("last syllable held", LyricSync.charsSung(g, 9000, 4200) < 7.5f);
+    }
+
+    // ---------------------------------------------------------------- recommendations
+    private static RecapStats.Row row(Player.Track t, long when, boolean skipped) {
+        RecapStats.Row r = new RecapStats.Row();
+        r.id = t.id; r.uri = t.uri; r.name = t.name; r.artist = t.artist; r.dur = t.duration; r.when = when;
+        r.exact = true; r.plays = skipped ? 0 : 1; r.skipped = skipped; r.counted = r.completed = !skipped;
+        r.ms = skipped ? 5_000 : t.duration; r.end = skipped ? "next" : Listen.END;
+        return r;
+    }
+
+    private static Player.Track track(String id, String name, String artist, long ms) {
+        Player.Track t = song(id, name, artist, ms, 0).track;
+        t.year = 2020;
+        return t;
+    }
+
+    @Test public void tasteWeighsPlaysSkipsAndTime() {
+        long now = 1_800_000_000_000L, day = 86_400_000L;
+        Player.Track fav = track("f", "Fav", "A", 200_000), old = track("o", "Old", "B", 200_000), bad = track("b", "Bad", "C", 200_000);
+        List<RecapStats.Row> rows = new ArrayList<>();
+        for (int i = 0; i < 5; i++) { rows.add(row(fav, now - i * day, false)); rows.add(row(old, now - (300 + i) * day, false)); rows.add(row(bad, now - i * day, true)); }
+        Taste.Model m = Taste.compute(rows, new ArrayList<>(), new java.util.HashSet<>(), now);
+        assertTrue(m.song(fav) > 0.6);
+        assertTrue(m.song(old) < 0.2 && m.song(old) > 0);
+        assertTrue(m.song(bad) < -0.4);
+        assertEquals(1.0, m.artist("A"), 0.01);
+        assertEquals(0.0, m.artist("C"), 0.01);
+        assertTrue(m.knows(old));
+        assertFalse(m.knows(track("n", "New", "D", 200_000)));
+    }
+
+    @Test public void newHoldsOnlyUnheardSongsAndPutsSharedOnesFirst() throws Exception {
+        long now = 1_800_000_000_000L;
+        Player.Track s1 = track("s1", "Seed 1", "A", 200_000), s2 = track("s2", "Seed 2", "B", 201_000), bad = track("b", "Bad", "C", 202_000);
+        List<RecapStats.Row> rows = new ArrayList<>();
+        for (int i = 0; i < 4; i++) { rows.add(row(s1, now - i, false)); rows.add(row(s2, now - i, false)); rows.add(row(bad, now - i, true)); }
+        Taste.Model m = Taste.compute(rows, new ArrayList<>(), new java.util.HashSet<>(), now);
+        assertEquals(2, Reco.pickSeeds(m, 10, new java.util.Random(1)).size());
+        List<Player.Track> r1 = new ArrayList<>(), r2 = new ArrayList<>();
+        r1.add(s2); r1.add(bad); r1.add(track("kk", "Song (Karaoke Version)", "K", 200_000));
+        for (int i = 0; i < 20; i++) r1.add(track("p" + i, "One " + i, "P" + i / 2, 150_000 + i * 3000));
+        r1.add(track("both", "Both", "Z", 260_000));
+        r2.add(track("both", "Both", "Z", 260_000));
+        for (int i = 0; i < 20; i++) r2.add(track("q" + i, "Two " + i, "Q" + i / 2, 151_000 + i * 3000));
+        List<Reco.Seed> seeds = java.util.Arrays.asList(new Reco.Seed(s1, 1, r1), new Reco.Seed(s2, 1, r2));
+        assertEquals("Both", Reco.vote(seeds, m).stream().filter(c -> c.votes == 2).findFirst().get().t.name);
+        Reco.Daily d = new Reco.Daily();
+        Reco.fillNew(d, seeds, m, new java.util.HashMap<>(), 2026);
+        assertEquals(30, d.picks.size());
+        String prev = "", prev2 = "";
+        for (Widgets.Item it : d.picks) {
+            assertFalse(it.title, m.knows(it.track) || it.title.contains("Karaoke"));
+            assertFalse("artists are spread out", it.track.artist.equals(prev) || it.track.artist.equals(prev2));
+            prev2 = prev; prev = it.track.artist;
+        }
+        // offered before: others go first the next day
+        java.util.Map<String, Integer> shown = new java.util.HashMap<>();
+        for (Widgets.Item it : d.picks.subList(0, 10)) shown.put(YouTubeMusic.songKey(it.track), 1);
+        Reco.Daily e = new Reco.Daily();
+        Reco.fillNew(e, seeds, m, shown, 2026);
+        for (Widgets.Item it : e.picks.subList(0, 10)) assertFalse(shown.containsKey(YouTubeMusic.songKey(it.track)));
+        // a mix leans on new songs but has the favourites in it, and survives being stored
+        Reco.Mix x = Reco.mix(seeds, m, new java.util.HashSet<>());
+        assertTrue(x.tracks.stream().anyMatch(i -> i.id.equals(s1.id)));
+        e.mixes.add(x);
+        e.day = "2026-01-01";
+        Reco.Daily back = Reco.fromJson(Reco.toJson(e));
+        assertEquals(x.tracks.size(), back.mixes.get(0).tracks.size());
+        assertEquals(e.picks.get(3).track.uri, back.picks.get(3).track.uri);
+        assertEquals(2020, back.picks.get(3).track.year);
+    }
+
+    @Test public void aRunningRadioIsTidied() {
+        long now = 1_800_000_000_000L;
+        Player.Track seed = track("s", "Seed", "A", 200_000), bad = track("b", "Bad", "C", 202_000);
+        List<RecapStats.Row> rows = new ArrayList<>();
+        for (int i = 0; i < 4; i++) { rows.add(row(seed, now - i, false)); rows.add(row(bad, now - i, true)); }
+        Taste.Model m = Taste.compute(rows, new ArrayList<>(), new java.util.HashSet<>(), now);
+        List<Player.Track> got = java.util.Arrays.asList(track("1", "One", "X", 200_000), track("2", "Two", "X", 210_000), bad,
+                track("3", "Three (Live)", "Y", 220_000), track("4", "Four", "Y", 230_000), track("5", "Five", "Z", 240_000));
+        List<Player.Track> out = Reco.tidyRadio(got, m, seed, new ArrayList<>());
+        assertEquals("One", out.get(0).name);
+        assertEquals("Four", out.get(1).name);
+        for (Player.Track t : out) assertFalse(t.name.equals("Bad") || t.name.contains("Live"));
+    }
+
+    @Test public void theTimingMostPeopleAgreeOnIsTaken() {
+        Lyrics.Result a = Lyrics.parse(LRC, ""), b = Lyrics.parse(LRC.replace(".10]", ".20]"), "");
+        Lyrics.Result off = Lyrics.parse(LRC.replace("[00:25", "[00:29").replace("[00:30", "[00:34").replace("[00:35", "[00:39"), "");
+        assertTrue(LyricSync.mostAgreed(java.util.Arrays.asList(off, a, b)) != off);
+    }
+
+    @Test public void aSlowChorusIsFilledSlowerThanAFastVerse() {
+        StringBuilder lrc = new StringBuilder();
+        long t = 0;
+        for (int i = 0; i < 24; i++) {
+            lrc.append(String.format(java.util.Locale.US, "[%02d:%02d.%02d]사랑을 노래해 다시\n", t / 60000, (t / 1000) % 60, (t % 1000) / 10));
+            t += i < 12 ? 1_600 : 4_000;
+        }
+        Lyrics.Result r = Lyrics.finalizeEndTimes(Lyrics.parse(lrc.toString(), ""), 200_000);
+        // with one pace for the whole song the chorus was full after half of its line
+        assertEquals(r.lines.get(19).time, r.lines.get(18).endTime);
     }
 }

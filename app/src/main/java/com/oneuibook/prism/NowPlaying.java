@@ -2874,75 +2874,34 @@ final class NowPlaying extends FrameLayout {
             invalidate();
         }
 
-        /** Computes 0..1 progress along {@code line} at {@code pos}, using word timestamps when available. */
-        private float lineProgress(Lyrics.Line line, int idx, long pos) {
-            if (line.words != null && !line.words.isEmpty()) {
-                int totalChars = 0;
-                for (Lyrics.Word w : line.words) totalChars += Math.max(1, w.text.length());
-                if (totalChars <= 0) return 1f;
-                float filled = 0f;
-                for (Lyrics.Word w : line.words) {
-                    int len = Math.max(1, w.text.length());
-                    if (pos >= w.start + w.duration) {
-                        filled += len;
-                    } else if (pos > w.start) {
-                        filled += len * Ui.clamp((pos - w.start) / (float) Math.max(1L, w.duration), 0f, 1f);
-                        break;
-                    } else {
-                        break;
-                    }
-                }
-                return Ui.clamp(filled / totalChars, 0f, 1f);
-            }
-            long start = line.time;
-            long end = line.endTime > start ? line.endTime
-                    : (idx + 1 < res.lines.size() ? res.lines.get(idx + 1).time : start + 4000L);
-            return Ui.clamp((pos - start) / (float) Math.max(250L, end - start), 0f, 1f);
-        }
-
-        /** Draws the active lyric line filling smoothly left-to-right across all wrapped rows with a soft gradient edge. */
-        private void drawFillingLine(Canvas c, StaticLayout l, float progress) {
+        /** Draws the active line filling left to right up to {@code chars} characters, with a soft edge. */
+        private void drawFillingLine(Canvas c, StaticLayout l, float chars) {
             // Base unfilled layer
             tp.setShader(null);
             tp.setColor(0x54FFFFFF);
             l.draw(c);
-            if (progress <= 0.001f) return;
-
-            int rows = l.getLineCount();
-            float totalW = 0f;
-            for (int r = 0; r < rows; r++) totalW += Math.max(1f, l.getLineWidth(r));
-            float filledW = totalW * Ui.clamp(progress, 0f, 1f);
-            float acc = 0f;
+            int len = l.getText().length();
+            if (chars <= 0.001f || len == 0) return;
             float feather = Ui.dpf(20);
-
-            for (int r = 0; r < rows; r++) {
-                float rw = Math.max(1f, l.getLineWidth(r));
-                float rTop = l.getLineTop(r);
-                float rBot = l.getLineBottom(r);
-                float rLeft = l.getLineLeft(r);
-                if (filledW >= acc + rw) {
-                    c.save();
-                    c.clipRect(rLeft - Ui.dpf(4), rTop, rLeft + rw + Ui.dpf(4), rBot);
+            int at = Math.min(len - 1, (int) chars), row = chars >= len ? l.getLineCount() : l.getLineForOffset(at);
+            for (int r = 0; r <= Math.min(row, l.getLineCount() - 1); r++) {
+                float left = l.getLineLeft(r), right = l.getLineRight(r);
+                c.save();
+                c.clipRect(left - Ui.dpf(4), l.getLineTop(r), right + Ui.dpf(4), l.getLineBottom(r));
+                tp.setColor(0xFFFFFFFF);
+                if (r < row) {
                     tp.setShader(null);
-                    tp.setColor(0xFFFFFFFF);
-                    l.draw(c);
-                    c.restore();
-                } else if (filledW > acc) {
-                    float edge = rLeft + (filledW - acc);
-                    c.save();
-                    c.clipRect(rLeft - Ui.dpf(4), rTop, rLeft + rw + Ui.dpf(4), rBot);
-                    tp.setColor(0xFFFFFFFF);
+                } else {
+                    // the edge sits exactly inside the character being sung
+                    float x0 = l.getPrimaryHorizontal(at), x1 = at + 1 < l.getLineEnd(r) ? l.getPrimaryHorizontal(at + 1) : right;
+                    float edge = Math.min(right, x0 + (x1 - x0) * (chars - at));
                     tp.setShader(new LinearGradient(edge - feather, 0, edge + feather * 0.45f, 0,
                             new int[]{0xFFFFFFFF, 0xFFFFFFFF, 0x00FFFFFF},
                             new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
-                    l.draw(c);
-                    tp.setShader(null);
-                    c.restore();
-                    break;
-                } else {
-                    break;
                 }
-                acc += rw;
+                l.draw(c);
+                tp.setShader(null);
+                c.restore();
             }
         }
 
@@ -3028,7 +2987,8 @@ final class NowPlaying extends FrameLayout {
                             l.draw(c);
                         } else {
                             c.scale(1.03f, 1.03f, 0f, l.getHeight() * 0.5f);
-                            drawFillingLine(c, l, lineProgress(curLine, i, pos));
+                            drawFillingLine(c, l, curLine.text.isEmpty() ? 0f
+                                    : LyricSync.charsSung(curLine, i + 1 < res.lines.size() ? res.lines.get(i + 1).time : -1L, pos));
                         }
                     } else {
                         tp.setShader(null);

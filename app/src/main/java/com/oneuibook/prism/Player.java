@@ -28,6 +28,8 @@ final class Player {
         String albumGroup;
         long added;
         long albumId = -1;
+        /** Release year when the listing gave one (0: unknown). */
+        int year;
 
         static Track from(JSONObject t) {
             if (t == null) return null;
