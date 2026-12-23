@@ -26,7 +26,8 @@ final class SearchRank {
             "sped up", "speed up", "slowed", "reverb", "nightcore", "8d", "bass boosted", "cover", "remix", "acoustic",
             "piano", "lofi", "lo-fi", "music box", "orchestra", "tribute", "originally performed", "in the style of",
             "made famous", "live", "라이브", "반주", "노래방", "커버", "피아노", "오르골", "메들리", "medley", "リミックス",
-            "インスト", "カラオケ", "カバー"};
+            "インスト", "カラオケ", "カバー", "choreography", "dance practice", "lyric video", "1 hour", "1hr", "2 hour", "3 hour",
+            "1시간", "2시간", "3시간", "남자키", "여자키", "study music", "sleep music", "compilation"};
 
     static boolean hasWord(String low, String w) {
         int i = low.indexOf(w);
@@ -168,6 +169,10 @@ final class SearchRank {
     static final class Engine {
         final Map<String, Integer> songs = new HashMap<>(), general = new HashMap<>();
         Widgets.Item top;
+        /** A search for classical music: "piano" and "orchestra" are then no arrangements of something else. */
+        boolean classical;
+        /** The best known songs of that name in a public catalogue (Deezer), best first. */
+        List<RadioDigging.CanonicalHint> hints = new ArrayList<>();
     }
 
     /** Listening affinity 0…1 of a song (id, or title and artist); replaced in tests. */
@@ -197,7 +202,17 @@ final class SearchRank {
             double by = Math.max(rs != null && rs < 2 ? 0.85 : 0.2, Math.min(1, match / 1.5));
             s += hit > 0 ? hit * by : hit;
         }
-        if (unwantedVariant(title, artist, low)) s -= 2.5;
+        if (e.classical) {
+            boolean real = t != null ? RadioDigging.isClassicalTrack(t, null) : RadioDigging.isClassicalText(title + " " + artist, null);
+            s += real ? 1.2 : -2.5;
+            if (RadioDigging.hasClutterWord((title + " " + artist).toLowerCase(Locale.ROOT), true) && !RadioDigging.hasClutterWord(low, true)) s -= 2.5;
+        } else if (unwantedVariant(title, artist, low)) s -= 2.5;
+        for (int i = 0; i < e.hints.size(); i++) {
+            RadioDigging.CanonicalHint h = e.hints.get(i);
+            if (h.normTitle.isEmpty() || !bare(title).equals(h.normTitle) || !sharesArtist(artist, h.artist)) continue;
+            s += i == 0 ? 0.8 : 0.4;
+            break;
+        }
         if (mine != null && t != null) s += 2.0 * Math.max(0, Math.min(1, mine.of(t)));
         return s;
     }

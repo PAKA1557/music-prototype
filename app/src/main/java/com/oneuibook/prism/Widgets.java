@@ -31,6 +31,8 @@ final class Widgets {
     static final class Item {
         String type, id, uri, title, subtitle, caption, image, contextUri;
         int count = -1;
+        int sourceRank = -1;
+        boolean videoCard;
         int icon;
         int color;
         JSONObject raw;

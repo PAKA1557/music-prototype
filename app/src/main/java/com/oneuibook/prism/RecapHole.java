@@ -22,8 +22,11 @@ import android.widget.TextView;
  * Everything runs off one clock ({@link #at}), so the page can be stopped at any moment and looked at.
  */
 final class RecapHole extends FrameLayout {
-    /** Page length the story should give this page. */
-    static final long PAGE_MS = 23000;
+    /** Page length the story should give this page (normal 8-type run vs unlocked hidden-card run). */
+    static final long PAGE_MS = 19000;
+    static final long PAGE_MS_HIDDEN = 23000;
+
+    static long pageMs(boolean hiddenUnlocked) { return hiddenUnlocked ? PAGE_MS_HIDDEN : PAGE_MS; }
 
     // the clock (ms from the first frame)
     private static final long HOLE_IN = 520, GREET0 = 320, GREET_STEP = 330, POP = 380, HOP = 360, SUMMON = 420;
@@ -35,7 +38,7 @@ final class RecapHole extends FrameLayout {
      * and each takes it in its own way (a mark over the head), for FUSS, then they settle and look at the hole.
      */
     private static final long SURPRISE = 2900, FUSS = 2600;
-    /** Rim member count (original 7 plus Fast Follower index 7; Trendsetter Ahyeon index 8 is the owner finale). */
+    /** Rim member count: all 8 regular listener types (original 7 + Fast Follower index 7). */
     private static final int RIM_N = 8;
     /** How late each notices (by rim character): Altman, GPT, Deep, Grok, Amodei, Gem, Cl, Zuck. */
     private static final long[] LATE = {200, 150, 0, 0, 100, 0, 250, 0};
@@ -43,12 +46,15 @@ final class RecapHole extends FrameLayout {
     private final float[] markX = new float[RIM_N], markY = new float[RIM_N], markA = new float[RIM_N], markS = new float[RIM_N];
     private final String[] markT = new String[RIM_N];
     /**
-     * Trendsetter Ahyeon (9th type, index 8) has no ties to the others: once everyone else is gone, she walks in
-     * regally from the right, pauses calmly at the edge, and descends invisible stairs step by step into the hole.
+     * Hidden Card (Trendsetter Ahyeon, index 8): excluded from regular runs because her semi-realistic art style
+     * stands apart; unlocked only once all 8 regular listener IDs have been collected.
      */
-    private static final long OWN0 = AFTER_ZUCK + 4 * DIVE_STEP + DIVE + 260, WALK = 1500, PAUSE = 450, STAIRS = 2000,
+    private static final long LAST_DIVE_END = AFTER_ZUCK + 4 * DIVE_STEP + DIVE;
+    private static final long OWN0 = LAST_DIVE_END + 260, WALK = 1500, PAUSE = 450, STAIRS = 2000,
             OWN_END = OWN0 + WALK + PAUSE + STAIRS;
-    private static final long CARD0 = OWN_END + 650, RISE = 640, SPIN = 2300, CLOSE = 520;
+    private static final long CARD0_NORMAL = LAST_DIVE_END + 500;
+    private static final long CARD0_HIDDEN = OWN_END + 650;
+    private static final long RISE = 640, SPIN = 2300, CLOSE = 520;
     private static final int O_WALK_A = 0, O_WALK_B = 1, O_STAND = 2, O_STEP_A = 3, O_STEP_B = 4;
 
     /** The places round the rim, left to right (degrees, 90 is nearest the viewer); 304 is Zuck's intrusion spot. */
@@ -66,6 +72,8 @@ final class RecapHole extends FrameLayout {
         return n == 0 ? DIVE0 : AFTER_ZUCK + (long) (n - 1) * DIVE_STEP;
     }
 
+    private final boolean hiddenUnlocked;
+    private final long card0, pageMs;
     private final int mine;
     /** The runners-up (second and third best fit), small in the mouth of the hole once yours has stopped. */
     private final ImageView[] runners = new ImageView[2];
@@ -121,7 +129,14 @@ final class RecapHole extends FrameLayout {
     private int shown = -2;   // -1: the one it stopped on, sharp
 
     RecapHole(Context c, int[] top, float[] scores, boolean gold, String status, String note, String extra) {
+        this(c, top, scores, gold, status, note, extra, false);
+    }
+
+    RecapHole(Context c, int[] top, float[] scores, boolean gold, String status, String note, String extra, boolean hiddenUnlocked) {
         super(c);
+        this.hiddenUnlocked = hiddenUnlocked;
+        this.card0 = hiddenUnlocked ? CARD0_HIDDEN : CARD0_NORMAL;
+        this.pageMs = pageMs(hiddenUnlocked);
         this.mine = top[0];
         this.top = top;
         this.scores = scores;
@@ -152,13 +167,16 @@ final class RecapHole extends FrameLayout {
             chars[k] = iv;
             addView(iv, new LayoutParams(0, 0));
         }
-        // Ahyeon's drawn sprites (walk_a, walk_b, base, step_a, step_b), else her full-body card art
-        int[] ownRes = ownerRes(c);
-        Bitmap fig = RecapProps.bitmap(c, R.drawable.prop_type_9, Ui.dp(320));
-        for (int q = 0; q < ownPose.length; q++) ownPose[q] = ownRes[q] != 0 ? RecapProps.bitmap(c, ownRes[q], Ui.dp(320)) : fig;
-        if (ownRes[O_STAND] != 0) ownFeet = FEET;
+        // Hidden character Ahyeon (t9): loaded only when all 8 regular listener IDs have been collected.
         owner = new ImageView(c);
         owner.setAlpha(0f);
+        owner.setVisibility(INVISIBLE);
+        if (hiddenUnlocked) {
+            int[] ownRes = ownerRes(c);
+            Bitmap fig = RecapProps.bitmap(c, R.drawable.prop_type_9, Ui.dp(320));
+            for (int q = 0; q < ownPose.length; q++) ownPose[q] = ownRes[q] != 0 ? RecapProps.bitmap(c, ownRes[q], Ui.dp(320)) : fig;
+            if (ownRes[O_STAND] != 0) ownFeet = FEET;
+        }
         addView(owner, new LayoutParams(0, 0));
 
         card = new FrameLayout(c);
@@ -224,7 +242,7 @@ final class RecapHole extends FrameLayout {
         long sum = 0;
         for (float gap = 55; sum < SPIN; gap *= 1.13f) { gaps.add((long) gap); sum += (long) gap; }
         flips = new long[gaps.size() + 1];
-        long at = CARD0;
+        long at = card0;
         flips[0] = at;
         for (int i = 0; i < gaps.size(); i++) { at += gaps.get(i); flips[i + 1] = at; }
     }
@@ -359,7 +377,7 @@ final class RecapHole extends FrameLayout {
         cv.restore();
         super.dispatchDraw(cv);
         drawMarks(cv);
-        if (frozen < 0 && t < PAGE_MS) postInvalidateOnAnimation();
+        if (frozen < 0 && t < pageMs) postInvalidateOnAnimation();
     }
 
     // ------------------------------------------------------------------ the moves
@@ -471,18 +489,25 @@ final class RecapHole extends FrameLayout {
         float w = getWidth(), h = getHeight();
         float[] s0 = {1, cx, cy, cx, cy};
         float[] s1 = {1.5f, cx, cy - rx * 0.25f, cx, h * 0.62f};
-        float[] s2 = {2.7f, ox, oy - os * 0.42f, w * 0.54f, h * 0.50f};
         long a0 = DIVE0 - 200, a1 = DIVE0 + 1600;
-        long b0 = OWN0 + WALK / 3, b1 = OWN0 + WALK + PAUSE;
-        long c0 = OWN0 + WALK + PAUSE, c1 = OWN_END;
-        long d0 = OWN_END, d1 = OWN_END + 900;
         float[] from, to;
         float k;
-        if (t < a0) { from = s0; to = s0; k = 0; }
-        else if (t < b0) { from = s0; to = s1; k = smooth((t - a0) / (float) (a1 - a0)); }
-        else if (t < c0) { from = s1; to = s2; k = smooth((t - b0) / (float) (b1 - b0)); }
-        else if (t < d0) { from = s2; to = s1; k = smooth((t - c0) / (float) (c1 - c0)); }
-        else { from = s1; to = s0; k = smooth((t - d0) / (float) (d1 - d0)); }
+        if (!hiddenUnlocked) {
+            long d0 = LAST_DIVE_END - 120, d1 = card0 + 360;
+            if (t < a0) { from = s0; to = s0; k = 0; }
+            else if (t < d0) { from = s0; to = s1; k = smooth((t - a0) / (float) (a1 - a0)); }
+            else { from = s1; to = s0; k = smooth((t - d0) / (float) (d1 - d0)); }
+        } else {
+            float[] s2 = {2.7f, ox, oy - os * 0.42f, w * 0.54f, h * 0.50f};
+            long b0 = OWN0 + WALK / 3, b1 = OWN0 + WALK + PAUSE;
+            long c0 = OWN0 + WALK + PAUSE, c1 = OWN_END;
+            long d0 = OWN_END, d1 = OWN_END + 900;
+            if (t < a0) { from = s0; to = s0; k = 0; }
+            else if (t < b0) { from = s0; to = s1; k = smooth((t - a0) / (float) (a1 - a0)); }
+            else if (t < c0) { from = s1; to = s2; k = smooth((t - b0) / (float) (b1 - b0)); }
+            else if (t < d0) { from = s2; to = s1; k = smooth((t - c0) / (float) (c1 - c0)); }
+            else { from = s1; to = s0; k = smooth((t - d0) / (float) (d1 - d0)); }
+        }
         for (int i = 0; i < 5; i++) cam[i] = from[i] + (to[i] - from[i]) * k;
     }
 
@@ -554,28 +579,50 @@ final class RecapHole extends FrameLayout {
                 float dir = (float) Math.cos(a0) < 0 ? 1 : -1;
                 float tx = cx + (fx[k] - cx) * 0.12f, ty = cy + Ui.dpf(6);
                 if (k == GROK) {
-                    // Grok: no backflip — cowers trembling flat on the rim, then timidly slips straight in
-                    if (u < 0.42f) {
+                    // Grok: hesitates trembling on the rim, reluctantly JUMPS up (AIR), then squeezes her eyes
+                    // tightly shut in fear (DROP, >_< clutching knees) near the apex and drops straight in
+                    float hop = 64 * dp;
+                    if (u < 0.24f) {
                         float c = smooth(u / 0.24f);
-                        frame = u < 0.22f ? STAND : GREET;
-                        sy = 1f - 0.28f * c;
-                        sx = 1f + 0.16f * c;
-                        x += (float) Math.sin(u * 95f) * 2.4f * dp * c;
-                        rot = dir * 4f * c;
-                        mark(k, (t - d), 40, 360, "\u2026!");
+                        frame = GREET;
+                        sy = 1f - 0.22f * c;
+                        sx = 1f + 0.13f * c;
+                        x += (float) Math.sin(u * 125f) * 2.5f * dp * c;
+                        rot = -dir * 4f * c;
+                        mark(k, (t - d), 10, 260, "\u2026!");
                         markX[k] = x;
-                        markY[k] = y - s * FEET * 0.85f * sy;
+                        markY[k] = y - s * FEET * 0.88f * sy;
+                    } else if (u < 0.62f) {
+                        float c = (u - 0.24f) / 0.38f;
+                        float e = 1f - (1f - c) * (1f - c);
+                        // liftoff with scared sweating jump -> squeezes eyes shut tightly before falling
+                        frame = u < 0.43f ? AIR : DROP;
+                        x = fx[k] + (tx - fx[k]) * 0.42f * e + (float) Math.sin(u * 110f) * 1.4f * dp;
+                        y = fy[k] - e * hop;
+                        float grow = 1f + 0.12f * e;
+                        if (u < 0.43f) {
+                            float st = 1f - smooth(c / 0.5f);
+                            sy = grow * (1f + 0.10f * st);
+                            sx = grow * (1f - 0.06f * st);
+                            rot = dir * 5f * e + 4f * (float) Math.sin(c * Math.PI * 3);
+                        } else {
+                            // scrunches tight with eyes squeezed shut (> <)
+                            sy = grow * 0.96f;
+                            sx = grow * 0.98f;
+                            rot = dir * 6f * e;
+                        }
                     } else {
-                        float c = (u - 0.42f) / 0.58f;
+                        float c = (u - 0.62f) / 0.38f;
                         float e = c * c;
+                        float x1 = fx[k] + (tx - fx[k]) * 0.42f, y1 = fy[k] - hop;
                         frame = DROP;
-                        x = fx[k] + (tx - fx[k]) * e;
-                        y = fy[k] + (ty - fy[k]) * e;
-                        float sc = (1f - 0.90f * smooth(c));
-                        sx = sc * (1.12f - 0.12f * c);
-                        sy = sc * (0.76f + 0.24f * c);
-                        rot = dir * 5f * (1 - c);
-                        alpha = 1 - smooth((c - 0.7f) / 0.3f);
+                        x = x1 + (tx - x1) * e;
+                        y = y1 + (ty - y1) * e;
+                        float sc = 1.10f * (1f - 0.92f * smooth(c));
+                        sx = sc * 0.98f;
+                        sy = sc * (0.96f + 0.10f * c);
+                        rot = dir * 6f * (1f - c);
+                        alpha = 1f - smooth((c - 0.7f) / 0.3f);
                     }
                 } else if (k == AMODEI) {
                     // Amodei: unathletic stiff nerd jump (low awkward hop + clumsy mid-air wobble)
@@ -645,11 +692,13 @@ final class RecapHole extends FrameLayout {
             v.setVisibility(alpha <= 0.01f ? INVISIBLE : VISIBLE);
         }
 
-        updateOwner(t, dp);
+        if (hiddenUnlocked) updateOwner(t, dp);
+        else { owner.setAlpha(0f); owner.setVisibility(INVISIBLE); }
 
         // the card, up out of the bottom of the funnel
+        // TODO(hidden-card-anim): when hiddenUnlocked, branch to dedicated Hidden ID card reveal animation once finalized.
         float cw = card.getWidth(), ch = card.getHeight();
-        float rise = (t - CARD0) / (float) RISE;
+        float rise = (t - card0) / (float) RISE;
         if (t < settles()) for (int j = 0; j < 2; j++) { runners[j].setVisibility(INVISIBLE); }
         if (t < settles()) for (TextView tg : rankTags) tg.setAlpha(0f);
         if (rise <= 0) { card.setAlpha(0); card.setVisibility(INVISIBLE); }
@@ -665,7 +714,7 @@ final class RecapHole extends FrameLayout {
             float bump = land > 0 && land < 1 ? (float) Math.sin(land * Math.PI) * 0.1f : 0;
             float sc = (0.2f + 0.8f * clamp(r)) + bump;
             card.setScaleX(sc); card.setScaleY(sc);
-            card.setRotation(t < end ? (float) Math.sin(t / 70.0) * 4 * (1 - clamp((t - CARD0) / (float) (end - CARD0))) : 0);
+            card.setRotation(t < end ? (float) Math.sin(t / 70.0) * 4 * (1 - clamp((t - card0) / (float) (end - card0))) : 0);
             card.setAlpha(smooth(rise * 3));
             int i = 0;
             while (i + 1 < flips.length && flips[i + 1] <= t) i++;
@@ -899,17 +948,14 @@ final class RecapHole extends FrameLayout {
                 x0 = pt[0]; y0 = pt[1];
             }
         }
-        // a ring of light down the shaft where each wave went in (Amodei+Altman, Zuck, remaining 5, Ahyeon)
-        long[] splashes = {
-                DIVE0 + DIVE,
-                ZUCK_DIVE + DIVE,
-                AFTER_ZUCK + DIVE,
-                AFTER_ZUCK + DIVE_STEP + DIVE,
-                AFTER_ZUCK + 2 * DIVE_STEP + DIVE,
-                AFTER_ZUCK + 3 * DIVE_STEP + DIVE,
-                AFTER_ZUCK + 4 * DIVE_STEP + DIVE,
-                OWN_END - 80
-        };
+        // a ring of light down the shaft where each wave went in (Amodei+Altman, Zuck, remaining 5, optional Ahyeon)
+        long[] splashes = hiddenUnlocked
+                ? new long[]{DIVE0 + DIVE, ZUCK_DIVE + DIVE, AFTER_ZUCK + DIVE, AFTER_ZUCK + DIVE_STEP + DIVE,
+                        AFTER_ZUCK + 2 * DIVE_STEP + DIVE, AFTER_ZUCK + 3 * DIVE_STEP + DIVE,
+                        AFTER_ZUCK + 4 * DIVE_STEP + DIVE, OWN_END - 80}
+                : new long[]{DIVE0 + DIVE, ZUCK_DIVE + DIVE, AFTER_ZUCK + DIVE, AFTER_ZUCK + DIVE_STEP + DIVE,
+                        AFTER_ZUCK + 2 * DIVE_STEP + DIVE, AFTER_ZUCK + 3 * DIVE_STEP + DIVE,
+                        AFTER_ZUCK + 4 * DIVE_STEP + DIVE};
         for (long sp : splashes) {
             float q = (t - sp) / 800f;
             if (q <= 0 || q >= 1) continue;

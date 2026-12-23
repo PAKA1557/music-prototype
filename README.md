@@ -8,7 +8,7 @@
 
 ## 다운로드
 
-**[📥 NowAndThen APK 바로 받기](https://github.com/PAKA1557/music-prototype/raw/main/apk/music-prototype.apk)** (v307)
+**[📥 NowAndThen APK 바로 받기](https://github.com/PAKA1557/music-prototype/raw/main/apk/music-prototype.apk)** (v314)
 
 휴대폰에서 위 링크를 누르면 바로 받아집니다. 같은 키로 서명한 이전 NowAndThen 위에 그대로 업데이트되며(패키지 `com.oneuibook.prism`), 설치할 때 '출처를 알 수 없는 앱' 허용이 필요합니다.
 

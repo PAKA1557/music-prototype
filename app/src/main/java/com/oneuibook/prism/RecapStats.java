@@ -204,7 +204,7 @@ final class RecapStats {
         int days;                     // days the average is over
 
         final List<Rank> topTracks = new ArrayList<>(), topArtists = new ArrayList<>(), topAlbums = new ArrayList<>();
-        final List<Rank> topGenres = new ArrayList<>(), decades = new ArrayList<>();
+        final List<Rank> topGenres = new ArrayList<>(), decades = new ArrayList<>(), topCountries = new ArrayList<>();
         Rank mostRepeated; int mostRepeatedRun;
 
         // patterns (exact records only)
@@ -251,15 +251,17 @@ final class RecapStats {
         float artistShare(Rank a) { return totalMs == 0 ? 0 : a.ms / (float) totalMs; }
     }
 
-    /** Song / album / artist details that come from outside the log (release year, genre), filled in by stage 4. */
+    /** Song / album / artist details that come from outside the log (release year, genre, country), filled in by stage 4. */
     interface Meta {
         int releaseYear(Row r);           // 0 unknown
         String genre(String artist);      // null unknown
+        default String country(String artist) { return null; }
     }
 
     static Meta meta = new Meta() {
         @Override public int releaseYear(Row r) { return RecapMeta.releaseYear(r.albumUri, r.album, r.artist); }
         @Override public String genre(String artist) { return RecapMeta.genre(artist); }
+        @Override public String country(String artist) { return RecapMeta.country(artist); }
     };
 
     /** Artists credited on a row ("A, B & C" credits all three). */
@@ -337,7 +339,9 @@ final class RecapStats {
         rep.prev = p.previous();
         long nowCap = Math.min(p.end, d.now);
 
-        Map<String, Acc> tracks = new HashMap<>(), artists = new HashMap<>(), albums = new HashMap<>(), genres = new HashMap<>(), decades = new HashMap<>();
+        Map<String, Acc> tracks = new HashMap<>(), artists = new HashMap<>(), albums = new HashMap<>(), genres = new HashMap<>(), decades = new HashMap<>(), countries = new HashMap<>();
+        Map<String, Map<String, Long>> countryTrackMs = new HashMap<>();
+        Map<String, Row> countryTrackInfo = new HashMap<>();
         // first time ever heard (for "new" figures) and last time heard before each row (for "played again")
         Map<String, Long> firstTrack = new HashMap<>(), firstArtist = new HashMap<>(), lastTrack = new HashMap<>();
         Set<String> newTrackIds = new HashSet<>();
@@ -380,10 +384,22 @@ final class RecapStats {
                 }
                 String ak = albumKey(r);
                 if (ak != null) add(albums, ak, r.album, primaryArtist(r.artist), r.art, r.albumUri, null, r);
-                String g = meta.genre(primaryArtist(r.artist));
+                String pa = primaryArtist(r.artist);
+                String g = meta.genre(pa);
                 if (g != null) {
                     add(genres, g, g, null, null, null, null, r);
                     monthGenre.computeIfAbsent(month, k -> new HashMap<>()).merge(g, r.ms, Long::sum);
+                }
+                String cc = RecapWorld.resolveCountry(r.artist, r.name, meta.country(pa), g);
+                if (cc != null) {
+                    RecapWorld.CountryMeta cm = RecapWorld.metaOf(cc);
+                    if (cm != null) {
+                        add(countries, cm.code, cm.koName, r.name, r.art, null, null, r);
+                        if (r.id != null && !r.id.isEmpty()) {
+                            countryTrackMs.computeIfAbsent(cm.code, k -> new HashMap<>()).merge(r.id, Math.max(1L, r.ms), Long::sum);
+                            countryTrackInfo.putIfAbsent(r.id, r);
+                        }
+                    }
                 }
                 int yr = meta.releaseYear(r);
                 if (yr > 0) {
@@ -425,11 +441,26 @@ final class RecapStats {
         rep.fastFollowEligible = fastFollowFirst.size();
         rep.fastFollowRevisited = fastFollowDone.size();
 
+        for (Map.Entry<String, Acc> ce : countries.entrySet()) {
+            Map<String, Long> tm = countryTrackMs.get(ce.getKey());
+            if (tm == null || tm.isEmpty()) continue;
+            String bestId = null; long bestMs = -1;
+            for (Map.Entry<String, Long> te : tm.entrySet()) {
+                if (te.getValue() > bestMs) { bestMs = te.getValue(); bestId = te.getKey(); }
+            }
+            Row bestRow = bestId != null ? countryTrackInfo.get(bestId) : null;
+            if (bestRow != null) {
+                ce.getValue().sub = bestRow.name;
+                if (bestRow.art != null && !bestRow.art.isEmpty()) ce.getValue().art = bestRow.art;
+            }
+        }
+
         rep.topTracks.addAll(rankedByPlays(tracks, 100));
         rep.topArtists.addAll(ranked(artists, 50));
         rep.topAlbums.addAll(ranked(albums, 50));
         rep.topGenres.addAll(ranked(genres, 20));
         rep.decades.addAll(ranked(decades, 20));
+        rep.topCountries.addAll(ranked(countries, 12));
         rep.uniqueTracks = 0;
         for (Acc a : tracks.values()) if (a.plays > 0) rep.uniqueTracks++;
         for (Acc a : artists.values()) if (a.plays > 0) rep.artists++;

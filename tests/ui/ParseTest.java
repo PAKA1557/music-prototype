@@ -612,4 +612,36 @@ public class ParseTest {
         // with one pace for the whole song the chorus was full after half of its line
         assertEquals(r.lines.get(19).time, r.lines.get(18).endTime);
     }
+
+    @Test public void youtubeCuesDoNotStretchTheFillOverPauses() throws Exception {
+        StringBuilder b = new StringBuilder("{\"timedLyricsModel\":{\"lyricsData\":{\"timedLyricsData\":[");
+        long t = 1_000;
+        for (int i = 0; i < 12; i++) {
+            long next = t + (i == 6 ? 13_000 : 3_000);
+            b.append(i > 0 ? "," : "").append("{\"lyricLine\":\"그날의 반딧불을 당신의\",\"cueRange\":{\"startTimeMilliseconds\":\"").append(t)
+                    .append("\",\"endTimeMilliseconds\":\"").append(next).append("\"}}");
+            t = next;
+        }
+        Lyrics.Result r = Lyrics.finalizeEndTimes(Lyrics.parseYtmTimedLyrics(new JSONObject(b + "]}}}")), 60_000);
+        assertEquals("YouTube Music", r.source);
+        Lyrics.Line slow = r.lines.get(6);
+        assertTrue("sung for " + (slow.endTime - slow.time), slow.endTime - slow.time < 6_000);
+    }
+
+    @Test public void englishTitlesOfKoreanSongsStayFirst() {
+        List<Widgets.Item> l = new ArrayList<>();
+        l.add(song("ghrlZIMDzbM", "Hype Boy", "NewJeans", 180_000L, 850_000_000L));
+        l.add(song("Uaaaaaaaaaa", "I'll Whip Ya Head Boy", "50 Cent", 237_000L, 90_000_000L));
+        SearchRank.rank("hype boy", l);
+        assertEquals("Hype Boy", l.get(0).track.name);
+    }
+
+    @Test public void aRadioTellsWhichSceneASongBelongsTo() {
+        Player.Track queen = YouTubeMusic.buildItem("aaaaaaaaaaa", "Bohemian Rhapsody", "Queen", "", "", 355_000L).track;
+        RadioDigging.SeedProfile p = RadioDigging.profileOf(queen, null);
+        List<Player.Track> radio = new ArrayList<>();
+        for (int i = 0; i < 10; i++) radio.add(YouTubeMusic.buildItem("bbbbbbbbbb" + i, "Dream On " + i, "Aerosmith", "", "", 200_000L).track);
+        RadioDigging.correctScene(p, radio);
+        assertEquals(RadioDigging.Scene.WESTERN_GLOBAL, p.scene);
+    }
 }

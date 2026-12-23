@@ -38,7 +38,7 @@ final class RecapMeta {
     static final String MB = "https://musicbrainz.org/ws/2/";
 
     private static final Object LOCK = new Object();
-    private static JSONObject years, genres, tried;
+    private static JSONObject years, genres, countries, tried;
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
     private static volatile boolean running;
     private static long lastMb;
@@ -75,13 +75,14 @@ final class RecapMeta {
 
     private static void loadLocked() {
         if (years != null) return;
-        years = new JSONObject(); genres = new JSONObject(); tried = new JSONObject();
+        years = new JSONObject(); genres = new JSONObject(); countries = new JSONObject(); tried = new JSONObject();
         File f = file();
         if (f == null || !f.exists()) return;
         try {
             JSONObject o = new JSONObject(new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
             if (o.optJSONObject("y") != null) years = o.optJSONObject("y");
             if (o.optJSONObject("g") != null) genres = o.optJSONObject("g");
+            if (o.optJSONObject("c") != null) countries = o.optJSONObject("c");
             if (o.optJSONObject("t") != null) tried = o.optJSONObject("t");
         } catch (Exception ignored) {}
     }
@@ -90,7 +91,7 @@ final class RecapMeta {
         File f = file();
         if (f == null) return;
         try {
-            JSONObject o = new JSONObject().put("y", years).put("g", genres).put("t", tried);
+            JSONObject o = new JSONObject().put("y", years).put("g", genres).put("c", countries).put("t", tried);
             java.nio.file.Files.write(f.toPath(), o.toString().getBytes(StandardCharsets.UTF_8));
         } catch (Exception ignored) {}
     }
@@ -116,6 +117,16 @@ final class RecapMeta {
             loadLocked();
             String g = genres.optString(norm(artist), "");
             return g.isEmpty() ? null : g;
+        }
+    }
+
+    /** ISO-2 country code of an artist ("KR", "US", "GB", "JP"...), null when not yet cached. */
+    static String country(String artist) {
+        if (artist == null || artist.isEmpty() || !lookupsOn(null)) return null;
+        synchronized (LOCK) {
+            loadLocked();
+            String cc = countries.optString(norm(artist), "");
+            return cc.length() == 2 ? cc : null;
         }
     }
 
@@ -166,12 +177,19 @@ final class RecapMeta {
                 for (String a : artists) {
                     if (budget <= 0 || !lookupsOn(c)) break;
                     String k = norm(a);
-                    synchronized (LOCK) { loadLocked(); if (genres.has(k) || !due("g:" + k, now)) continue; }
-                    budget--;
-                    String g = lookupGenre(a);
                     synchronized (LOCK) {
-                        if (g != null) { genres.put(k, g); if (!g.isEmpty()) learned = true; }
-                        tried.put("g:" + k, now);
+                        loadLocked();
+                        if (genres.has(k) && countries.has(k)) continue;
+                        if (!due("gc:" + k, now)) continue;
+                    }
+                    budget--;
+                    String[] gc = lookupArtistMeta(a);
+                    synchronized (LOCK) {
+                        if (gc != null) {
+                            if (!genres.has(k) || !gc[0].isEmpty()) { genres.put(k, gc[0]); if (!gc[0].isEmpty()) learned = true; }
+                            if (!countries.has(k) || !gc[1].isEmpty()) { countries.put(k, gc[1]); if (!gc[1].isEmpty()) learned = true; }
+                        }
+                        tried.put("gc:" + k, now);
                         saveLocked();
                     }
                 }
@@ -213,24 +231,58 @@ final class RecapMeta {
     }
 
     /**
-     * The artist's top genre: "" when it is not known or not certain (no match, no genres, or namesakes that
-     * disagree), null when the lookup failed and should be tried again later.
+     * Looks up both top genre and ISO-2 country code for {@code artist} from MusicBrainz.
+     * Returns {@code {genre, country}} (empty strings when unknown), or {@code null} on transient network error.
      */
-    static String lookupGenre(String artist) {
+    static String[] lookupArtistMeta(String artist) {
         try {
             String q = URLEncoder.encode("artist:\"" + artist.replace("\"", "") + "\"", "UTF-8");
             JSONObject res = mb("artist/?query=" + q + "&fmt=json&limit=5");
             List<String> ids = exactMatches(res, artist);
-            if (ids.isEmpty()) return "";
-            Set<String> found = new LinkedHashSet<>();
+            if (ids.isEmpty()) return new String[]{"", ""};
+            String cc = extractCountry(res, ids.get(0));
+            Set<String> foundGenres = new LinkedHashSet<>();
             for (int i = 0; i < Math.min(2, ids.size()); i++) {
-                String g = topGenre(mb("artist/" + ids.get(i) + "?inc=genres&fmt=json"));
-                if (!g.isEmpty()) found.add(g);
+                JSONObject detail = mb("artist/" + ids.get(i) + "?inc=genres&fmt=json");
+                if (cc.isEmpty()) cc = countryOfArtist(detail);
+                String g = topGenre(detail);
+                if (!g.isEmpty()) foundGenres.add(g);
             }
-            return found.size() == 1 ? found.iterator().next() : "";
+            return new String[]{foundGenres.size() == 1 ? foundGenres.iterator().next() : "", cc};
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** Kept for existing callers/tests. */
+    static String lookupGenre(String artist) {
+        String[] gc = lookupArtistMeta(artist);
+        return gc == null ? null : gc[0];
+    }
+
+    private static String extractCountry(JSONObject searchRes, String id) {
+        JSONArray a = searchRes == null ? null : searchRes.optJSONArray("artists");
+        if (a == null) return "";
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject o = a.optJSONObject(i);
+            if (o != null && id.equals(o.optString("id"))) return countryOfArtist(o);
+        }
+        return "";
+    }
+
+    static String countryOfArtist(JSONObject o) {
+        if (o == null) return "";
+        String c = o.optString("country", "").trim().toUpperCase(Locale.ROOT);
+        if (c.length() == 2) return "UK".equals(c) ? "GB" : c;
+        JSONObject area = o.optJSONObject("area");
+        if (area != null) {
+            JSONArray codes = area.optJSONArray("iso-3166-1-codes");
+            if (codes != null && codes.length() > 0) {
+                String ac = codes.optString(0, "").trim().toUpperCase(Locale.ROOT);
+                if (ac.length() == 2) return "UK".equals(ac) ? "GB" : ac;
+            }
+        }
+        return "";
     }
 
     /** MusicBrainz ids whose name, sort name or an alias is exactly {@code artist}, best score first. */
@@ -278,5 +330,5 @@ final class RecapMeta {
     }
 
     /** Tests: forget the in-memory cache. */
-    static void resetForTest() { synchronized (LOCK) { years = null; genres = null; tried = null; } }
+    static void resetForTest() { synchronized (LOCK) { years = null; genres = null; countries = null; tried = null; } }
 }

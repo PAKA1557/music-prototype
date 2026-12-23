@@ -878,7 +878,7 @@ public class PrismUiTest {
 
         // [12] 9.5.8 hotfix regression checks:
         // (a) Dual-language LRC native Korean subtitle split (no machine translation) + 6 selectable lyric providers
-        assertEquals("8 lyric providers (9.5.31: + Musixmatch, Namuwiki)", 8, Lyrics.PROVIDER_IDS.length);
+        assertEquals("9 lyric providers (v308: + YouTube Music)", 9, Lyrics.PROVIDER_IDS.length);
         Lyrics.Result dual = Lyrics.parse("[00:10.00]Hello world\n[00:10.05]안녕 세상아", "");
         Lyrics.extractDualKoreanLines(dual);
         assertTrue("dual LRC merged", dual != null && dual.lines.size() == 1);
