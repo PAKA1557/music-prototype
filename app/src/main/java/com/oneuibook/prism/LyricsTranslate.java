@@ -258,6 +258,12 @@ final class LyricsTranslate {
     }
 
     static Outcome translateWithOutcome(Context c, String trackId, String title, String artist, Lyrics.Result r, boolean forceRefresh) {
+        return translateWithOutcome(c, trackId, title, artist, r, forceRefresh, null);
+    }
+
+    /** {@code onPart} (any thread, may be null) gets the lines translated so far, null where still open; the finished song is only returned. */
+    static Outcome translateWithOutcome(Context c, String trackId, String title, String artist, Lyrics.Result r, boolean forceRefresh,
+                                        java.util.function.Consumer<List<String>> onPart) {
         lastError = Error.NONE;
         if (c == null) c = Img.appContext;
         if (c == null || r == null || r.lines.isEmpty()) {
@@ -313,7 +319,7 @@ final class LyricsTranslate {
         for (int idx = 0; idx < routes.size(); idx++) {
             Route rt = routes.get(idx);
             Attempt att = rt.provider == Provider.DEEPSEEK
-                    ? callInParts(rt.model, rt.apiKey, systemPrompt, title, artist, rt.effort, rt.maxTokens, r, target)
+                    ? callInParts(rt.model, rt.apiKey, systemPrompt, title, artist, rt.effort, rt.maxTokens, r, target, onPart)
                     : callModel(rt.provider, rt.model, rt.apiKey, systemPrompt, userPrompt,
                             rt.effort, rt.maxTokens, r, target, meaningfulCount);
             if (trace.length() > 0) trace.append('\n');
@@ -484,12 +490,15 @@ final class LyricsTranslate {
      * about the same number of wrong lines. Thinking off takes 6 s but had more than twice the wrong lines (8 songs).
      */
     static Attempt callInParts(String model, String apiKey, String systemPrompt, String title, String artist,
-                               String effort, int maxTokens, Lyrics.Result r, String target) {
+                               String effort, int maxTokens, Lyrics.Result r, String target,
+                               java.util.function.Consumer<List<String>> onPart) {
         long t0 = System.currentTimeMillis();
         int[] first = firstSame(r, target);
         List<List<Integer>> parts = splitParts(r, first);
         if (parts.isEmpty()) return new Attempt(null, Error.FAILED, model + " | nothing to translate");
         Attempt[] got = new Attempt[parts.size()];
+        String[] byFirst = new String[first.length];   // guarded by itself: parts finish on their own threads
+        int[] open = {parts.size()};
         Thread[] threads = new Thread[parts.size()];
         for (int p = 0; p < got.length; p++) {
             final int k = p;
@@ -499,6 +508,12 @@ final class LyricsTranslate {
                 got[k] = callModel(Provider.DEEPSEEK, model, apiKey, systemPrompt, prompt, effort, maxTokens, r, target, ask.size());
                 if (got[k].lines == null && (got[k].error == Error.NETWORK || got[k].error == Error.FAILED))
                     got[k] = callModel(Provider.DEEPSEEK, model, apiKey, systemPrompt, prompt, effort, maxTokens, r, target, ask.size());
+                synchronized (byFirst) {
+                    open[0]--;
+                    if (got[k].lines == null) return;
+                    for (int i : ask) byFirst[i] = got[k].lines.get(i);
+                    if (onPart != null && open[0] > 0) onPart.accept(spread(first, byFirst));
+                }
             }, "lyrics-part-" + p);
             threads[p].start();
         }
@@ -509,17 +524,20 @@ final class LyricsTranslate {
             return new Attempt(null, Error.FAILED, model + " | interrupted");
         }
         StringBuilder trace = new StringBuilder(model + " | " + got.length + " parts | total=" + (System.currentTimeMillis() - t0) + "ms");
-        String[] byFirst = new String[first.length];
         Attempt bad = null;
         for (int p = 0; p < got.length; p++) {
             trace.append("\n  (").append(p + 1).append(") ").append(got[p].traceLine);
-            if (got[p].lines == null) { bad = got[p]; continue; }
-            for (int i : parts.get(p)) byFirst[i] = got[p].lines.get(i);
+            if (got[p].lines == null) bad = got[p];
         }
         if (bad != null) return new Attempt(null, bad.error, trace.toString());
+        return new Attempt(spread(first, byFirst), Error.NONE, trace.toString());
+    }
+
+    /** Copies each translation to every line with the same text. */
+    private static List<String> spread(int[] first, String[] byFirst) {
         List<String> out = new ArrayList<>(first.length);
         for (int f : first) out.add(f < 0 ? null : byFirst[f]);
-        return new Attempt(out, Error.NONE, trace.toString());
+        return out;
     }
 
     static String partInstruction(List<Integer> ask, int total, int parts) {

@@ -810,6 +810,37 @@ public class PrismUiTest {
             shot(a, "m5b_lyrics_translate_on");
             tb.performClick(); idle(150);
             assertTrue("translate off again", !NowPlaying.showTrans);
+
+            // parts of a translation show as they arrive, and the line being read or sung stays where it is
+            StringBuilder lrc = new StringBuilder();
+            for (int i = 0; i < 40; i++) lrc.append(String.format(java.util.Locale.US, "[%02d:%02d.00]Line number %d of the song\n", i * 5 / 60, i * 5 % 60, i));
+            Lyrics.Result lr = Lyrics.parse(lrc.toString(), "");
+            Class<?> lc = lv.getClass();
+            java.lang.reflect.Method setM = lc.getDeclaredMethod("set", Lyrics.Result.class, String.class), partM = lc.getDeclaredMethod("showPartial", java.util.List.class),
+                    topM = lc.getDeclaredMethod("topOf", int.class), relM = lc.getDeclaredMethod("relayout");
+            java.lang.reflect.Field offF = lc.getDeclaredField("offset"), manF = lc.getDeclaredField("manual"), untilF = lc.getDeclaredField("manualUntil"), curF = lc.getDeclaredField("current");
+            for (java.lang.reflect.AccessibleObject o : new java.lang.reflect.AccessibleObject[]{setM, partM, topM, relM, offF, manF, untilF, curF}) o.setAccessible(true);
+            java.util.List<String> part = new java.util.ArrayList<>(java.util.Collections.nCopies(40, null));
+            for (int i = 0; i < 10; i++) part.set(i, "번역 " + i);
+            for (boolean following : new boolean[]{false, true}) {
+                NowPlaying.showTrans = true;
+                setM.invoke(lv, lr, ""); relM.invoke(lv);
+                Ui.Spring off = (Ui.Spring) offF.get(lv);
+                float top = (float) topM.invoke(lv, 20);
+                if (following) { curF.setInt(lv, 20); untilF.setLong(lv, 0); off.snap(top - ((View) lv).getHeight() * 0.22f); }
+                else { manF.setFloat(lv, top); untilF.setLong(lv, android.os.SystemClock.uptimeMillis() + 60_000); }
+                float y = top - off.value - manF.getFloat(lv);
+                partM.invoke(lv, part);
+                float top2 = (float) topM.invoke(lv, 20);
+                assertTrue("lines above grew", top2 > top + 10);
+                assertEquals("line stays in place, following=" + following, y, top2 - off.value - manF.getFloat(lv), 1f);
+                assertEquals(10, ((java.util.List<?>) tlF.get(lv)).stream().filter(java.util.Objects::nonNull).count());
+                assertTrue("parts are not stored in the lyrics", !Lyrics.hasTranslations(lr));
+                if (!following) { untilF.setLong(lv, 0); manF.setFloat(lv, 0); off.snap(0); ((View) lv).invalidate(); shot(a, "m5c_lyrics_partial"); }
+                partM.invoke(lv, (Object) null);
+                assertTrue("gone after a failure", ((java.util.List<?>) tlF.get(lv)).stream().allMatch(java.util.Objects::isNull));
+            }
+            NowPlaying.showTrans = false;
         } catch (Exception e) { throw new RuntimeException(e); }
         a.np.close(); idle(600);
 

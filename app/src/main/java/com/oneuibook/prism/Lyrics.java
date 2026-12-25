@@ -1230,11 +1230,12 @@ final class Lyrics {
      * and caches the result permanently in local SQLite DB; done(true) on the main thread if lines were translated.
      */
     static void translateNow(String id, Result r, Consumer<Boolean> done) {
-        translateNow(id, null, null, r, false, outcome -> { if (done != null) done.accept(outcome.ok); });
+        translateNow(id, null, null, r, false, null, outcome -> { if (done != null) done.accept(outcome.ok); });
     }
 
+    /** {@code onPart} (main thread, may be null): lines ready so far, for the screen only; r changes when the whole song is done. */
     static void translateNow(String id, String title, String artist, Result r, boolean forceRefresh,
-                             Consumer<LyricsTranslate.Outcome> done) {
+                             Consumer<List<String>> onPart, Consumer<LyricsTranslate.Outcome> done) {
         final Context ctx = Img.appContext;
         TRANSLATE_POOL.execute(() -> {
             LyricsTranslate.Outcome outcome = new LyricsTranslate.Outcome(false, LyricsTranslate.Error.FAILED);
@@ -1243,7 +1244,8 @@ final class Lyrics {
                 Result copy = new Result();
                 copy.synced = r.synced; copy.source = r.source;
                 for (Line l : r.lines) copy.lines.add(new Line(l.time, l.endTime, l.text, null, l.words));
-                outcome = LyricsTranslate.translateWithOutcome(ctx, id, title, artist, copy, forceRefresh);
+                outcome = LyricsTranslate.translateWithOutcome(ctx, id, title, artist, copy, forceRefresh,
+                        onPart == null ? null : lines -> Spotify.MAIN.post(() -> onPart.accept(lines)));
                 if (outcome.ok) {
                     final Result tr = copy;
                     Spotify.MAIN.post(() -> {

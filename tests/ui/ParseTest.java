@@ -690,6 +690,7 @@ public class ParseTest {
         }
         Lyrics.Result r = Lyrics.parse(lrc.toString(), "");
         java.util.Set<Integer> asked = java.util.Collections.synchronizedSet(new java.util.TreeSet<>());
+        List<List<String>> shown = java.util.Collections.synchronizedList(new ArrayList<>());
         java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger(), failed = new java.util.concurrent.atomic.AtomicInteger();
         LyricsTranslate.testTransport = (url, key, json) -> {
             calls.incrementAndGet();
@@ -704,7 +705,14 @@ public class ParseTest {
                     .put(new JSONObject().put("message", new JSONObject().put("content", content)))).toString());
         };
         try {
-            List<String> out = LyricsTranslate.callInParts("deepseek-flash", "k", "s", "T", "A", "low", 100, r, "ko").lines;
+            List<String> out = LyricsTranslate.callInParts("deepseek-flash", "k", "s", "T", "A", "low", 100, r, "ko", shown::add).lines;
+            assertEquals("each part but the last is handed on", 3, shown.size());
+            int before = 0;
+            for (List<String> s : shown) {
+                assertEquals(50, s.size());
+                int n = 0; for (int i = 0; i < 50; i++) if (s.get(i) != null) { n++; assertEquals(out.get(i), s.get(i)); }
+                assertTrue("grows, not complete yet", n > before && n < 49); before = n;
+            }
             assertEquals("45 distinct lines in 4 parts, one retried", 5, calls.get());
             assertEquals(45, asked.size());
             assertEquals("번역 0", out.get(0));

@@ -1698,15 +1698,17 @@ final class NowPlaying extends FrameLayout {
         String artist = (tr != null && java.util.Objects.equals(tr.id, id)) ? tr.artist : null;
         translating = true;
         syncTransBtn();
-        Lyrics.translateNow(id, title, artist, r, forceRefresh, outcome -> {
+        Lyrics.translateNow(id, title, artist, r, forceRefresh, lines -> {
+            if (translating && lyrics.result() == r) lyrics.showPartial(lines);
+        }, outcome -> {
             boolean same = lyrics.result() == r;
             if (!same) return;
             translating = false;
-            if (outcome.ok) lyrics.relayout();
-            else if (tapped) {
+            if (!outcome.ok && tapped) {
                 if (!forceRefresh) showTrans = false;
                 showTranslateFailure(outcome);
             }
+            lyrics.showPartial(null);   // the finished lines are in r now; after a failure the parts go away again
             syncTransBtn();
         });
     }
@@ -2930,6 +2932,7 @@ final class NowPlaying extends FrameLayout {
         private int current = -1;
         private final Ui.Spring offset = new Ui.Spring(160f, 0.9f, 0.5f);
         private float manual;
+        private float flingShift;   // lines that grew above the screen since the fling started
         private long manualUntil;
         private float lastY, startY;
         private final Paint fade = new Paint();
@@ -2976,11 +2979,44 @@ final class NowPlaying extends FrameLayout {
 
         Lyrics.Result result() { return res; }
 
+        /** Translated lines of a song still being translated (null where open): shown, never stored. */
+        private List<String> partial;
+
+        void showPartial(List<String> lines) {
+            partial = lines;
+            relayout();
+        }
+
+        private String transOf(int i) {
+            String p = partial != null && i < partial.size() ? partial.get(i) : null;
+            return p != null ? p : res.lines.get(i).trans;
+        }
+
+        private float topOf(int line) {
+            float y = 0;
+            for (int i = 0; i < line && i < layouts.size(); i++) y += blockHeight(i) + gap;
+            return y;
+        }
+
         /** Translation lines switched on/off or filled in: lay the lines out again and keep the current one in place. */
         void relayout() {
+            boolean following = current >= 0 && SystemClock.uptimeMillis() > manualUntil;
+            boolean laid = res != null && layouts.size() == res.lines.size() && !layouts.isEmpty();
+            int anchor = 0;
+            if (laid) {
+                if (following) anchor = Math.min(current, layouts.size() - 1);
+                else {   // the first line on screen
+                    float y = -offset.value - manual + Ui.dpf(16);
+                    while (anchor < layouts.size() - 1 && y + blockHeight(anchor) <= 0) y += blockHeight(anchor++) + gap;
+                }
+            }
+            float before = laid ? topOf(anchor) : 0;
             laidW = -1;
             ensureLayouts();
-            if (current >= 0 && SystemClock.uptimeMillis() > manualUntil) offset.snap(targetOffset());
+            float moved = laid ? topOf(anchor) - before : 0;
+            if (!laid) { if (following) offset.snap(targetOffset()); }
+            else if (following) { offset.value += moved; offset.target += moved; offset.to(targetOffset()); }
+            else { manual += moved; flingShift += moved; }
             invalidate();
         }
 
@@ -3004,6 +3040,7 @@ final class NowPlaying extends FrameLayout {
             trackId = null;
             fling.forceFinished(true);
             res = r;
+            partial = null;
             message = msg;
             laidW = -1;
             current = -1;
@@ -3068,11 +3105,12 @@ final class NowPlaying extends FrameLayout {
             layouts.clear();
             transLayouts.clear();
             boolean showKoTrans = showTrans;
-            for (Lyrics.Line l : res.lines) {
-                String s = l.text.isEmpty() ? "♪" : l.text;
+            for (int i = 0; i < res.lines.size(); i++) {
+                Lyrics.Line l = res.lines.get(i);
+                String s = l.text.isEmpty() ? "♪" : l.text, tr = transOf(i);
                 layouts.add(StaticLayout.Builder.obtain(s, 0, s.length(), tp, w).setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0, 1.05f).build());
-                if (showKoTrans && l.trans != null && !l.trans.isEmpty()) {
-                    transLayouts.add(StaticLayout.Builder.obtain(l.trans, 0, l.trans.length(), transTp, w).setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0, 1.05f).build());
+                if (showKoTrans && tr != null && !tr.isEmpty()) {
+                    transLayouts.add(StaticLayout.Builder.obtain(tr, 0, tr.length(), transTp, w).setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0, 1.05f).build());
                 } else {
                     transLayouts.add(null);
                 }
@@ -3114,7 +3152,7 @@ final class NowPlaying extends FrameLayout {
             boolean flinging = fling.computeScrollOffset();
             if (flinging) {
                 FrameStats.scrolled();
-                manual = fling.getCurrY();
+                manual = fling.getCurrY() + flingShift;
                 manualUntil = SystemClock.uptimeMillis() + 3000;
             }
             int sc = c.saveLayer(0, 0, getWidth(), getHeight(), null);
@@ -3246,6 +3284,7 @@ final class NowPlaying extends FrameLayout {
                             for (int i = 0; i < layouts.size(); i++) total += blockHeight(i) + gap;
                             int min = (int) (-offset.value - Ui.dpf(16));
                             int max = (int) Math.max(min, total - offset.value - getHeight() * 0.3f);
+                            flingShift = 0;
                             fling.fling(0, (int) manual, 0, (int) vy, 0, 0, min, max);
                             manualUntil = SystemClock.uptimeMillis() + 3000;
                             postInvalidateOnAnimation();
