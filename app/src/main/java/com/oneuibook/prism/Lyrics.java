@@ -120,6 +120,14 @@ final class Lyrics {
         settingsChanged();
     }
 
+    /** Clears only the permanent LLM translation SQLite DB (keeps raw synced lyrics cache intact). */
+    static void clearTranslationCache(Context c) {
+        Context ctx = c != null ? c : Img.appContext;
+        if (ctx != null) LyricsTranslateDb.clearAll(ctx);
+        synchronized (CACHE) { CACHE.clear(); generation++; }
+        settingsChanged();
+    }
+
     /** Tells an open lyrics pane to reload (lyrics on/off, providers, translation, Namuwiki). */
     static void settingsChanged() {
         Runnable r = onCleared;
@@ -162,6 +170,8 @@ final class Lyrics {
     private static final long MISSING_TTL_MS = 10 * 60_000L;
     private static final Map<String, List<Consumer<Result>>> PENDING = new HashMap<>();
     private static final java.util.concurrent.ExecutorService POOL = java.util.concurrent.Executors.newFixedThreadPool(3);
+    /** Dedicated executor so LLM translation never stalls behind lyric-provider prefetch queues. */
+    private static final java.util.concurrent.ExecutorService TRANSLATE_POOL = java.util.concurrent.Executors.newFixedThreadPool(2);
     private static final Pattern TAG = Pattern.compile("\\[(\\d+):(\\d+)(?:[.:](\\d+))?]");
     private static final Pattern OFFSET_TAG = Pattern.compile("\\[offset:([+-]?\\d+)]", Pattern.CASE_INSENSITIVE);
     private static final Pattern ELRC_WORD = Pattern.compile("<(\\d+):(\\d+)(?:[.:](\\d+))?>([^<]*)");
@@ -384,9 +394,12 @@ final class Lyrics {
         String namuTitle = t.name == null ? "" : t.name.trim();
         String namuClean = cleanTitle(namuTitle);
         if (r == null) {
-            // lyrics are matched by length: a stand-in length (the listing gave none) picks another version's
-            // lyrics — e.g. a 3:30 cut for a 4:10 song — so wait for the player's real length first
-            t = withKnownDuration(t);
+            // Fast path: YouTube Music / SimpMusic videoId lookups don't need duration at all, so don't stall
+            // waiting for player duration before trying them.
+            String ytmVid = ytmVideoId(t);
+            boolean canFastVideoId = !ytmVid.isEmpty() && PRIORITY_AUTO.equals(prio)
+                    && (isProviderEnabled(ctx, SRC_YTM) || isProviderEnabled(ctx, SRC_SIMPMUSIC));
+            if (!canFastVideoId) t = withKnownDuration(t);
             if (SRC_NAMU.equals(prio)) {
                 // Namuwiki asked first: its lyrics / translations win when they belong to this song
                 NamuMatch nm = fetchNamuwiki(namuArtist, namuTitle, namuClean);
@@ -422,9 +435,10 @@ final class Lyrics {
         if (r != null && !wantKoSub && r.transEngine == null) {
             for (Line l : r.lines) l.trans = null;   // r is this lookup's own copy (fresh or read from disk)
         }
-        // machine translation runs only from the translate button (translateNow)
-        // only results made under the current settings reach the disk cache
+        // only raw lyrics (+ native subtitle tracks) go to the volatile disk cache; LLM translations live permanently in SQLite
         if (dirty && r != null && gen == generation) writeDisk(t.id, r);
+        // hydrate any permanently cached Groq translation from local SQLite DB (0 ms, offline)
+        if (r != null) LyricsTranslate.applyCached(ctx, t.id, r);
         return r;
     }
 
@@ -434,7 +448,7 @@ final class Lyrics {
      */
     static Player.Track withKnownDuration(Player.Track t) {
         if (t == null || !t.durationGuessed) return t;
-        long until = System.currentTimeMillis() + 12_000L;
+        long until = System.currentTimeMillis() + 3_500L;
         long real = 0;
         while (System.currentTimeMillis() < until) {
             Player.Track now = Player.track;
@@ -702,7 +716,8 @@ final class Lyrics {
                 }
             }
         }
-        if (wantKoSub && !hasTranslations(anchor) && needsKoreanTranslation(anchor)
+        // Skip extra QQ Music China-server round-trip when the user already has an LLM translation key configured
+        if (wantKoSub && !LyricsTranslate.hasKey(c) && !hasTranslations(anchor) && needsKoreanTranslation(anchor)
                 && isProviderEnabled(c, SRC_QQ) && !SRC_QQ.equals(skip)) {
             Result qq = lookupQqMusic(artist, name, clean, durMs, true);
             if (qq != null && qq.synced && hasTranslations(qq)) {
@@ -751,6 +766,12 @@ final class Lyrics {
                     plainFallback = r;
                 }
             }
+        }
+
+        // Duration-matched providers below need a real track duration if the listing only gave a guess
+        if (t.durationGuessed) {
+            t = withKnownDuration(t);
+            durSec = t.duration / 1000L;
         }
 
         // 1) LRCLIB
@@ -1205,31 +1226,34 @@ final class Lyrics {
     }
 
     /**
-     * Translate button (mod): machine-translates r (the cached result of track id) in place with the engine chosen
-     * in settings and stores it on disk; done(true) on the main thread if lines were translated.
+     * Translate button (mod): translates r in full song context via Groq (GPT-OSS 120B primary, Qwen 3.8 27B fallback)
+     * and caches the result permanently in local SQLite DB; done(true) on the main thread if lines were translated.
      */
     static void translateNow(String id, Result r, Consumer<Boolean> done) {
+        translateNow(id, null, null, r, false, outcome -> { if (done != null) done.accept(outcome.ok); });
+    }
+
+    static void translateNow(String id, String title, String artist, Result r, boolean forceRefresh,
+                             Consumer<LyricsTranslate.Outcome> done) {
         final Context ctx = Img.appContext;
-        final int gen = generation;
-        POOL.execute(() -> {
-            boolean ok = false;
+        TRANSLATE_POOL.execute(() -> {
+            LyricsTranslate.Outcome outcome = new LyricsTranslate.Outcome(false, LyricsTranslate.Error.FAILED);
             try {
                 // translate a copy, so the lyrics on screen never see half-filled lines
                 Result copy = new Result();
                 copy.synced = r.synced; copy.source = r.source;
                 for (Line l : r.lines) copy.lines.add(new Line(l.time, l.endTime, l.text, null, l.words));
-                if (LyricsTranslate.translate(ctx, copy)) {
-                    ok = true;
+                outcome = LyricsTranslate.translateWithOutcome(ctx, id, title, artist, copy, forceRefresh);
+                if (outcome.ok) {
                     final Result tr = copy;
                     Spotify.MAIN.post(() -> {
                         for (int i = 0; i < r.lines.size() && i < tr.lines.size(); i++) r.lines.get(i).trans = tr.lines.get(i).trans;
                         r.transEngine = tr.transEngine;
                     });
-                    if (gen == generation && id != null) writeDisk(id, copy);
                 }
             } catch (Throwable ignored) {}
-            final boolean res = ok;
-            Spotify.MAIN.post(() -> done.accept(res));
+            final LyricsTranslate.Outcome res = outcome;
+            Spotify.MAIN.post(() -> { if (done != null) done.accept(res); });
         });
     }
 
@@ -1241,7 +1265,7 @@ final class Lyrics {
         int foreign = 0;
         for (Line l : r.lines) {
             String t = l.text == null ? "" : l.text.trim();
-            if (t.length() >= 2 && !LyricsTranslate.alreadyIn(t, target)) foreign++;
+            if (t.length() >= 2 && LyricsTranslate.hasLetters(t) && !LyricsTranslate.alreadyIn(t, target)) foreign++;
         }
         return foreign >= 2;
     }
@@ -1962,8 +1986,10 @@ final class Lyrics {
             Result r = new Result();
             r.synced = o.optBoolean("synced", false);
             r.source = o.optString("src", "");
-            String te = o.optString("te", "");
-            r.transEngine = te.isEmpty() ? null : te;
+            // Pre-v315 cache files could contain old ML Kit / cloud MT lines tagged with "te"; discard them so
+            // permanent Groq translations come exclusively from LyricsTranslateDb.
+            boolean legacyMt = !o.optString("te", "").isEmpty();
+            r.transEngine = null;
             JSONArray la = o.optJSONArray("lines");
             if (la == null) return null;
             for (int i = 0; i < la.length(); i++) {
@@ -1977,7 +2003,7 @@ final class Lyrics {
                         words.add(new Word(wo.optLong("s"), wo.optLong("d"), wo.optString("t")));
                     }
                 }
-                String tr = lo.optString("tr", null);
+                String tr = legacyMt ? null : lo.optString("tr", null);
                 r.lines.add(new Line(lo.optLong("t"), lo.optLong("e"), lo.optString("x"), (tr == null || tr.isEmpty()) ? null : tr, words));
             }
             return r.lines.isEmpty() ? null : r;

@@ -1014,35 +1014,21 @@ final class Settings {
             content.addView(Widgets.caption(m, m.getString(R.string.mxm_key_note)));
             content.addView(Widgets.caption(m, m.getString(R.string.lyrics_namuwiki_note)));
 
-            // machine translation (off by default)
+            // whole-song LLM lyrics translation (DeepSeek V4.1-Flash primary + Groq Qwen 3.8 27B / GPT-OSS fallback + SQLite cache)
             Widgets.Group mg = new Widgets.Group(m, m.getString(R.string.mt_group));
-            String eng = LyricsTranslate.engine(m);
-            mg.row(Icons.GLOBE, Ui.ACCENT, m.getString(R.string.mt_engine), LyricsTranslate.engineName(m, eng), true, v -> pickEngine());
-            if (LyricsTranslate.DEEPL.equals(eng))
-                mg.row(Icons.LINK, Ui.ACCENT, "DeepL " + m.getString(R.string.mt_key), keyState(LyricsTranslate.KEY_DEEPL), true,
-                        v -> editSecret("DeepL " + m.getString(R.string.mt_key), m.getString(R.string.mt_key_help_deepl), LyricsTranslate.KEY_DEEPL));
-            if (LyricsTranslate.GOOGLE.equals(eng))
-                mg.row(Icons.LINK, Ui.ACCENT, "Google " + m.getString(R.string.mt_key), keyState(LyricsTranslate.KEY_GOOGLE), true,
-                        v -> editSecret("Google " + m.getString(R.string.mt_key), m.getString(R.string.mt_key_help_google), LyricsTranslate.KEY_GOOGLE));
-            if (LyricsTranslate.PAPAGO.equals(eng)) {
-                mg.row(Icons.LINK, Ui.ACCENT, "Papago Client ID", keyState(LyricsTranslate.KEY_PAPAGO_ID), true,
-                        v -> editSecret("Papago Client ID", m.getString(R.string.mt_key_help_papago), LyricsTranslate.KEY_PAPAGO_ID));
-                mg.row(Icons.LINK, Ui.ACCENT, "Papago Client Secret", keyState(LyricsTranslate.KEY_PAPAGO_SECRET), true,
-                        v -> editSecret("Papago Client Secret", m.getString(R.string.mt_key_help_papago), LyricsTranslate.KEY_PAPAGO_SECRET));
-            }
-            if (LyricsTranslate.MLKIT.equals(eng)) {
-                toggleRow(mg, Icons.DOWNLOAD, m.getString(R.string.mt_mlkit_wifi), MlKitTranslate.PREF_WIFI_ONLY, true, null);
-                View modelsRow = mg.row(Icons.CLOSE, Ui.ACCENT, m.getString(R.string.mt_mlkit_models), m.getString(R.string.loading), true, v -> deleteModels());
-                MlKitTranslate.downloaded(m, langs -> {
-                    Object tv = modelsRow.getTag();
-                    if (tv instanceof TextView) ((TextView) tv).setText(langs.isEmpty() ? m.getString(R.string.not_set) : MlKitTranslate.names(m, langs));
-                });
-            }
+            String dsSub = LyricsTranslate.hasDeepSeekKey(m) ? m.getString(R.string.key_set) : m.getString(R.string.not_set);
+            mg.row(Icons.LINK, Ui.ACCENT, m.getString(R.string.mt_deepseek_key), dsSub, true,
+                    v -> editDeepSeekKey());
+            String gqSub = LyricsTranslate.hasGroqKey(m) ? m.getString(R.string.key_set) : m.getString(R.string.not_set);
+            mg.row(Icons.LINK, Ui.ACCENT, m.getString(R.string.mt_groq_key), gqSub, true,
+                    v -> editGroqKey());
+            int cachedSongs = LyricsTranslateDb.count(m);
+            String cacheLabel = cachedSongs > 0 ? m.getString(R.string.mt_cache_count, cachedSongs) : m.getString(R.string.mt_cache_empty);
+            mg.row(Icons.STORAGE, Ui.ACCENT, m.getString(R.string.mt_cache), cacheLabel, cachedSongs > 0, v -> {
+                if (LyricsTranslateDb.count(m) <= 0) return;
+                clearTranslationCacheDialog();
+            });
             content.addView(mg, Widgets.MW);
-            if (LyricsTranslate.MLKIT.equals(eng))
-                content.addView(Widgets.caption(m, m.getString(R.string.mt_mlkit_note)));
-            if (LyricsTranslate.DEVICE.equals(eng) && !LyricsTranslate.deviceAvailable(m))
-                content.addView(Widgets.caption(m, m.getString(R.string.mt_device_unavailable)));
             content.addView(Widgets.caption(m, m.getString(R.string.mt_note)));
 
             Widgets.Group cg = new Widgets.Group(m, null);
@@ -1079,33 +1065,90 @@ final class Settings {
                     .show();
         }
 
-        private void pickEngine() {
+        private void editDeepSeekKey() {
             MainActivity m = main;
-            String[] names = new String[LyricsTranslate.ENGINES.length];
-            for (int i = 0; i < names.length; i++) names[i] = LyricsTranslate.engineName(m, LyricsTranslate.ENGINES[i]);
-            int cur = Math.max(0, java.util.Arrays.asList(LyricsTranslate.ENGINES).indexOf(LyricsTranslate.engine(m)));
+            EditText e = new EditText(m);
+            e.setSingleLine(true);
+            e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            e.setHint(LyricsTranslate.hasDeepSeekKey(m) ? m.getString(R.string.key_set) : "sk-...");
+            LinearLayout box = new LinearLayout(m);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(Ui.dp(22), Ui.dp(8), Ui.dp(22), 0);
+            box.addView(e);
+            TextView link = new TextView(m);
+            link.setText(R.string.mt_deepseek_get_key);
+            link.setTextColor(Ui.ACCENT);
+            link.setTextSize(13f);
+            link.setPadding(0, Ui.dp(10), 0, Ui.dp(4));
+            link.setOnClickListener(v -> {
+                try { m.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(LyricsTranslate.DEEPSEEK_KEYS_URL))); } catch (Throwable ignored) {}
+            });
+            box.addView(link);
             new AlertDialog.Builder(m)
-                    .setTitle(R.string.mt_engine)
-                    .setSingleChoiceItems(names, cur, (d, w) -> {
-                        MainActivity.prefs(m).edit().putString(LyricsTranslate.PREF_ENGINE, LyricsTranslate.ENGINES[w]).apply();
-                        d.dismiss();
-                        Lyrics.clearCache(m);
+                    .setTitle(R.string.mt_deepseek_key)
+                    .setMessage(R.string.mt_key_help_deepseek)
+                    .setView(box)
+                    .setPositiveButton(R.string.save, (d, w) -> {
+                        String v = e.getText().toString().trim();
+                        if (v.isEmpty()) return;
+                        LyricsTranslate.saveDeepSeekKey(m, v);
+                        rebuild();
+                    })
+                    .setNeutralButton(R.string.key_remove, (d, w) -> {
+                        LyricsTranslate.removeDeepSeekKey(m);
                         rebuild();
                     })
                     .setNegativeButton(R.string.cancel, null)
                     .show();
         }
 
-        /** ML Kit translation models: delete the downloaded ones (they come back on the next translation). */
-        private void deleteModels() {
+        private void editGroqKey() {
+            MainActivity m = main;
+            EditText e = new EditText(m);
+            e.setSingleLine(true);
+            e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            e.setHint(LyricsTranslate.hasGroqKey(m) ? m.getString(R.string.key_set) : "gsk_...");
+            LinearLayout box = new LinearLayout(m);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(Ui.dp(22), Ui.dp(8), Ui.dp(22), 0);
+            box.addView(e);
+            TextView link = new TextView(m);
+            link.setText(R.string.mt_groq_get_key);
+            link.setTextColor(Ui.ACCENT);
+            link.setTextSize(13f);
+            link.setPadding(0, Ui.dp(10), 0, Ui.dp(4));
+            link.setOnClickListener(v -> {
+                try { m.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(LyricsTranslate.GROQ_KEYS_URL))); } catch (Throwable ignored) {}
+            });
+            box.addView(link);
+            new AlertDialog.Builder(m)
+                    .setTitle(R.string.mt_groq_key)
+                    .setMessage(R.string.mt_key_help_groq)
+                    .setView(box)
+                    .setPositiveButton(R.string.save, (d, w) -> {
+                        String v = e.getText().toString().trim();
+                        if (v.isEmpty()) return;
+                        LyricsTranslate.saveGroqKey(m, v);
+                        rebuild();
+                    })
+                    .setNeutralButton(R.string.key_remove, (d, w) -> {
+                        LyricsTranslate.removeGroqKey(m);
+                        rebuild();
+                    })
+                    .setNegativeButton(R.string.cancel, null)
+                    .show();
+        }
+
+        private void clearTranslationCacheDialog() {
             MainActivity m = main;
             new AlertDialog.Builder(m)
-                    .setTitle(R.string.mt_mlkit_models)
-                    .setMessage(R.string.mt_mlkit_delete_msg)
-                    .setPositiveButton(R.string.mt_mlkit_delete, (d, w) -> MlKitTranslate.deleteAll(m, () -> {
+                    .setTitle(R.string.mt_cache)
+                    .setMessage(R.string.mt_cache_clear_msg)
+                    .setPositiveButton(R.string.mt_cache_clear, (d, w) -> {
+                        Lyrics.clearTranslationCache(m);
                         Toast.makeText(m, R.string.cleared, Toast.LENGTH_SHORT).show();
                         rebuild();
-                    }))
+                    })
                     .setNegativeButton(R.string.cancel, null)
                     .show();
         }

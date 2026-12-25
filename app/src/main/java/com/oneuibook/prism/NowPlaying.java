@@ -1666,32 +1666,137 @@ final class NowPlaying extends FrameLayout {
         syncTransBtn();
     }
 
-    /** The lyrics have no translation of their own: machine-translate them (button, or a new song while it's on). */
+    /** The lyrics have no translation yet: load from local DB cache or translate the whole song via Groq. */
     private void translateIfNeeded(boolean tapped) {
+        translateIfNeeded(tapped, false);
+    }
+
+    private void translateIfNeeded(boolean tapped, boolean forceRefresh) {
         Lyrics.Result r = lyrics.result();
         String id = lyrics.trackId;
-        if (r == null || id == null || Lyrics.hasTranslations(r)) return;
+        if (r == null || id == null) return;
+        if (!forceRefresh && Lyrics.hasTranslations(r)) return;
+        if (!forceRefresh && LyricsTranslate.applyCached(getContext(), id, r)) {
+            lyrics.relayout();
+            syncTransBtn();
+            return;
+        }
+        if (!LyricsTranslate.hasKey(getContext())) {
+            showTrans = false;
+            syncTransBtn();
+            if (tapped) {
+                promptGroqKey(() -> {
+                    showTrans = true;
+                    syncTransBtn();
+                    translateIfNeeded(true, forceRefresh);
+                });
+            }
+            return;
+        }
+        Player.Track tr = Player.track;
+        String title = (tr != null && java.util.Objects.equals(tr.id, id)) ? tr.name : null;
+        String artist = (tr != null && java.util.Objects.equals(tr.id, id)) ? tr.artist : null;
         translating = true;
         syncTransBtn();
-        Lyrics.translateNow(id, r, ok -> {
-            translating = false;
+        Lyrics.translateNow(id, title, artist, r, forceRefresh, outcome -> {
             boolean same = lyrics.result() == r;
-            if (ok && same) lyrics.relayout();
-            if (!ok && tapped && same) {
-                showTrans = false;
-                android.widget.Toast.makeText(getContext(), translateFailure(), android.widget.Toast.LENGTH_LONG).show();
+            if (!same) return;
+            translating = false;
+            if (outcome.ok) lyrics.relayout();
+            else if (tapped) {
+                if (!forceRefresh) showTrans = false;
+                showTranslateFailure(outcome);
             }
             syncTransBtn();
         });
     }
 
-    private String translateFailure() {
+    private void promptGroqKey(Runnable onSaved) {
         Context c = getContext();
-        String e = LyricsTranslate.engine(c);
-        if (!LyricsTranslate.ready(c, e))
-            return c.getString(LyricsTranslate.DEVICE.equals(e) ? R.string.mt_device_unavailable : R.string.mt_need_key);
-        if (LyricsTranslate.MLKIT.equals(e) && MlKitTranslate.wifiOnly(c) && !MlKitTranslate.onWifi(c)) return c.getString(R.string.mt_need_wifi);
-        return c.getString(R.string.mt_failed);
+        android.widget.EditText e = new android.widget.EditText(c);
+        e.setSingleLine(true);
+        e.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        e.setHint("sk-... / gsk_...");
+        LinearLayout box = new LinearLayout(c);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(22), Ui.dp(8), Ui.dp(22), 0);
+        box.addView(e);
+        TextView link = new TextView(c);
+        link.setText(R.string.mt_deepseek_get_key);
+        link.setTextColor(Ui.ACCENT);
+        link.setTextSize(13f);
+        link.setPadding(0, Ui.dp(10), 0, Ui.dp(4));
+        link.setOnClickListener(v -> {
+            try {
+                c.startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(LyricsTranslate.DEEPSEEK_KEYS_URL)));
+            } catch (Throwable ignored) {}
+        });
+        box.addView(link);
+        new android.app.AlertDialog.Builder(c)
+                .setTitle(R.string.mt_deepseek_key)
+                .setMessage(R.string.mt_key_help_deepseek)
+                .setView(box)
+                .setPositiveButton(R.string.mt_save_and_translate, (d, w) -> {
+                    String v = e.getText().toString().trim();
+                    if (v.isEmpty()) return;
+                    LyricsTranslate.saveKey(c, v);
+                    if (onSaved != null) onSaved.run();
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    private void showTranslateFailure(LyricsTranslate.Outcome outcome) {
+        Context c = getContext();
+        String msg = translateFailure(outcome.error);
+        String trace = outcome.trace;
+        if (trace == null || trace.isEmpty()) {
+            android.widget.Toast.makeText(c, msg, android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        new android.app.AlertDialog.Builder(c)
+                .setTitle(R.string.lyr_trans_diag)
+                .setMessage(msg + "\n\n" + trace)
+                .setPositiveButton(android.R.string.ok, null)
+                .setNeutralButton(R.string.diag_copy, (d, w) -> {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) {
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("translate_diag", trace));
+                        android.widget.Toast.makeText(c, R.string.diag_copied, android.widget.Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .show();
+    }
+
+    private void showTranslateDiagDialog() {
+        Context c = getContext();
+        String trace = LyricsTranslate.lastTrace();
+        if (trace == null || trace.isEmpty()) return;
+        new android.app.AlertDialog.Builder(c)
+                .setTitle(R.string.lyr_trans_diag)
+                .setMessage(trace)
+                .setPositiveButton(android.R.string.ok, null)
+                .setNeutralButton(R.string.diag_copy, (d, w) -> {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager) c.getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) {
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("translate_diag", trace));
+                        android.widget.Toast.makeText(c, R.string.diag_copied, android.widget.Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .show();
+    }
+
+    private String translateFailure(LyricsTranslate.Error err) {
+        Context c = getContext();
+        switch (err == null ? LyricsTranslate.Error.FAILED : err) {
+            case NO_KEY: return c.getString(R.string.mt_need_key);
+            case INVALID_KEY: return c.getString(R.string.mt_invalid_key);
+            case RATE_LIMITED: return c.getString(R.string.mt_rate_limited);
+            case NETWORK: return c.getString(R.string.mt_network_error);
+            default: return c.getString(R.string.mt_failed);
+        }
     }
 
     private void loadLyrics() {
@@ -1707,10 +1812,12 @@ final class NowPlaying extends FrameLayout {
             // dropped the result and left the pane on "loading" for good
             Player.Track now = Player.track;
             if (now == null || t == null || !java.util.Objects.equals(t.id, now.id)) return;
+            // Never fire an unprompted LLM API request on track change: if this track has no cached/native
+            // translation yet, reset showTrans so translation only runs when the user taps the Translate button.
+            if (showTrans && (r == null || !Lyrics.hasTranslations(r))) showTrans = false;
             lyrics.set(r, getContext().getString(R.string.no_lyrics));
             lyrics.trackId = t.id;
             syncTransBtn();
-            if (showTrans) translateIfNeeded(false);
             tick();
         });
     }
@@ -2102,8 +2209,19 @@ final class NowPlaying extends FrameLayout {
             Lyrics.Result lr = lyrics.result();
             if (lr != null && lr.source != null && !lr.source.isEmpty()) {
                 String src = c.getString(R.string.lyrics_from, lr.source);
+                if (lr.transEngine != null && !lr.transEngine.isEmpty()) src += " · " + lr.transEngine;
                 if (!Lyrics.hasOwnOffset(c, t.id) && curOff != 0) src += " · " + c.getString(R.string.lyrics_source_usual, String.format(java.util.Locale.US, "%+.2fs", curOff / 1000f));
                 e.add(new GlassMenu.Entry(src, Icons.INFO, false, () -> {}));
+            }
+            if (lr != null && !translating && Lyrics.translatable(c, lr) && Lyrics.hasTranslations(lr)) {
+                e.add(new GlassMenu.Entry(c.getString(R.string.lyr_retranslate), Icons.GLOBE, false, () -> {
+                    showTrans = true;
+                    syncTransBtn();
+                    translateIfNeeded(true, true);
+                }));
+            }
+            if (!LyricsTranslate.lastTrace().isEmpty()) {
+                e.add(new GlassMenu.Entry(c.getString(R.string.lyr_trans_diag), Icons.INFO, false, this::showTranslateDiagDialog));
             }
             e.add(new GlassMenu.Entry(c.getString(R.string.lyrics_sync_offset) + " -0.25s (" + String.format(java.util.Locale.US, "%+.2fs", curOff / 1000f) + ")", Icons.CLOCK, false, () -> {
                 Lyrics.setSyncOffsetMs(c, t.id, curOff - 250L);

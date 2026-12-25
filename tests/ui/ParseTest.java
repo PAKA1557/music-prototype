@@ -644,4 +644,97 @@ public class ParseTest {
         RadioDigging.correctScene(p, radio);
         assertEquals(RadioDigging.Scene.WESTERN_GLOBAL, p.scene);
     }
+
+    @Test public void groqContextTranslationParsesAndRedistributesToTimestamps() {
+        Lyrics.Result r = Lyrics.parse(
+                "[00:05.00]I remember when you said\n"
+                + "[00:08.50]that you would never let me go\n"
+                + "[00:12.00]이미 한국어인 가사\n"
+                + "[00:22.00]Even if the sky falls down", "");
+        String prompt = LyricsTranslate.buildUserPrompt("Skyline", "Nova", "ko", r);
+        assertTrue("includes title and artist", prompt.contains("Song: Skyline — Nova"));
+        assertTrue("includes numbered timestamps", prompt.contains("[0] (00:05) I remember when you said"));
+        assertTrue("marks stanza pause", prompt.contains("\n\n[3] (00:22) Even if the sky falls down"));
+
+        String raw = "<think>group 0+1 together</think>\n```json\n"
+                + "{\"lines\":["
+                + "{\"i\":0,\"t\":\"네가 했던 그 말을 기억해\"},"
+                + "{\"i\":1,\"t\":\"절대 날 놓지 않겠다던\"},"
+                + "{\"i\":2,\"t\":\"이미 한국어인 가사\"},"
+                + "{\"i\":3,\"t\":\"하늘이 무너져 내려도\"}"
+                + "]}\n```";
+        List<String> parsed = LyricsTranslate.parseResponse(raw, r, "ko");
+        assertNotNull(parsed);
+        assertEquals(4, parsed.size());
+        assertEquals("네가 했던 그 말을 기억해", parsed.get(0));
+        assertEquals("절대 날 놓지 않겠다던", parsed.get(1));
+        assertNull("already-Korean line left null", parsed.get(2));
+        assertEquals("하늘이 무너져 내려도", parsed.get(3));
+    }
+
+    @Test public void groqFallsBackToQwenAndCachesPermanentlyInSqlite() throws Exception {
+        android.content.Context ctx = org.robolectric.RuntimeEnvironment.getApplication();
+        LyricsTranslateDb.resetForTests();
+        LyricsTranslateDb.clearAll(ctx);
+        LyricsTranslate.saveKey(ctx, "gsk_unit_test_key");
+
+        Lyrics.Result r = Lyrics.parse(
+                "[00:01.00]Hold my hand tonight\n"
+                + "[00:04.00]We can chase the morning light\n"
+                + "[00:07.00]Never looking back again\n"
+                + "[00:10.00]Until the stars fade out", "");
+
+        List<String> calledModels = new ArrayList<>();
+        LyricsTranslate.testTransport = (url, apiKey, requestJson) -> {
+            assertEquals("gsk_unit_test_key", apiKey);
+            JSONObject req = new JSONObject(requestJson);
+            String model = req.getString("model");
+            calledModels.add(model);
+            if (LyricsTranslate.MODEL_PRIMARY.equals(model)) {
+                return new LyricsTranslate.HttpReply(429, "{\"error\":{\"message\":\"rate limit\"}}");
+            }
+            String content = "{\"lines\":["
+                    + "{\"i\":0,\"t\":\"오늘 밤 내 손을 잡아줘\"},"
+                    + "{\"i\":1,\"t\":\"아침 빛을 쫓아갈 수 있어\"},"
+                    + "{\"i\":2,\"t\":\"다시는 뒤돌아보지 않고\"},"
+                    + "{\"i\":3,\"t\":\"별빛이 사그라질 때까지\"}]}";
+            String reply = new JSONObject().put("choices", new org.json.JSONArray()
+                    .put(new JSONObject().put("message", new JSONObject().put("content", content)))).toString();
+            return new LyricsTranslate.HttpReply(200, reply);
+        };
+        try {
+            assertTrue("fallback succeeds", LyricsTranslate.translate(ctx, "track-A", "Dawn", "Echo", r, false));
+            assertEquals(2, calledModels.size());
+            assertEquals(LyricsTranslate.MODEL_PRIMARY, calledModels.get(0));
+            assertEquals(LyricsTranslate.MODEL_FALLBACK, calledModels.get(1));
+            assertEquals(LyricsTranslate.LABEL_FALLBACK, r.transEngine);
+            assertEquals("오늘 밤 내 손을 잡아줘", r.lines.get(0).trans);
+            assertEquals(1, LyricsTranslateDb.count(ctx));
+
+            // Second call on a different trackId with identical lyrics hits SQLite cache with 0 API calls
+            Lyrics.Result r2 = Lyrics.parse(
+                    "[00:01.00]Hold my hand tonight\n"
+                    + "[00:04.00]We can chase the morning light\n"
+                    + "[00:07.00]Never looking back again\n"
+                    + "[00:10.00]Until the stars fade out", "");
+            assertTrue("cached hit", LyricsTranslate.translate(ctx, "track-B-album-edition", "Dawn", "Echo", r2, false));
+            assertEquals("zero extra network calls", 2, calledModels.size());
+            assertEquals("별빛이 사그라질 때까지", r2.lines.get(3).trans);
+
+            // 401 fails fast without calling fallback
+            calledModels.clear();
+            LyricsTranslate.testTransport = (url, apiKey, req) -> {
+                calledModels.add(new JSONObject(req).getString("model"));
+                return new LyricsTranslate.HttpReply(401, "{\"error\":{\"message\":\"invalid api key\"}}");
+            };
+            assertFalse("401 fails fast", LyricsTranslate.translate(ctx, "track-C", "Dawn", "Echo", r2, true));
+            assertEquals(1, calledModels.size());
+            assertEquals(LyricsTranslate.Error.INVALID_KEY, LyricsTranslate.lastError());
+        } finally {
+            LyricsTranslate.testTransport = null;
+            LyricsTranslate.removeKey(ctx);
+            LyricsTranslateDb.clearAll(ctx);
+            LyricsTranslateDb.resetForTests();
+        }
+    }
 }

@@ -2,69 +2,198 @@ package com.oneuibook.prism;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.icu.util.ULocale;
-import android.os.CancellationSignal;
-import android.util.SparseArray;
-import android.view.translation.TranslationCapability;
-import android.view.translation.TranslationContext;
-import android.view.translation.TranslationManager;
-import android.view.translation.TranslationRequest;
-import android.view.translation.TranslationRequestValue;
-import android.view.translation.TranslationResponseValue;
-import android.view.translation.TranslationSpec;
-import android.view.translation.Translator;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
- * Lyrics machine translation. Runs only when the translate button under the lyrics is pressed (mod; it was a
- * settings switch before), and only for lyrics whose source has no translation of its own, into the app's language.
- *  • device — Android's on-device translation (android.view.translation, Android 12+). Whether a phone has a
- *             translation service, and for which languages, depends on the phone; nothing leaves the device.
- *  • mlkit  — Google ML Kit inside the app (mod, MlKitTranslate): works without the phone's service or a key;
- *             each language's model is downloaded once, then the lyrics stay on the phone.
- *  • deepl / google / papago — the official APIs with the user's own key (stored encrypted, sent only to that service).
- * YouTube Music's in-app lyrics translation has no public API, so it isn't one of the engines.
+ * Whole-song, context-aware LLM lyrics translation with permanent local SQLite caching.
+ *
+ * <ul>
+ *   <li>Primary:  DeepSeek V4.1-Flash-1214 ({@value #MODEL_DEEPSEEK}, {@code reasoning_effort=low}) when DeepSeek key is set</li>
+ *   <li>Fallback: Groq free tier — {@value #MODEL_GROQ_PRIMARY} (Qwen 3.8 27B) → {@value #MODEL_GROQ_FALLBACK} (GPT-OSS 120B)</li>
+ *   <li>Streaming SSE ({@code stream: true}, {@code include_usage: true}) for true TTFB / generation / token metrics.</li>
+ *   <li>Storage: permanent SQLite DB ({@link LyricsTranslateDb}); each song is translated once and reused offline.</li>
+ *   <li>API keys: stored encrypted in {@link SecureVault}.</li>
+ * </ul>
  */
 final class LyricsTranslate {
     private LyricsTranslate() {}
 
-    static final String PREF_ENGINE = "lyr_mt_engine";
-    static final String OFF = "off", DEVICE = "device", MLKIT = "mlkit", DEEPL = "deepl", GOOGLE = "google", PAPAGO = "papago";
-    /** Engines offered in settings; the translate button decides when to translate, so there is no "off" (mod). */
-    static final String[] ENGINES = {MLKIT, DEVICE, DEEPL, GOOGLE, PAPAGO};
-    static final String KEY_DEEPL = "mt_deepl_key", KEY_GOOGLE = "mt_google_key", KEY_PAPAGO_ID = "mt_papago_id", KEY_PAPAGO_SECRET = "mt_papago_secret";
+    static final String KEY_DEEPSEEK = "mt_deepseek_key";
+    static final String KEY_GROQ = "mt_groq_key";
+    static final String PREF_KEY_CLEARED = "mt_groq_key_cleared";
 
-    static String engine(Context c) {
-        if (c == null) c = Img.appContext;
-        if (c == null) return MLKIT;
-        String e = MainActivity.prefs(c).getString(PREF_ENGINE, MLKIT);
-        return OFF.equals(e) ? MLKIT : e;   // "off" from before the translate button: ML Kit
+    static final String DEEPSEEK_ENDPOINT = "https://api.deepseek.com/chat/completions";
+    static final String DEEPSEEK_KEYS_URL = "https://platform.deepseek.com/api_keys";
+    static final String GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
+    static final String GROQ_KEYS_URL = "https://console.groq.com/keys";
+
+    static final String MODEL_DEEPSEEK = "deepseek-flash";
+    static final String MODEL_GROQ_PRIMARY = "qwen/qwen3.8-27b";
+    static final String MODEL_GROQ_FALLBACK = "openai/gpt-oss-120b";
+    // Aliases kept for tests
+    static final String MODEL_PRIMARY = MODEL_GROQ_PRIMARY;
+    static final String MODEL_FALLBACK = MODEL_GROQ_FALLBACK;
+
+    static final String LABEL_DEEPSEEK = "DeepSeek V4.1-Flash";
+    static final String LABEL_GROQ_PRIMARY = "Groq Qwen 3.8 27B";
+    static final String LABEL_GROQ_FALLBACK = "Groq GPT-OSS 120B";
+    static final String LABEL_PRIMARY = LABEL_GROQ_PRIMARY;
+    static final String LABEL_FALLBACK = LABEL_GROQ_FALLBACK;
+
+    enum Provider { DEEPSEEK, GROQ }
+    enum Error { NONE, NO_KEY, INVALID_KEY, RATE_LIMITED, NETWORK, FAILED }
+
+    static final class Outcome {
+        final boolean ok;
+        final Error error;
+        final String trace;
+        Outcome(boolean ok, Error error) { this(ok, error, ""); }
+        Outcome(boolean ok, Error error, String trace) {
+            this.ok = ok;
+            this.error = error;
+            this.trace = trace == null ? "" : trace;
+        }
     }
 
-    static String engineName(Context c, String e) {
-        switch (e) {
-            case DEVICE: return c.getString(R.string.mt_engine_device);
-            case MLKIT: return c.getString(R.string.mt_engine_mlkit);
-            case DEEPL: return "DeepL";
-            case GOOGLE: return "Google Cloud Translation";
-            case PAPAGO: return "Papago (NAVER Cloud)";
-            default: return c.getString(R.string.mt_engine_off);
+    private static volatile Error lastError = Error.NONE;
+    private static volatile String lastTrace = "";
+
+    /** Hook for deterministic unit tests (intercepts HTTP POST to DeepSeek / Groq). */
+    interface Transport {
+        HttpReply post(String url, String apiKey, String requestJson) throws Exception;
+    }
+
+    static final class HttpReply {
+        final int code;
+        final String body;
+        final long ttfbMs;
+        final long genMs;
+        HttpReply(int code, String body) { this(code, body, 0L, 0L); }
+        HttpReply(int code, String body, long ttfbMs, long genMs) {
+            this.code = code;
+            this.body = body == null ? "" : body;
+            this.ttfbMs = ttfbMs;
+            this.genMs = genMs;
         }
+    }
+
+    static volatile Transport testTransport;
+
+    private static final Pattern THINK_BLOCK = Pattern.compile("(?is)<think>.*?</think>");
+    private static final Pattern CODE_FENCE_OPEN = Pattern.compile("^\\s*```(?:json)?\\s*\\r?\\n?", Pattern.CASE_INSENSITIVE);
+    private static final Pattern CODE_FENCE_CLOSE = Pattern.compile("\\r?\\n?\\s*```\\s*$");
+    private static final Pattern VOCALIZATION_ONLY = Pattern.compile(
+            "(?i)^[\\s,!?.~♪🎵'\"()\\-]*(?:(?:o+h+|a+h+|e+h+|u+h+|h*m+|la+|na+|da+|ya+|ye+a+h*|hey+|w+h*o+a+h*|ay+)[\\s,!?.~♪🎵'\"()\\-]*)+$");
+    private static final Pattern FLAT_PAIR_RECOVERY = Pattern.compile(
+            "\"(\\d+)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+
+    static Error lastError() { return lastError; }
+    static String lastTrace() { return lastTrace; }
+
+    /** True if at least one translation API key (DeepSeek or Groq) is configured. */
+    static boolean hasKey(Context c) {
+        return !deepseekKey(c).isEmpty() || !groqKey(c).isEmpty();
+    }
+
+    static boolean hasDeepSeekKey(Context c) {
+        return !deepseekKey(c).isEmpty();
+    }
+
+    static boolean hasGroqKey(Context c) {
+        return !groqKey(c).isEmpty();
+    }
+
+    static String deepseekKey(Context c) {
+        if (c == null) c = Img.appContext;
+        if (c == null) return "";
+        String v = SecureVault.get(MainActivity.prefs(c), KEY_DEEPSEEK);
+        return v == null ? "" : v.trim();
+    }
+
+    static void saveDeepSeekKey(Context c, String key) {
+        if (c == null) c = Img.appContext;
+        if (c == null) return;
+        SecureVault.put(MainActivity.prefs(c), KEY_DEEPSEEK, key == null ? "" : key.trim());
+    }
+
+    static void removeDeepSeekKey(Context c) {
+        if (c == null) c = Img.appContext;
+        if (c == null) return;
+        SecureVault.remove(MainActivity.prefs(c), KEY_DEEPSEEK);
+    }
+
+    static String groqKey(Context c) {
+        if (c == null) c = Img.appContext;
+        if (c == null) return "";
+        SharedPreferences prefs = MainActivity.prefs(c);
+        String v = SecureVault.get(prefs, KEY_GROQ);
+        if (v != null && !v.trim().isEmpty()) {
+            if (v.trim().startsWith("gsk_") || BuildSecrets.DEFAULT_GROQ_KEY.isEmpty()) {
+                return v.trim();
+            }
+        }
+        if (!prefs.getBoolean(PREF_KEY_CLEARED, false) && !BuildSecrets.DEFAULT_GROQ_KEY.isEmpty()) {
+            String seed = BuildSecrets.DEFAULT_GROQ_KEY.trim();
+            SecureVault.put(prefs, KEY_GROQ, seed);
+            return seed;
+        }
+        return v == null ? "" : v.trim();
+    }
+
+    /** Back-compat aliases for Groq key. */
+    static String apiKey(Context c) { return groqKey(c); }
+
+    static void saveKey(Context c, String key) {
+        if (c == null) c = Img.appContext;
+        if (c == null) return;
+        String trimmed = key == null ? "" : key.trim();
+        // If user pastes a DeepSeek key (sk-...) in the quick dialog, store it as DeepSeek key automatically
+        if (trimmed.startsWith("sk-") && !trimmed.startsWith("sk-or-")) {
+            saveDeepSeekKey(c, trimmed);
+            return;
+        }
+        saveGroqKey(c, trimmed);
+    }
+
+    static void saveGroqKey(Context c, String key) {
+        if (c == null) c = Img.appContext;
+        if (c == null) return;
+        SharedPreferences prefs = MainActivity.prefs(c);
+        prefs.edit().putBoolean(PREF_KEY_CLEARED, false).apply();
+        SecureVault.put(prefs, KEY_GROQ, key == null ? "" : key.trim());
+    }
+
+    static void removeKey(Context c) { removeGroqKey(c); }
+
+    static void removeGroqKey(Context c) {
+        if (c == null) c = Img.appContext;
+        if (c == null) return;
+        SharedPreferences prefs = MainActivity.prefs(c);
+        prefs.edit().putBoolean(PREF_KEY_CLEARED, true).apply();
+        SecureVault.remove(prefs, KEY_GROQ);
+    }
+
+    static String modelLabel(String model) {
+        if (MODEL_DEEPSEEK.equals(model)) return LABEL_DEEPSEEK;
+        if (MODEL_GROQ_PRIMARY.equals(model)) return LABEL_GROQ_PRIMARY;
+        if (MODEL_GROQ_FALLBACK.equals(model)) return LABEL_GROQ_FALLBACK;
+        return model == null || model.isEmpty() ? LABEL_DEEPSEEK : model;
     }
 
     /** "ko" / "en" / "ja" — the app's language (other languages: English). */
@@ -74,41 +203,714 @@ final class LyricsTranslate {
         return "ko".equals(l) || "ja".equals(l) ? l : "en";
     }
 
-    /** Translates r's lines in place (into {@code Line.trans}); true if anything was translated. Worker thread. */
-    static boolean translate(Context c, Lyrics.Result r) {
+    static String targetLangName(String code) {
+        if ("ko".equals(code)) return "Korean (한국어)";
+        if ("ja".equals(code)) return "Japanese (日本語)";
+        return "English";
+    }
+
+    /**
+     * Attaches a permanently cached SQLite translation to {@code r} if present.
+     * Fast local DB lookup (zero network). Returns true if cached translations were applied.
+     */
+    static boolean applyCached(Context c, String trackId, Lyrics.Result r) {
         if (c == null) c = Img.appContext;
         if (c == null || r == null || r.lines.isEmpty()) return false;
-        String e = engine(c), target = targetLang(c);
-        // unique lines that aren't already in the target language
-        Map<String, String> todo = new LinkedHashMap<>();
-        for (Lyrics.Line l : r.lines) {
-            String t = l.text == null ? "" : l.text.trim();
-            if (t.length() < 2 || alreadyIn(t, target) || !hasLetters(t)) continue;
-            todo.put(t, null);
-        }
-        if (todo.isEmpty()) return false;
-        List<String> src = new ArrayList<>(todo.keySet());
-        List<String> out;
-        try {
-            switch (e) {
-                case DEVICE: out = device(c, src, target); break;
-                case MLKIT: out = MlKitTranslate.translate(c, src, target); break;
-                case DEEPL: out = deepl(c, src, target); break;
-                case GOOGLE: out = google(c, src, target); break;
-                case PAPAGO: out = papago(c, src, target); break;
-                default: return false;
-            }
-        } catch (Throwable t) { return false; }
-        if (out == null || out.size() != src.size()) return false;
-        for (int i = 0; i < src.size(); i++) todo.put(src.get(i), out.get(i));
+        String target = targetLang(c);
+        String hash = LyricsTranslateDb.lyricsHash(r);
+        LyricsTranslateDb.Entry cached = LyricsTranslateDb.find(c, trackId, target, hash, r.lines.size());
+        if (cached == null) return false;
         boolean any = false;
+        for (int i = 0; i < r.lines.size() && i < cached.lines.size(); i++) {
+            String tr = cached.lines.get(i);
+            r.lines.get(i).trans = (tr == null || tr.trim().isEmpty()) ? null : tr.trim();
+            if (r.lines.get(i).trans != null) any = true;
+        }
+        if (any) r.transEngine = modelLabel(cached.model);
+        return any;
+    }
+
+    static boolean translate(Context c, Lyrics.Result r) {
+        return translate(c, null, null, null, r, false);
+    }
+
+    static boolean translate(Context c, String trackId, String title, String artist, Lyrics.Result r, boolean forceRefresh) {
+        return translateWithOutcome(c, trackId, title, artist, r, forceRefresh).ok;
+    }
+
+    private static final class Route {
+        final Provider provider;
+        final String model;
+        final String apiKey;
+        final String effort;
+        final int maxTokens;
+        Route(Provider provider, String model, String apiKey, String effort, int maxTokens) {
+            this.provider = provider;
+            this.model = model;
+            this.apiKey = apiKey;
+            this.effort = effort;
+            this.maxTokens = maxTokens;
+        }
+    }
+
+    static Outcome translateWithOutcome(Context c, String trackId, String title, String artist, Lyrics.Result r, boolean forceRefresh) {
+        lastError = Error.NONE;
+        if (c == null) c = Img.appContext;
+        if (c == null || r == null || r.lines.isEmpty()) {
+            lastError = Error.FAILED;
+            return new Outcome(false, Error.FAILED, "empty lyrics");
+        }
+
+        String target = targetLang(c);
+        int foreignCount = countForeignLines(r, target);
+        if (foreignCount == 0) {
+            lastError = Error.FAILED;
+            return new Outcome(false, Error.FAILED, "no foreign lines");
+        }
+        int meaningfulCount = countMeaningfulForeignLines(r, target);
+
+        String hash = LyricsTranslateDb.lyricsHash(r);
+        if (!forceRefresh && applyCached(c, trackId, r)) {
+            String tr = "SQLite cache hit (0ms, " + r.lines.size() + " lines)";
+            lastTrace = tr;
+            return new Outcome(true, Error.NONE, tr);
+        }
+
+        String dsKey = deepseekKey(c);
+        String gqKey = groqKey(c);
+        if (dsKey.isEmpty() && gqKey.isEmpty()) {
+            lastError = Error.NO_KEY;
+            return new Outcome(false, Error.NO_KEY, "no API key");
+        }
+
+        String systemPrompt = buildSystemPrompt(target);
+        String userPrompt = buildUserPrompt(title, artist, target, r);
+        int estPromptTokens = estimateTokens(systemPrompt) + estimateTokens(userPrompt);
+        int estOutputTokens = Math.max(200, meaningfulCount * 24);
+        String groqEffort = chooseReasoningEffort(estPromptTokens, estOutputTokens);
+        int groqMaxTokens = Math.max(4096, Math.min(8192, estOutputTokens + ("medium".equals(groqEffort) ? 3500 : 1200)));
+
+        List<Route> routes = new ArrayList<>(3);
+        if (!dsKey.isEmpty()) {
+            // DeepSeek-V4.1-Flash-1214 (deepseek-flash): default is high; use low for fast <6s high-context lyrics
+            routes.add(new Route(Provider.DEEPSEEK, MODEL_DEEPSEEK, dsKey, "low", 8192));
+        }
+        if (!gqKey.isEmpty()) {
+            routes.add(new Route(Provider.GROQ, MODEL_GROQ_PRIMARY, gqKey, groqEffort, groqMaxTokens));
+            routes.add(new Route(Provider.GROQ, MODEL_GROQ_FALLBACK, gqKey, groqEffort, groqMaxTokens));
+        }
+
+        StringBuilder trace = new StringBuilder();
+        boolean anyRateLimited = false;
+        boolean anyInvalidKey = false;
+        boolean allNetwork = true;
+        Error lastAttemptErr = Error.FAILED;
+
+        for (int idx = 0; idx < routes.size(); idx++) {
+            Route rt = routes.get(idx);
+            Attempt att = callModel(rt.provider, rt.model, rt.apiKey, systemPrompt, userPrompt,
+                    rt.effort, rt.maxTokens, r, target, meaningfulCount);
+            if (trace.length() > 0) trace.append('\n');
+            trace.append('[').append(idx + 1).append("] ").append(att.traceLine);
+
+            if (att.lines != null) {
+                applyAndSave(c, trackId, target, hash, rt.model, title, artist, r, att.lines);
+                lastTrace = trace.toString();
+                return new Outcome(true, Error.NONE, lastTrace);
+            }
+            if (att.error == Error.INVALID_KEY) {
+                anyInvalidKey = true;
+                // Skip remaining routes on the SAME provider (same bad key), but still allow fallback to another provider
+                boolean hasOtherProvider = false;
+                for (int j = idx + 1; j < routes.size(); j++) {
+                    if (routes.get(j).provider != rt.provider) { hasOtherProvider = true; break; }
+                }
+                if (!hasOtherProvider) {
+                    lastError = Error.INVALID_KEY;
+                    lastTrace = trace.toString();
+                    return new Outcome(false, Error.INVALID_KEY, lastTrace);
+                }
+                // Advance past same-provider sibling models
+                while (idx + 1 < routes.size() && routes.get(idx + 1).provider == rt.provider) idx++;
+                continue;
+            }
+            if (att.error == Error.RATE_LIMITED) anyRateLimited = true;
+            if (att.error != Error.NETWORK) allNetwork = false;
+            lastAttemptErr = att.error;
+        }
+
+        Error err = anyInvalidKey ? Error.INVALID_KEY
+                : (anyRateLimited ? Error.RATE_LIMITED : (allNetwork ? Error.NETWORK : lastAttemptErr));
+        lastError = err;
+        lastTrace = trace.toString();
+        return new Outcome(false, err, lastTrace);
+    }
+
+    private static void applyAndSave(Context c, String trackId, String target, String hash, String model,
+                                     String title, String artist, Lyrics.Result r, List<String> lines) {
+        for (int i = 0; i < r.lines.size() && i < lines.size(); i++) {
+            String tr = lines.get(i);
+            r.lines.get(i).trans = (tr == null || tr.trim().isEmpty()) ? null : tr.trim();
+        }
+        r.transEngine = modelLabel(model);
+        LyricsTranslateDb.put(c, trackId, target, hash, model, title, artist, lines);
+    }
+
+    private static final class Attempt {
+        final List<String> lines;
+        final Error error;
+        final String traceLine;
+        Attempt(List<String> lines, Error error, String traceLine) {
+            this.lines = lines;
+            this.error = error;
+            this.traceLine = traceLine;
+        }
+    }
+
+    private static final class StreamResult {
+        final int code;
+        final String content;
+        final String errorBody;
+        final String finishReason;
+        final long ttfbMs;
+        final long genMs;
+        final int promptTokens;
+        final int completionTokens;
+        final int reasoningTokens;
+        final int totalTokens;
+
+        StreamResult(int code, String content, String errorBody, String finishReason, long ttfbMs, long genMs,
+                     int promptTokens, int completionTokens, int reasoningTokens, int totalTokens) {
+            this.code = code;
+            this.content = content;
+            this.errorBody = errorBody;
+            this.finishReason = finishReason;
+            this.ttfbMs = ttfbMs;
+            this.genMs = genMs;
+            this.promptTokens = promptTokens;
+            this.completionTokens = completionTokens;
+            this.reasoningTokens = reasoningTokens;
+            this.totalTokens = totalTokens;
+        }
+    }
+
+    /** Estimates token count from mixed-script text (CJK/Hangul/kana ~1.25 tok/char, Latin/ASCII ~0.30 tok/char). */
+    static int estimateTokens(String text) {
+        if (text == null || text.isEmpty()) return 0;
+        double est = 0.0;
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if ((ch >= 0xAC00 && ch <= 0xD7A3) || (ch >= 0x3040 && ch <= 0x30FF) || (ch >= 0x4E00 && ch <= 0x9FFF)) {
+                est += 1.25;
+            } else if (ch > 0x7F) {
+                est += 0.85;
+            } else {
+                est += 0.30;
+            }
+        }
+        return Math.max(1, (int) Math.ceil(est));
+    }
+
+    /**
+     * Selects {@code medium} vs {@code low} reasoning effort for Groq's 8,000 TPM free-tier budget
+     * (reserving ~2,400 tokens for medium reasoning + safety margin).
+     */
+    static String chooseReasoningEffort(int estPromptTokens, int estOutputTokens) {
+        int projectedMedium = estPromptTokens + estOutputTokens + 2400;
+        return projectedMedium <= 6200 ? "medium" : "low";
+    }
+
+    // ---------------------------------------------------------------- OpenAI-compatible SSE client (DeepSeek & Groq)
+    static Attempt callGroqModel(String model, String apiKey, String systemPrompt, String userPrompt,
+                                 String reasoningEffort, int maxTokens, Lyrics.Result r, String target, int meaningfulCount) {
+        return callModel(Provider.GROQ, model, apiKey, systemPrompt, userPrompt, reasoningEffort, maxTokens, r, target, meaningfulCount);
+    }
+
+    static Attempt callModel(Provider provider, String model, String apiKey, String systemPrompt, String userPrompt,
+                             String reasoningEffort, int maxTokens, Lyrics.Result r, String target, int meaningfulCount) {
+        long t0 = System.currentTimeMillis();
+        int retries = 0;
+        String eff = (reasoningEffort == null || reasoningEffort.isEmpty())
+                ? (provider == Provider.DEEPSEEK ? "low" : "medium")
+                : reasoningEffort;
+        String endpoint = provider == Provider.DEEPSEEK ? DEEPSEEK_ENDPOINT : GROQ_ENDPOINT;
+        try {
+            String payload = buildRequestJson(provider, model, systemPrompt, userPrompt, eff, maxTokens, true);
+            StreamResult res = sendStream(endpoint, apiKey, payload);
+            if (res.code == 400 && isOptionalParamError(res.errorBody)) {
+                retries++;
+                payload = buildRequestJson(provider, model, systemPrompt, userPrompt, eff, maxTokens, false);
+                res = sendStream(endpoint, apiKey, payload);
+            }
+            if (res.code == 401 || res.code == 403) {
+                String line = formatTrace(model, eff, res.code, retries, res.ttfbMs, res.genMs, "", "", "INVALID_KEY: " + shortErr(res.errorBody));
+                logLine(line);
+                return new Attempt(null, Error.INVALID_KEY, line);
+            }
+            if (res.code == 402) {
+                String line = formatTrace(model, eff, res.code, retries, res.ttfbMs, res.genMs, "", "", "INSUFFICIENT_BALANCE: " + shortErr(res.errorBody));
+                logLine(line);
+                return new Attempt(null, Error.FAILED, line);
+            }
+            if (res.code == 429) {
+                String line = formatTrace(model, eff, res.code, retries, res.ttfbMs, res.genMs, "", "", "RATE_LIMITED: " + shortErr(res.errorBody));
+                logLine(line);
+                return new Attempt(null, Error.RATE_LIMITED, line);
+            }
+            if (res.code != 200) {
+                String line = formatTrace(model, eff, res.code, retries, res.ttfbMs, res.genMs, "", "", "HTTP_ERR: " + shortErr(res.errorBody));
+                logLine(line);
+                return new Attempt(null, Error.FAILED, line);
+            }
+
+            String tokInfo = formatUsage(res.promptTokens, res.completionTokens, res.reasoningTokens, res.totalTokens);
+            if (res.content == null || res.content.trim().isEmpty()) {
+                String line = formatTrace(model, eff, 200, retries, res.ttfbMs, res.genMs, res.finishReason, tokInfo, "EMPTY_CONTENT");
+                logLine(line);
+                return new Attempt(null, Error.FAILED, line);
+            }
+            return evaluateParsed(model, eff, 200, retries, res.ttfbMs, res.genMs, res.finishReason, tokInfo, res.content, r, target, meaningfulCount);
+        } catch (java.io.IOException ioe) {
+            long elapsed = System.currentTimeMillis() - t0;
+            String line = formatTrace(model, eff, -1, retries, elapsed, 0L, "", "", "NET_ERR: " + ioe.getClass().getSimpleName()
+                    + (ioe.getMessage() != null ? "(" + ioe.getMessage() + ")" : ""));
+            logLine(line);
+            return new Attempt(null, Error.NETWORK, line);
+        } catch (Throwable t) {
+            long elapsed = System.currentTimeMillis() - t0;
+            String line = formatTrace(model, eff, -1, retries, elapsed, 0L, "", "", "ERR: " + t.getClass().getSimpleName());
+            logLine(line);
+            return new Attempt(null, Error.FAILED, line);
+        }
+    }
+
+    private static StreamResult sendStream(String endpoint, String apiKey, String requestJson) throws Exception {
+        Transport t = testTransport;
+        if (t != null) {
+            HttpReply rep = t.post(endpoint, apiKey, requestJson);
+            if (rep.code != 200) {
+                return new StreamResult(rep.code, null, rep.body, "", rep.ttfbMs, rep.genMs, 0, 0, 0, 0);
+            }
+            return parsePayloadOrSse(rep.body, rep.ttfbMs, rep.genMs);
+        }
+
+        long t0 = System.currentTimeMillis();
+        HttpURLConnection h = (HttpURLConnection) new URL(endpoint).openConnection();
+        h.setInstanceFollowRedirects(false);
+        h.setConnectTimeout(10_000);
+        h.setReadTimeout(30_000);
+        h.setDoOutput(true);
+        h.setRequestMethod("POST");
+        h.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+        h.setRequestProperty("Accept", "text/event-stream, application/json");
+        h.setRequestProperty("Authorization", "Bearer " + apiKey);
+        h.setRequestProperty("User-Agent", "NowAndThen/" + MainActivity.VERSION + " (Android)");
+        try {
+            try (OutputStream o = h.getOutputStream()) {
+                o.write(requestJson.getBytes(StandardCharsets.UTF_8));
+            }
+            int code = h.getResponseCode();
+            long headerMs = System.currentTimeMillis() - t0;
+            if (code != 200) {
+                String errBody = Spotify.read(h.getErrorStream());
+                long totalMs = System.currentTimeMillis() - t0;
+                return new StreamResult(code, null, errBody, "", headerMs, Math.max(0L, totalMs - headerMs), 0, 0, 0, 0);
+            }
+
+            StringBuilder textOut = new StringBuilder();
+            StringBuilder rawFallback = new StringBuilder();
+            String finishReason = "";
+            int[] usage = new int[4]; // [prompt, completion, reasoning, total]
+            long firstChunkAt = -1L;
+            boolean sawSse = false;
+
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(h.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) {
+                    if (line.startsWith("data:")) {
+                        sawSse = true;
+                        String data = line.substring(5).trim();
+                        if (data.isEmpty() || "[DONE]".equals(data)) continue;
+                        try {
+                            JSONObject chunk = new JSONObject(data);
+                            extractUsage(chunk, usage);
+                            JSONArray choices = chunk.optJSONArray("choices");
+                            if (choices != null && choices.length() > 0) {
+                                JSONObject ch = choices.optJSONObject(0);
+                                if (ch != null) {
+                                    JSONObject delta = ch.optJSONObject("delta");
+                                    if (delta != null) {
+                                        // Only collect visible content; ignore DeepSeek delta.reasoning_content
+                                        String part = delta.optString("content", "");
+                                        if (!part.isEmpty() && !"null".equals(part)) {
+                                            if (firstChunkAt < 0) firstChunkAt = System.currentTimeMillis();
+                                            textOut.append(part);
+                                        }
+                                    }
+                                    String fr = ch.optString("finish_reason", "");
+                                    if (fr != null && !fr.isEmpty() && !"null".equals(fr)) finishReason = fr;
+                                }
+                            }
+                        } catch (Throwable ignored) {}
+                    } else if (!sawSse) {
+                        rawFallback.append(line).append('\n');
+                    }
+                }
+            }
+
+            long endAt = System.currentTimeMillis();
+            if (!sawSse && rawFallback.length() > 0) {
+                return parsePayloadOrSse(rawFallback.toString(), headerMs, Math.max(0L, endAt - t0 - headerMs));
+            }
+            long ttfb = firstChunkAt >= 0 ? (firstChunkAt - t0) : headerMs;
+            long gen = firstChunkAt >= 0 ? Math.max(0L, endAt - firstChunkAt) : Math.max(0L, endAt - t0 - headerMs);
+            return new StreamResult(200, textOut.toString(), "", finishReason, ttfb, gen,
+                    usage[0], usage[1], usage[2], usage[3]);
+        } finally {
+            h.disconnect();
+        }
+    }
+
+    private static void extractUsage(JSONObject chunk, int[] usage) {
+        if (chunk == null) return;
+        JSONObject u = chunk.optJSONObject("usage");
+        if (u == null) {
+            JSONObject xg = chunk.optJSONObject("x_groq");
+            if (xg != null) u = xg.optJSONObject("usage");
+        }
+        if (u == null) return;
+        int pt = u.optInt("prompt_tokens", 0);
+        int ct = u.optInt("completion_tokens", 0);
+        int tt = u.optInt("total_tokens", 0);
+        JSONObject det = u.optJSONObject("completion_tokens_details");
+        int rt = det == null ? 0 : det.optInt("reasoning_tokens", 0);
+        if (pt > 0) usage[0] = pt;
+        if (ct > 0) usage[1] = ct;
+        if (rt > 0) usage[2] = rt;
+        if (tt > 0) usage[3] = tt;
+    }
+
+    /** Parses either an OpenAI-compatible SSE stream string or a standard non-streaming JSON chat response. */
+    static StreamResult parsePayloadOrSse(String body, long ttfbMs, long genMs) throws Exception {
+        if (body == null) return new StreamResult(200, null, "", "", ttfbMs, genMs, 0, 0, 0, 0);
+        String trimmed = body.trim();
+        int[] usage = new int[4];
+        if (trimmed.contains("\ndata:") || trimmed.startsWith("data:")) {
+            StringBuilder textOut = new StringBuilder();
+            String finishReason = "";
+            for (String line : trimmed.split("\n")) {
+                if (!line.startsWith("data:")) continue;
+                String data = line.substring(5).trim();
+                if (data.isEmpty() || "[DONE]".equals(data)) continue;
+                JSONObject chunk = new JSONObject(data);
+                extractUsage(chunk, usage);
+                JSONArray choices = chunk.optJSONArray("choices");
+                if (choices != null && choices.length() > 0) {
+                    JSONObject ch = choices.optJSONObject(0);
+                    if (ch != null) {
+                        JSONObject delta = ch.optJSONObject("delta");
+                        if (delta != null) {
+                            String part = delta.optString("content", "");
+                            if (!part.isEmpty() && !"null".equals(part)) textOut.append(part);
+                        }
+                        String fr = ch.optString("finish_reason", "");
+                        if (fr != null && !fr.isEmpty() && !"null".equals(fr)) finishReason = fr;
+                    }
+                }
+            }
+            return new StreamResult(200, textOut.toString(), "", finishReason, ttfbMs, genMs,
+                    usage[0], usage[1], usage[2], usage[3]);
+        }
+        JSONObject root = new JSONObject(trimmed);
+        extractUsage(root, usage);
+        String content = extractMessageContent(trimmed);
+        String fr = extractFinishReason(trimmed);
+        return new StreamResult(200, content, "", fr, ttfbMs, genMs,
+                usage[0], usage[1], usage[2], usage[3]);
+    }
+
+    private static Attempt evaluateParsed(String model, String effort, int code, int retries, long ttfbMs, long genMs,
+                                          String finishReason, String tokInfo, String content,
+                                          Lyrics.Result r, String target, int meaningfulCount) {
+        List<String> parsed = parseResponse(content, r, target);
+        if (parsed == null) {
+            String line = formatTrace(model, effort, code, retries, ttfbMs, genMs, finishReason, tokInfo,
+                    "PARSE_FAIL (len=" + content.length() + ")");
+            logLine(line);
+            return new Attempt(null, Error.FAILED, line);
+        }
+        int translated = 0;
+        for (String s : parsed) if (s != null && !s.isEmpty()) translated++;
+        int minNeed = meaningfulCount >= 6 ? Math.max(2, meaningfulCount / 5) : 1;
+        if (translated < minNeed) {
+            String line = formatTrace(model, effort, code, retries, ttfbMs, genMs, finishReason, tokInfo,
+                    "COVERAGE_FAIL (" + translated + "/" + meaningfulCount + ", min=" + minNeed + ")");
+            logLine(line);
+            return new Attempt(null, Error.FAILED, line);
+        }
+        String line = formatTrace(model, effort, code, retries, ttfbMs, genMs, finishReason, tokInfo,
+                "OK (" + translated + "/" + meaningfulCount + " lines)");
+        logLine(line);
+        return new Attempt(parsed, Error.NONE, line);
+    }
+
+    private static String formatUsage(int promptTok, int compTok, int reasonTok, int totalTok) {
+        if (promptTok <= 0 && compTok <= 0 && totalTok <= 0) return "";
+        int outTok = reasonTok > 0 && compTok >= reasonTok ? (compTok - reasonTok) : compTok;
+        StringBuilder sb = new StringBuilder();
+        sb.append("tok(in=").append(promptTok);
+        if (reasonTok > 0) sb.append(",think=").append(reasonTok);
+        sb.append(",out=").append(outTok);
+        sb.append(",tot=").append(totalTok > 0 ? totalTok : (promptTok + compTok)).append(')');
+        return sb.toString();
+    }
+
+    private static String formatTrace(String model, String effort, int code, int retries, long ttfbMs, long genMs,
+                                      String finishReason, String tokInfo, String status) {
+        StringBuilder sb = new StringBuilder(140);
+        sb.append(model)
+                .append(" | effort=").append(effort)
+                .append(" | HTTP ").append(code)
+                .append(" | retry=").append(retries)
+                .append(" | ttfb=").append(ttfbMs).append("ms")
+                .append(" | gen=").append(genMs).append("ms")
+                .append(" | total=").append(ttfbMs + genMs).append("ms");
+        if (finishReason != null && !finishReason.isEmpty()) sb.append(" | finish=").append(finishReason);
+        if (tokInfo != null && !tokInfo.isEmpty()) sb.append(" | ").append(tokInfo);
+        sb.append(" | ").append(status);
+        return sb.toString();
+    }
+
+    private static void logLine(String line) {
+        try { PlaybackLog.addAndFlush("TRANSLATE", line); } catch (Throwable ignored) {}
+    }
+
+    private static String shortErr(String body) {
+        if (body == null || body.isEmpty()) return "err";
+        try {
+            JSONObject e = new JSONObject(body).optJSONObject("error");
+            if (e != null) {
+                String s = e.optString("type", "") + " " + e.optString("message", "");
+                s = s.trim();
+                if (!s.isEmpty()) return s.length() > 90 ? s.substring(0, 90) : s;
+            }
+        } catch (Throwable ignored) {}
+        String t = body.replace('\n', ' ').trim();
+        return t.length() > 90 ? t.substring(0, 90) : t;
+    }
+
+    private static boolean isOptionalParamError(String body) {
+        if (body == null) return false;
+        String lower = body.toLowerCase(Locale.ROOT);
+        return lower.contains("reasoning_format") || lower.contains("reasoning_effort")
+                || lower.contains("include_reasoning") || lower.contains("response_format")
+                || lower.contains("stream_options") || lower.contains("thinking");
+    }
+
+    static String buildRequestJson(Provider provider, String model, String systemPrompt, String userPrompt,
+                                   String reasoningEffort, int maxTokens, boolean includeOptionalParams) throws Exception {
+        JSONObject req = new JSONObject();
+        req.put("model", model);
+        req.put("stream", true);
+        req.put("response_format", new JSONObject().put("type", "json_object"));
+        if (provider == Provider.DEEPSEEK) {
+            req.put("max_tokens", maxTokens);
+            if (includeOptionalParams) {
+                req.put("stream_options", new JSONObject().put("include_usage", true));
+                req.put("reasoning_effort", (reasoningEffort == null || reasoningEffort.isEmpty()) ? "low" : reasoningEffort);
+            }
+        } else {
+            req.put("temperature", 0.3);
+            req.put("max_completion_tokens", maxTokens);
+            if (includeOptionalParams) {
+                req.put("stream_options", new JSONObject().put("include_usage", true));
+                req.put("reasoning_effort", (reasoningEffort == null || reasoningEffort.isEmpty()) ? "medium" : reasoningEffort);
+                req.put("reasoning_format", "hidden");
+            }
+        }
+        JSONArray messages = new JSONArray();
+        messages.put(new JSONObject().put("role", "system").put("content", systemPrompt));
+        messages.put(new JSONObject().put("role", "user").put("content", userPrompt));
+        req.put("messages", messages);
+        return req.toString();
+    }
+
+    // ---------------------------------------------------------------- Whole-song context prompt & parser
+    static String buildSystemPrompt(String targetLang) {
+        String langName = targetLangName(targetLang);
+        String styleHint = "ko".equals(targetLang)
+                ? "Preserve the original song's exact style, register, and emotional edge (casual, hip-hop, colloquial, raw, sensual, dark, tender, or dramatic — NEVER force poetic wording onto non-poetic tracks, and NEVER censor, soften, or sanitize profanity, slang, AAVE, or dark/adult themes). Keep one consistent Korean speech level throughout (never mix 반말 and 존댓말 unless the lyrics clearly shift voice)."
+                : ("ja".equals(targetLang)
+                ? "Preserve the original song's exact style, register, slang, and emotional intensity consistently without censoring or softening raw themes."
+                : "Preserve the original song's exact style, register, slang, and emotional intensity consistently without censoring or softening raw themes.");
+        String example = "ko".equals(targetLang)
+                ? "\nExample (splitting a 2-line sentence naturally without repeating meaning):\n"
+                + "[0] I remember when you said\n"
+                + "[1] that you would never let me go\n"
+                + "-> {\"0\":\"네가 했던 그 말을 기억해\",\"1\":\"절대 날 놓지 않겠다고\"}\n"
+                : "\n";
+        return "Translate full song lyrics into natural " + langName + ".\n"
+                + "Rules:\n"
+                + "1. Read the entire song first to understand its story, speaker's attitude, genre, cultural subtext, and repeated choruses.\n"
+                + "2. Decode idioms, slang, AAVE, double entendres, and cultural nuance into true natural " + langName + " equivalents — NEVER translate idioms literally.\n"
+                + "3. Translate by semantic context units (interpret lines forming one sentence together), then split that natural translation cleanly across the exact original timestamp indices to match the sung cadence. NEVER duplicate the same clause across consecutive lines. Omit prose periods.\n"
+                + "4. " + styleHint + "\n"
+                + "5. Keep repeated choruses translated consistently unless surrounding context changes the meaning.\n"
+                + "6. Omit lines already in " + langName + ", empty lines, or pure vocalizations (Oh, Yeah, La la la, ♪)."
+                + example
+                + "Output ONLY a compact flat JSON object mapping each translated line index (string) to its translation, e.g. {\"0\":\"...\",\"1\":\"...\"}.";
+    }
+
+    static String buildUserPrompt(String title, String artist, String targetLang, Lyrics.Result r) {
+        StringBuilder sb = new StringBuilder(r.lines.size() * 48 + 160);
+        if (title != null && !title.trim().isEmpty()) {
+            sb.append("Song: ").append(title.trim());
+            if (artist != null && !artist.trim().isEmpty()) sb.append(" — ").append(artist.trim());
+            sb.append('\n');
+        }
+        sb.append("Target language: ").append(targetLangName(targetLang)).append('\n');
+        sb.append("Total lines: ").append(r.lines.size()).append("\n\n");
+        for (int i = 0; i < r.lines.size(); i++) {
+            Lyrics.Line l = r.lines.get(i);
+            if (i > 0 && r.synced) {
+                Lyrics.Line prev = r.lines.get(i - 1);
+                long gap = prev.endTime > prev.time ? (l.time - prev.endTime) : (l.time - prev.time);
+                if (gap >= 5000L) sb.append('\n');
+            }
+            sb.append('[').append(i).append(']');
+            if (r.synced && l.time >= 0) {
+                long sec = l.time / 1000L;
+                sb.append(" (").append(String.format(Locale.US, "%02d:%02d", sec / 60L, sec % 60L)).append(')');
+            }
+            sb.append(' ').append(l.text == null ? "" : l.text.trim()).append('\n');
+        }
+        return sb.toString();
+    }
+
+    static String extractMessageContent(String responseBody) throws Exception {
+        JSONObject root = new JSONObject(responseBody);
+        JSONArray choices = root.optJSONArray("choices");
+        if (choices == null || choices.length() == 0) return null;
+        JSONObject msg = choices.getJSONObject(0).optJSONObject("message");
+        if (msg == null) return null;
+        return msg.optString("content", null);
+    }
+
+    private static String extractFinishReason(String responseBody) {
+        try {
+            JSONArray choices = new JSONObject(responseBody).optJSONArray("choices");
+            if (choices != null && choices.length() > 0) return choices.getJSONObject(0).optString("finish_reason", "");
+        } catch (Throwable ignored) {}
+        return "";
+    }
+
+    /**
+     * Parses the LLM JSON response into a list of length {@code r.lines.size()}, aligned 1:1 with original
+     * timestamp indices. Handles optional {@code <think>} blocks, markdown fences, {@code lines} object arrays,
+     * string arrays, flat index maps, and truncated flat JSON recovery defensively.
+     */
+    static List<String> parseResponse(String rawContent, Lyrics.Result r, String targetLang) {
+        if (rawContent == null || r == null || r.lines.isEmpty()) return null;
+        String s = THINK_BLOCK.matcher(rawContent).replaceAll("").trim();
+        s = CODE_FENCE_OPEN.matcher(s).replaceFirst("");
+        s = CODE_FENCE_CLOSE.matcher(s).replaceFirst("").trim();
+
+        int n = r.lines.size();
+        String[] mapped = new String[n];
+        boolean parsed = false;
+
+        int start = s.indexOf('{');
+        int end = s.lastIndexOf('}');
+        if (start >= 0 && end > start) {
+            try {
+                JSONObject obj = new JSONObject(s.substring(start, end + 1));
+                JSONArray arr = obj.optJSONArray("lines");
+                if (arr == null) arr = obj.optJSONArray("translations");
+                if (arr != null) {
+                    for (int k = 0; k < arr.length(); k++) {
+                        Object item = arr.opt(k);
+                        if (item instanceof JSONObject) {
+                            JSONObject lo = (JSONObject) item;
+                            int idx = lo.has("i") ? lo.optInt("i", -1) : lo.optInt("index", -1);
+                            String txt = lo.has("t") ? lo.optString("t", "") : lo.optString("text", lo.optString("translation", ""));
+                            if (idx >= 0 && idx < n) mapped[idx] = txt;
+                        } else if (item instanceof String && k < n) {
+                            mapped[k] = (String) item;
+                        }
+                    }
+                    parsed = true;
+                } else {
+                    JSONObject mapObj = obj.optJSONObject("t");
+                    if (mapObj == null) mapObj = obj;
+                    Iterator<String> keys = mapObj.keys();
+                    while (keys.hasNext()) {
+                        String k = keys.next();
+                        try {
+                            int idx = Integer.parseInt(k.trim());
+                            if (idx >= 0 && idx < n) mapped[idx] = mapObj.optString(k, "");
+                        } catch (NumberFormatException ignored) {}
+                    }
+                    parsed = true;
+                }
+            } catch (Exception ignored) {}
+        }
+
+        if (!parsed && start >= 0) {
+            Matcher m = FLAT_PAIR_RECOVERY.matcher(s.substring(start));
+            int recovered = 0;
+            while (m.find()) {
+                try {
+                    int idx = Integer.parseInt(m.group(1));
+                    if (idx >= 0 && idx < n) {
+                        mapped[idx] = unescapeJsonString(m.group(2));
+                        recovered++;
+                    }
+                } catch (Exception ignored) {}
+            }
+            if (recovered > 0) parsed = true;
+        }
+        if (!parsed) return null;
+
+        List<String> out = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            String orig = r.lines.get(i).text == null ? "" : r.lines.get(i).text.trim();
+            String tr = mapped[i] == null ? "" : mapped[i].trim();
+            if (tr.isEmpty() || orig.length() < 2 || !hasLetters(orig) || alreadyIn(orig, targetLang) || tr.equalsIgnoreCase(orig)) {
+                out.add(null);
+            } else {
+                out.add(tr);
+            }
+        }
+        return out;
+    }
+
+    private static String unescapeJsonString(String raw) {
+        if (raw == null || raw.indexOf('\\') < 0) return raw;
+        try {
+            return new JSONObject("{\"v\":\"" + raw + "\"}").getString("v");
+        } catch (Exception e) {
+            return raw.replace("\\\"", "\"").replace("\\n", " ").replace("\\\\", "\\");
+        }
+    }
+
+    static int countForeignLines(Lyrics.Result r, String targetLang) {
+        if (r == null) return 0;
+        int n = 0;
         for (Lyrics.Line l : r.lines) {
             String t = l.text == null ? "" : l.text.trim();
-            String tr = todo.get(t);
-            if (tr != null && !tr.trim().isEmpty() && !tr.trim().equalsIgnoreCase(t)) { l.trans = tr.trim(); any = true; }
+            if (t.length() >= 2 && hasLetters(t) && !alreadyIn(t, targetLang)) n++;
         }
-        if (any) r.transEngine = engineName(c, e);
-        return any;
+        return n;
+    }
+
+    static int countMeaningfulForeignLines(Lyrics.Result r, String targetLang) {
+        if (r == null) return 0;
+        int n = 0;
+        for (Lyrics.Line l : r.lines) {
+            String t = l.text == null ? "" : l.text.trim();
+            if (t.length() >= 2 && hasLetters(t) && !alreadyIn(t, targetLang) && !VOCALIZATION_ONLY.matcher(t).matches()) n++;
+        }
+        return n;
     }
 
     static boolean alreadyIn(String s, String lang) {
@@ -124,12 +926,12 @@ final class LyricsTranslate {
         return letters > 0 && hit * 2 > letters;
     }
 
-    private static boolean hasLetters(String s) {
+    static boolean hasLetters(String s) {
         for (int i = 0; i < s.length(); i++) if (Character.isLetter(s.charAt(i))) return true;
         return false;
     }
 
-    /** Script of the source text, for the on-device translator (which needs a source language). */
+    /** Script of the source text (kept as a utility helper). */
     static String guessLang(List<String> lines) {
         int kana = 0, hangul = 0, han = 0, latin = 0;
         for (String s : lines) for (int i = 0; i < s.length(); i++) {
@@ -143,152 +945,5 @@ final class LyricsTranslate {
         if (hangul > latin && hangul > han) return "ko";
         if (han > latin) return "zh";
         return "en";
-    }
-
-    // ---------------------------------------------------------------- on-device (Android 12+)
-    /** Does this phone have an on-device translator for source → target? (null: unknown / no service) */
-    static boolean deviceSupports(Context c, String source, String target) {
-        try {
-            TranslationManager tm = c.getSystemService(TranslationManager.class);
-            if (tm == null) return false;
-            Set<TranslationCapability> caps = tm.getOnDeviceTranslationCapabilities(TranslationSpec.DATA_FORMAT_TEXT, TranslationSpec.DATA_FORMAT_TEXT);
-            for (TranslationCapability cap : caps) {
-                if (cap.getState() == TranslationCapability.STATE_NOT_AVAILABLE) continue;
-                if (cap.getSourceSpec().getLocale().getLanguage().equals(source) && cap.getTargetSpec().getLocale().getLanguage().equals(target)) return true;
-            }
-        } catch (Throwable ignored) {}
-        return false;
-    }
-
-    /** True if the phone's translation service offers any language pair at all. */
-    static boolean deviceAvailable(Context c) {
-        try {
-            TranslationManager tm = c.getSystemService(TranslationManager.class);
-            if (tm == null) return false;
-            return !tm.getOnDeviceTranslationCapabilities(TranslationSpec.DATA_FORMAT_TEXT, TranslationSpec.DATA_FORMAT_TEXT).isEmpty();
-        } catch (Throwable t) { return false; }
-    }
-
-    private static List<String> device(Context c, List<String> src, String target) throws Exception {
-        String source = guessLang(src);
-        if (source.equals(target)) return null;
-        TranslationManager tm = c.getSystemService(TranslationManager.class);
-        if (tm == null) return null;
-        TranslationContext tc = new TranslationContext.Builder(new TranslationSpec(new ULocale(source), TranslationSpec.DATA_FORMAT_TEXT),
-                new TranslationSpec(new ULocale(target), TranslationSpec.DATA_FORMAT_TEXT)).build();
-        final Translator[] tr = {null};
-        CountDownLatch made = new CountDownLatch(1);
-        tm.createOnDeviceTranslator(tc, Runnable::run, t -> { tr[0] = t; made.countDown(); });
-        if (!made.await(8, TimeUnit.SECONDS) || tr[0] == null) return null;
-        try {
-            List<TranslationRequestValue> vals = new ArrayList<>();
-            for (String s : src) vals.add(TranslationRequestValue.forText(s));
-            final List<String> out = new ArrayList<>();
-            CountDownLatch done = new CountDownLatch(1);
-            tr[0].translate(new TranslationRequest.Builder().setTranslationRequestValues(vals).build(), new CancellationSignal(), Runnable::run, resp -> {
-                SparseArray<TranslationResponseValue> rv = resp.getTranslationResponseValues();
-                for (int i = 0; i < src.size(); i++) {
-                    TranslationResponseValue v = rv.get(i);
-                    CharSequence t = v == null ? null : v.getText();
-                    out.add(t == null ? "" : t.toString());
-                }
-                done.countDown();
-            });
-            if (!done.await(20, TimeUnit.SECONDS)) return null;
-            return out;
-        } finally {
-            try { tr[0].destroy(); } catch (Throwable ignored) {}
-        }
-    }
-
-    // ---------------------------------------------------------------- cloud APIs (user's own keys)
-    private static String key(Context c, String k) {
-        String v = SecureVault.get(MainActivity.prefs(c), k);
-        return v == null ? "" : v.trim();
-    }
-
-    private static List<String> deepl(Context c, List<String> src, String target) throws Exception {
-        String k = key(c, KEY_DEEPL);
-        if (k.isEmpty()) return null;
-        String host = k.endsWith(":fx") ? "https://api-free.deepl.com" : "https://api.deepl.com";
-        List<String> out = new ArrayList<>();
-        for (int i = 0; i < src.size(); i += 50) {
-            List<String> part = src.subList(i, Math.min(src.size(), i + 50));
-            JSONObject body = new JSONObject().put("text", new JSONArray(part)).put("target_lang", target.toUpperCase(Locale.ROOT));
-            JSONObject res = new JSONObject(post(host + "/v2/translate", "application/json", body.toString(), "Authorization", "DeepL-Auth-Key " + k, null, null));
-            JSONArray a = res.getJSONArray("translations");
-            for (int j = 0; j < a.length(); j++) out.add(a.getJSONObject(j).optString("text"));
-        }
-        return out;
-    }
-
-    private static List<String> google(Context c, List<String> src, String target) throws Exception {
-        String k = key(c, KEY_GOOGLE);
-        if (k.isEmpty()) return null;
-        List<String> out = new ArrayList<>();
-        for (int i = 0; i < src.size(); i += 100) {
-            List<String> part = src.subList(i, Math.min(src.size(), i + 100));
-            JSONObject body = new JSONObject().put("q", new JSONArray(part)).put("target", target).put("format", "text");
-            // the key goes in a header, not the URL
-            JSONObject res = new JSONObject(post("https://translation.googleapis.com/language/translate/v2", "application/json", body.toString(), "X-Goog-Api-Key", k, null, null));
-            JSONArray a = res.getJSONObject("data").getJSONArray("translations");
-            for (int j = 0; j < a.length(); j++) out.add(a.getJSONObject(j).optString("translatedText"));
-        }
-        return out;
-    }
-
-    /** NAVER Cloud Papago: one text per call, so the lines go as one newline-joined text (≤ 5000 characters per call). */
-    private static List<String> papago(Context c, List<String> src, String target) throws Exception {
-        String id = key(c, KEY_PAPAGO_ID), secret = key(c, KEY_PAPAGO_SECRET);
-        if (id.isEmpty() || secret.isEmpty()) return null;
-        String source = guessLang(src);
-        if ("zh".equals(source)) source = "zh-CN";
-        List<String> out = new ArrayList<>();
-        int i = 0;
-        while (i < src.size()) {
-            StringBuilder sb = new StringBuilder();
-            int start = i;
-            while (i < src.size() && sb.length() + src.get(i).length() + 1 < 4800) { if (sb.length() > 0) sb.append('\n'); sb.append(src.get(i)); i++; }
-            if (i == start) { sb.append(src.get(i), 0, Math.min(4800, src.get(i).length())); i++; }
-            String form = "source=" + Spotify.enc(source) + "&target=" + Spotify.enc(target) + "&text=" + Spotify.enc(sb.toString());
-            JSONObject res = new JSONObject(post("https://papago.apigw.ntruss.com/nmt/v1/translation", "application/x-www-form-urlencoded; charset=UTF-8", form,
-                    "X-NCP-APIGW-API-KEY-ID", id, "X-NCP-APIGW-API-KEY", secret));
-            String text = res.getJSONObject("message").getJSONObject("result").optString("translatedText");
-            String[] lines = text.split("\n", -1);
-            if (lines.length != i - start) return null;   // line count changed: don't misalign translations
-            for (String l : lines) out.add(l);
-        }
-        return out;
-    }
-
-    private static String post(String url, String type, String body, String h1, String v1, String h2, String v2) throws Exception {
-        HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
-        h.setInstanceFollowRedirects(false);
-        h.setConnectTimeout(6000);
-        h.setReadTimeout(15000);
-        h.setDoOutput(true);
-        h.setRequestMethod("POST");
-        h.setRequestProperty("Content-Type", type);
-        h.setRequestProperty("User-Agent", "Prism/9.5 (Android)");
-        if (h1 != null) h.setRequestProperty(h1, v1);
-        if (h2 != null) h.setRequestProperty(h2, v2);
-        try {
-            try (OutputStream o = h.getOutputStream()) { o.write(body.getBytes(StandardCharsets.UTF_8)); }
-            int code = h.getResponseCode();
-            if (code != 200) throw new Exception("HTTP " + code);
-            return Spotify.read(h.getInputStream());
-        } finally { h.disconnect(); }
-    }
-
-    /** For the settings screen: is the chosen engine ready (key entered / service present)? */
-    static boolean ready(Context c, String e) {
-        SharedPreferences p = MainActivity.prefs(c);
-        switch (e) {
-            case DEVICE: return deviceAvailable(c);
-            case DEEPL: return SecureVault.has(p, KEY_DEEPL);
-            case GOOGLE: return SecureVault.has(p, KEY_GOOGLE);
-            case PAPAGO: return SecureVault.has(p, KEY_PAPAGO_ID) && SecureVault.has(p, KEY_PAPAGO_SECRET);
-            default: return true;
-        }
     }
 }
