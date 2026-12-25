@@ -672,6 +672,29 @@ public class ParseTest {
         assertEquals("하늘이 무너져 내려도", parsed.get(3));
     }
 
+    @Test public void slangNotesStayOutOfTheLyricsAndDeepSeekThinkingIsExplicit() throws Exception {
+        Lyrics.Result r = Lyrics.parse("[00:01.00]She bad-bad and she know it\n[00:04.00]Got me down bad tonight\n[00:07.00]Never looking back again", "");
+        String head = "{\"notes\":{\"voice\":\"반말\",\"slang\":{\"bad-bad\":\"치명적임\",\"2\":\"메모\"}},\"t\":{\"0\":\"쟤 진짜 치명적이야\",\"1\":\"오늘 밤 완전히 빠졌어\"";
+        List<String> whole = LyricsTranslate.parseResponse(head + "}}", r, "ko");
+        assertEquals("쟤 진짜 치명적이야", whole.get(0));
+        assertNull("a note is never shown as a lyric line", whole.get(2));
+        List<String> cut = LyricsTranslate.parseResponse(head + ",\"2\":\"다시", r, "ko");
+        assertEquals("오늘 밤 완전히 빠졌어", cut.get(1));
+        assertNull("cut-off answer: notes skipped too", cut.get(2));
+
+        for (boolean optional : new boolean[]{true, false}) {
+            JSONObject off = new JSONObject(LyricsTranslate.buildRequestJson(LyricsTranslate.Provider.DEEPSEEK,
+                    LyricsTranslate.MODEL_DEEPSEEK, "s", "u", LyricsTranslate.EFFORT_NONE, 100, optional));
+            assertEquals("disabled", off.getJSONObject("thinking").getString("type"));
+            assertFalse(off.has("reasoning_effort"));
+            JSONObject low = new JSONObject(LyricsTranslate.buildRequestJson(LyricsTranslate.Provider.DEEPSEEK,
+                    LyricsTranslate.MODEL_DEEPSEEK, "s", "u", "low", 100, optional));
+            assertEquals("enabled", low.getJSONObject("thinking").getString("type"));
+            assertEquals("low", low.getString("reasoning_effort"));
+        }
+    }
+
+    @org.robolectric.annotation.Config(qualifiers = "ko")
     @Test public void groqFallsBackToQwenAndCachesPermanentlyInSqlite() throws Exception {
         android.content.Context ctx = org.robolectric.RuntimeEnvironment.getApplication();
         LyricsTranslateDb.resetForTests();

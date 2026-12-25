@@ -24,7 +24,7 @@ import java.util.regex.Pattern;
  * Whole-song, context-aware LLM lyrics translation with permanent local SQLite caching.
  *
  * <ul>
- *   <li>Primary:  DeepSeek V4.1-Flash-1214 ({@value #MODEL_DEEPSEEK}, {@code reasoning_effort=low}) when DeepSeek key is set</li>
+ *   <li>Primary:  DeepSeek V4.1-Flash-1214 ({@value #MODEL_DEEPSEEK}, {@code reasoning_effort=low}; writes its slang wording as notes first) when DeepSeek key is set</li>
  *   <li>Fallback: Groq free tier — {@value #MODEL_GROQ_PRIMARY} (Qwen 3.8 27B) → {@value #MODEL_GROQ_FALLBACK} (GPT-OSS 120B)</li>
  *   <li>Streaming SSE ({@code stream: true}, {@code include_usage: true}) for true TTFB / generation / token metrics.</li>
  *   <li>Storage: permanent SQLite DB ({@link LyricsTranslateDb}); each song is translated once and reused offline.</li>
@@ -55,6 +55,9 @@ final class LyricsTranslate {
     static final String LABEL_GROQ_FALLBACK = "Groq GPT-OSS 120B";
     static final String LABEL_PRIMARY = LABEL_GROQ_PRIMARY;
     static final String LABEL_FALLBACK = LABEL_GROQ_FALLBACK;
+
+    /** DeepSeek only: thinking mode disabled. */
+    static final String EFFORT_NONE = "none";
 
     enum Provider { DEEPSEEK, GROQ }
     enum Error { NONE, NO_KEY, INVALID_KEY, RATE_LIMITED, NETWORK, FAILED }
@@ -286,14 +289,16 @@ final class LyricsTranslate {
         String systemPrompt = buildSystemPrompt(target);
         String userPrompt = buildUserPrompt(title, artist, target, r);
         int estPromptTokens = estimateTokens(systemPrompt) + estimateTokens(userPrompt);
-        int estOutputTokens = Math.max(200, meaningfulCount * 24);
+        int estOutputTokens = Math.max(200, meaningfulCount * 24) + 300;   // + slang notes
         String groqEffort = chooseReasoningEffort(estPromptTokens, estOutputTokens);
         int groqMaxTokens = Math.max(4096, Math.min(8192, estOutputTokens + ("medium".equals(groqEffort) ? 3500 : 1200)));
 
         List<Route> routes = new ArrayList<>(3);
         if (!dsKey.isEmpty()) {
-            // DeepSeek-V4.1-Flash-1214 (deepseek-flash): default is high; use low for fast <6s high-context lyrics
-            routes.add(new Route(Provider.DEEPSEEK, MODEL_DEEPSEEK, dsKey, "low", 8192));
+            // Compared on the same songs (v322): without thinking it takes ~5 s but makes up expressions and translates
+            // idioms literally ("break a leg"); "high" was no better than "low". Each song is cached, so the wait is once.
+            // Thinking counts towards max_tokens (up to ~5,000 for 20 lines), so leave room for long songs.
+            routes.add(new Route(Provider.DEEPSEEK, MODEL_DEEPSEEK, dsKey, "low", 32768));
         }
         if (!gqKey.isEmpty()) {
             routes.add(new Route(Provider.GROQ, MODEL_GROQ_PRIMARY, gqKey, groqEffort, groqMaxTokens));
@@ -715,10 +720,11 @@ final class LyricsTranslate {
         req.put("response_format", new JSONObject().put("type", "json_object"));
         if (provider == Provider.DEEPSEEK) {
             req.put("max_tokens", maxTokens);
-            if (includeOptionalParams) {
-                req.put("stream_options", new JSONObject().put("include_usage", true));
-                req.put("reasoning_effort", (reasoningEffort == null || reasoningEffort.isEmpty()) ? "low" : reasoningEffort);
-            }
+            // always explicit: without it DeepSeek thinks at "high"
+            boolean think = reasoningEffort != null && !reasoningEffort.isEmpty() && !EFFORT_NONE.equals(reasoningEffort);
+            req.put("thinking", new JSONObject().put("type", think ? "enabled" : "disabled"));
+            if (think) req.put("reasoning_effort", reasoningEffort);
+            if (includeOptionalParams) req.put("stream_options", new JSONObject().put("include_usage", true));
         } else {
             req.put("temperature", 0.3);
             req.put("max_completion_tokens", maxTokens);
@@ -743,22 +749,38 @@ final class LyricsTranslate {
                 : ("ja".equals(targetLang)
                 ? "Preserve the original song's exact style, register, slang, and emotional intensity consistently without censoring or softening raw themes."
                 : "Preserve the original song's exact style, register, slang, and emotional intensity consistently without censoring or softening raw themes.");
-        String example = "ko".equals(targetLang)
-                ? "\nExample (splitting a 2-line sentence naturally without repeating meaning):\n"
-                + "[0] I remember when you said\n"
-                + "[1] that you would never let me go\n"
-                + "-> {\"0\":\"네가 했던 그 말을 기억해\",\"1\":\"절대 날 놓지 않겠다고\"}\n"
+        boolean ko = "ko".equals(targetLang);
+        String slangHint = ko
+                ? "   - Doubling a word (\"bad-bad\", \"like like\") is emphasis. Praise for a woman's looks and confidence, \"she bad-bad\" is never \"나쁜\" or \"못된\"; it is \"쟤 진짜 장난 아냐\", \"미치게 예뻐\", \"치명적이야\" and so on, whichever fits the song. In a confession, \"bad things\" stays \"나쁜 짓\".\n"
+                + "   - Same word, different sense: \"bad\" (hot, fierce / actually harmful), \"sick\", \"drip\", \"ate\", \"toxic\". Choose from this song's context.\n"
+                + "   - An image that means nothing in Korean becomes one that does, or just the feeling: \"she ate\" -> \"무대를 씹어먹었어\", \"spill the tea\" -> \"썰 좀 풀어봐\".\n"
+                + "   - Put fillers and forms of address (yeah, girl, baby) into Korean or drop them; leave no English word a Korean singer would not keep.\n"
+                + "   - Never invent an expression. If you are not sure a Korean would say it, use a plain natural phrase with the same feeling.\n"
+                + "   - Use words Koreans really say in that mood. No dictionary glosses, no explanations in parentheses, no dated internet memes, and no transliteration unless Koreans use the loanword (플렉스, 바이브).\n"
+                : "";
+        String example = ko
+                ? "\nExample:\n"
+                + "[0] She bad-bad, and she know it\n"
+                + "[1] Got me down bad, can't even show it\n"
+                + "[2] I remember when you said\n"
+                + "[3] that you would never let me go\n"
+                + "-> {\"notes\":{\"voice\":\"반한 남자의 혼잣말, 건들거리는 반말\",\"slang\":{\"bad-bad\":\"장난 아냐\",\"down bad\":\"정신 못 차리게 빠졌어\"}},"
+                + "\"t\":{\"0\":\"쟤 진짜 장난 아냐, 지도 다 알아\",\"1\":\"정신 못 차리게 빠졌는데 티도 못 내\",\"2\":\"네가 했던 그 말을 기억해\",\"3\":\"절대 날 놓지 않겠다고\"}}\n"
                 : "\n";
         return "Translate full song lyrics into natural " + langName + ".\n"
+                + "Work in two steps, both inside the one JSON answer:\n"
+                + "STEP 1 \"notes\": read the whole song, then write \"voice\" (who speaks to whom, attitude, speech level) and \"slang\": every phrase that would be wrong or flat if translated word for word (slang, AAVE, idioms, sayings, double meanings, culture) -> the " + langName + " wording a native would say with the same meaning, attitude and strength in THIS song. Write wording you can put straight into the line, not a definition. Check plain-looking songs for hidden idioms too. At most 18, {} if none.\n"
+                + "STEP 2 \"t\": translate every line, using the wording from your notes wherever the phrase appears.\n"
                 + "Rules:\n"
-                + "1. Read the entire song first to understand its story, speaker's attitude, genre, cultural subtext, and repeated choruses.\n"
-                + "2. Decode idioms, slang, AAVE, double entendres, and cultural nuance into true natural " + langName + " equivalents — NEVER translate idioms literally.\n"
-                + "3. Translate by semantic context units (interpret lines forming one sentence together), then split that natural translation cleanly across the exact original timestamp indices to match the sung cadence. NEVER duplicate the same clause across consecutive lines. Omit prose periods.\n"
-                + "4. " + styleHint + "\n"
+                + "1. Slang: carry over the attitude and strength of the expression, not its dictionary words. A line that is cocky, flirty or crude in the original must feel just as cocky, flirty or crude in " + langName + ".\n"
+                + slangHint
+                + "2. Interpret lines that form one sentence together, then split the natural translation across the original line indices to match the sung cadence. NEVER duplicate the same clause across consecutive lines. Omit prose periods.\n"
+                + "3. " + styleHint + "\n"
+                + "4. Do not add slang or intensity to plain, sincere lines.\n"
                 + "5. Keep repeated choruses translated consistently unless surrounding context changes the meaning.\n"
-                + "6. Omit lines already in " + langName + ", empty lines, or pure vocalizations (Oh, Yeah, La la la, ♪)."
+                + "6. Omit lines already in " + langName + ", empty lines, or pure vocalizations (Oh, Yeah, La la la, ♪).\n"
                 + example
-                + "Output ONLY a compact flat JSON object mapping each translated line index (string) to its translation, e.g. {\"0\":\"...\",\"1\":\"...\"}.";
+                + "Output ONLY compact JSON with \"notes\" first, then \"t\" mapping each line index (string) to its translation: {\"notes\":{\"voice\":\"...\",\"slang\":{}},\"t\":{\"0\":\"...\",\"1\":\"...\"}}.";
     }
 
     static String buildUserPrompt(String title, String artist, String targetLang, Lyrics.Result r) {
@@ -856,7 +878,9 @@ final class LyricsTranslate {
         }
 
         if (!parsed && start >= 0) {
-            Matcher m = FLAT_PAIR_RECOVERY.matcher(s.substring(start));
+            // cut-off answer: read the pairs after the notes, which may hold numeric slang ("304") as keys
+            int body = s.indexOf("\"t\"", start);
+            Matcher m = FLAT_PAIR_RECOVERY.matcher(s.substring(body >= 0 ? body : start));
             int recovered = 0;
             while (m.find()) {
                 try {
