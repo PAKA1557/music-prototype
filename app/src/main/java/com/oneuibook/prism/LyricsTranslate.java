@@ -24,7 +24,7 @@ import java.util.regex.Pattern;
  * Whole-song, context-aware LLM lyrics translation with permanent local SQLite caching.
  *
  * <ul>
- *   <li>Primary:  DeepSeek V4.1-Flash-1214 ({@value #MODEL_DEEPSEEK}, {@code reasoning_effort=low}; writes its slang wording as notes first) when DeepSeek key is set</li>
+ *   <li>Primary:  DeepSeek V4.1-Flash-1214 ({@value #MODEL_DEEPSEEK}, {@code reasoning_effort=low}) when DeepSeek key is set</li>
  *   <li>Fallback: Groq free tier — {@value #MODEL_GROQ_PRIMARY} (Qwen 3.8 27B) → {@value #MODEL_GROQ_FALLBACK} (GPT-OSS 120B)</li>
  *   <li>Streaming SSE ({@code stream: true}, {@code include_usage: true}) for true TTFB / generation / token metrics.</li>
  *   <li>Storage: permanent SQLite DB ({@link LyricsTranslateDb}); each song is translated once and reused offline.</li>
@@ -289,15 +289,13 @@ final class LyricsTranslate {
         String systemPrompt = buildSystemPrompt(target);
         String userPrompt = buildUserPrompt(title, artist, target, r);
         int estPromptTokens = estimateTokens(systemPrompt) + estimateTokens(userPrompt);
-        int estOutputTokens = Math.max(200, meaningfulCount * 24) + 300;   // + slang notes
+        int estOutputTokens = Math.max(200, meaningfulCount * 24);
         String groqEffort = chooseReasoningEffort(estPromptTokens, estOutputTokens);
         int groqMaxTokens = Math.max(4096, Math.min(8192, estOutputTokens + ("medium".equals(groqEffort) ? 3500 : 1200)));
 
         List<Route> routes = new ArrayList<>(3);
         if (!dsKey.isEmpty()) {
-            // Compared on the same songs (v322): without thinking it takes ~5 s but makes up expressions and translates
-            // idioms literally ("break a leg"); "high" was no better than "low". Each song is cached, so the wait is once; callInParts keeps it short.
-            // Thinking counts towards max_tokens (up to ~5,000 for 20 lines), so leave room for long songs.
+            // Thinking counts towards max_tokens (11,111 seen for a 70-line song), so 8192 would cut long songs off.
             routes.add(new Route(Provider.DEEPSEEK, MODEL_DEEPSEEK, dsKey, "low", 32768));
         }
         if (!gqKey.isEmpty()) {
@@ -313,10 +311,8 @@ final class LyricsTranslate {
 
         for (int idx = 0; idx < routes.size(); idx++) {
             Route rt = routes.get(idx);
-            Attempt att = rt.provider == Provider.DEEPSEEK
-                    ? callInParts(rt.model, rt.apiKey, systemPrompt, title, artist, rt.effort, rt.maxTokens, r, target)
-                    : callModel(rt.provider, rt.model, rt.apiKey, systemPrompt, userPrompt,
-                            rt.effort, rt.maxTokens, r, target, meaningfulCount);
+            Attempt att = callModel(rt.provider, rt.model, rt.apiKey, systemPrompt, userPrompt,
+                    rt.effort, rt.maxTokens, r, target, meaningfulCount);
             if (trace.length() > 0) trace.append('\n');
             trace.append('[').append(idx + 1).append("] ").append(att.traceLine);
 
@@ -363,7 +359,7 @@ final class LyricsTranslate {
         LyricsTranslateDb.put(c, trackId, target, hash, model, title, artist, lines);
     }
 
-    static final class Attempt {
+    private static final class Attempt {
         final List<String> lines;
         final Error error;
         final String traceLine;
@@ -425,109 +421,6 @@ final class LyricsTranslate {
     static String chooseReasoningEffort(int estPromptTokens, int estOutputTokens) {
         int projectedMedium = estPromptTokens + estOutputTokens + 2400;
         return projectedMedium <= 6200 ? "medium" : "low";
-    }
-
-    // ---------------------------------------------------------------- long songs in parallel parts (DeepSeek)
-    private static final int PART_LINES = 12, MAX_PARTS = 6;
-
-    /** For each line, the first line with the same text (itself if new); -1 if there is nothing to translate. */
-    static int[] firstSame(Lyrics.Result r, String target) {
-        int[] first = new int[r.lines.size()];
-        java.util.Map<String, Integer> seen = new java.util.HashMap<>();
-        for (int i = 0; i < first.length; i++) {
-            String t = r.lines.get(i).text == null ? "" : r.lines.get(i).text.trim();
-            if (t.length() < 2 || !hasLetters(t) || alreadyIn(t, target) || VOCALIZATION_ONLY.matcher(t).matches()) { first[i] = -1; continue; }
-            Integer old = seen.putIfAbsent(t.toLowerCase(Locale.ROOT), i);
-            first[i] = old == null ? i : old;
-        }
-        return first;
-    }
-
-    /** Splits the distinct lines into parts of about {@link #PART_LINES}, cutting at a pause between stanzas when one is near. */
-    static List<List<Integer>> splitParts(Lyrics.Result r, int[] first) {
-        List<Integer> todo = new ArrayList<>();
-        for (int i = 0; i < first.length; i++) if (first[i] == i) todo.add(i);
-        int parts = Math.max(1, Math.min(MAX_PARTS, Math.round(todo.size() / (float) PART_LINES)));
-        List<List<Integer>> out = new ArrayList<>();
-        int from = 0;
-        for (int p = 1; p <= parts; p++) {
-            int cut = todo.size();
-            if (p < parts) {
-                int even = Math.round(todo.size() * p / (float) parts);
-                cut = even;
-                for (int d = 0; d <= 3; d++) {
-                    if (startsStanza(r, todo, even - d, from)) { cut = even - d; break; }
-                    if (startsStanza(r, todo, even + d, from)) { cut = even + d; break; }
-                }
-            }
-            if (cut > from) out.add(new ArrayList<>(todo.subList(from, cut)));
-            from = Math.max(from, cut);
-        }
-        return out;
-    }
-
-    private static boolean startsStanza(Lyrics.Result r, List<Integer> todo, int k, int from) {
-        if (k <= from || k >= todo.size()) return false;
-        int i = todo.get(k);
-        return todo.get(k - 1) != i - 1 || pauseBefore(r, i);
-    }
-
-    private static boolean pauseBefore(Lyrics.Result r, int i) {
-        if (i <= 0 || !r.synced) return false;
-        Lyrics.Line l = r.lines.get(i), prev = r.lines.get(i - 1);
-        return (prev.endTime > prev.time ? l.time - prev.endTime : l.time - prev.time) >= 5000L;
-    }
-
-    /**
-     * The model thinks through every line, so the wait grows with the song (about a minute for 50+ lines). Repeated lines
-     * are asked once and copied; longer songs go out as parallel requests that each see the whole song as context.
-     */
-    static Attempt callInParts(String model, String apiKey, String systemPrompt, String title, String artist,
-                               String effort, int maxTokens, Lyrics.Result r, String target) {
-        long t0 = System.currentTimeMillis();
-        int[] first = firstSame(r, target);
-        List<List<Integer>> parts = splitParts(r, first);
-        if (parts.isEmpty()) return new Attempt(null, Error.FAILED, model + " | nothing to translate");
-        Attempt[] got = new Attempt[parts.size()];
-        Thread[] threads = new Thread[parts.size()];
-        for (int p = 0; p < got.length; p++) {
-            final int k = p;
-            threads[p] = new Thread(() -> {
-                List<Integer> ask = parts.get(k);
-                String prompt = buildUserPrompt(title, artist, target, r) + partInstruction(ask, r.lines.size(), got.length);
-                got[k] = callModel(Provider.DEEPSEEK, model, apiKey, systemPrompt, prompt, effort, maxTokens, r, target, ask.size());
-                if (got[k].lines == null && (got[k].error == Error.NETWORK || got[k].error == Error.FAILED))
-                    got[k] = callModel(Provider.DEEPSEEK, model, apiKey, systemPrompt, prompt, effort, maxTokens, r, target, ask.size());
-            }, "lyrics-part-" + p);
-            threads[p].start();
-        }
-        try {
-            for (Thread t : threads) t.join();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return new Attempt(null, Error.FAILED, model + " | interrupted");
-        }
-        StringBuilder trace = new StringBuilder(model + " | " + got.length + " parts | total=" + (System.currentTimeMillis() - t0) + "ms");
-        String[] byFirst = new String[first.length];
-        Attempt bad = null;
-        for (int p = 0; p < got.length; p++) {
-            trace.append("\n  (").append(p + 1).append(") ").append(got[p].traceLine);
-            if (got[p].lines == null) { bad = got[p]; continue; }
-            for (int i : parts.get(p)) byFirst[i] = got[p].lines.get(i);
-        }
-        if (bad != null) return new Attempt(null, bad.error, trace.toString());
-        List<String> out = new ArrayList<>(first.length);
-        for (int f : first) out.add(f < 0 ? null : byFirst[f]);
-        return new Attempt(out, Error.NONE, trace.toString());
-    }
-
-    static String partInstruction(List<Integer> ask, int total, int parts) {
-        if (ask.size() == total) return "";
-        StringBuilder sb = new StringBuilder("\nTranslate ONLY these line indices: ");
-        for (int k = 0; k < ask.size(); k++) sb.append(k == 0 ? "" : ", ").append(ask.get(k));
-        sb.append(". The other lines are context (repeats, or translated separately): leave them out of \"t\", and out of the notes.");
-        if (parts > 1) sb.append(" Judge the speaker and speech level from the WHOLE song, so that all parts read as one translation; when in doubt use casual speech (반말 in Korean).");
-        return sb.append('\n').toString();
     }
 
     // ---------------------------------------------------------------- OpenAI-compatible SSE client (DeepSeek & Groq)
@@ -826,9 +719,9 @@ final class LyricsTranslate {
         if (provider == Provider.DEEPSEEK) {
             req.put("max_tokens", maxTokens);
             // always explicit: without it DeepSeek thinks at "high"
-            boolean think = reasoningEffort != null && !reasoningEffort.isEmpty() && !EFFORT_NONE.equals(reasoningEffort);
+            boolean think = !EFFORT_NONE.equals(reasoningEffort);
             req.put("thinking", new JSONObject().put("type", think ? "enabled" : "disabled"));
-            if (think) req.put("reasoning_effort", reasoningEffort);
+            if (think) req.put("reasoning_effort", (reasoningEffort == null || reasoningEffort.isEmpty()) ? "low" : reasoningEffort);
             if (includeOptionalParams) req.put("stream_options", new JSONObject().put("include_usage", true));
         } else {
             req.put("temperature", 0.3);
@@ -849,43 +742,14 @@ final class LyricsTranslate {
     // ---------------------------------------------------------------- Whole-song context prompt & parser
     static String buildSystemPrompt(String targetLang) {
         String langName = targetLangName(targetLang);
-        String styleHint = "ko".equals(targetLang)
-                ? "Preserve the original song's exact style, register, and emotional edge (casual, hip-hop, colloquial, raw, sensual, dark, tender, or dramatic — NEVER force poetic wording onto non-poetic tracks, and NEVER censor, soften, or sanitize profanity, slang, AAVE, or dark/adult themes). Keep one consistent Korean speech level throughout (never mix 반말 and 존댓말 unless the lyrics clearly shift voice)."
-                : ("ja".equals(targetLang)
-                ? "Preserve the original song's exact style, register, slang, and emotional intensity consistently without censoring or softening raw themes."
-                : "Preserve the original song's exact style, register, slang, and emotional intensity consistently without censoring or softening raw themes.");
-        boolean ko = "ko".equals(targetLang);
-        String slangHint = ko
-                ? "   - Doubling a word (\"bad-bad\", \"like like\") is emphasis. Praise for a woman's looks and confidence, \"she bad-bad\" is never \"나쁜\" or \"못된\"; it is \"쟤 진짜 장난 아냐\", \"미치게 예뻐\", \"치명적이야\" and so on, whichever fits the song. In a confession, \"bad things\" stays \"나쁜 짓\".\n"
-                + "   - Same word, different sense: \"bad\" (hot, fierce / actually harmful), \"sick\", \"drip\", \"ate\", \"toxic\". Choose from this song's context.\n"
-                + "   - An image that means nothing in Korean becomes one that does, or just the feeling: \"she ate\" -> \"무대를 씹어먹었어\", \"spill the tea\" -> \"썰 좀 풀어봐\".\n"
-                + "   - Put fillers and forms of address (yeah, girl, baby) into Korean or drop them; leave no English word a Korean singer would not keep.\n"
-                + "   - Never invent an expression. If you are not sure a Korean would say it, use a plain natural phrase with the same feeling.\n"
-                + "   - Use words Koreans really say in that mood. No dictionary glosses, no explanations in parentheses, no dated internet memes, and no transliteration unless Koreans use the loanword (플렉스, 바이브).\n"
-                : "";
-        String example = ko
-                ? "\nExample:\n"
-                + "[0] She bad-bad, and she know it\n"
-                + "[1] Got me down bad, can't even show it\n"
-                + "[2] I remember when you said\n"
-                + "[3] that you would never let me go\n"
-                + "-> {\"notes\":{\"voice\":\"반한 남자의 혼잣말, 건들거리는 반말\",\"slang\":{\"bad-bad\":\"장난 아냐\",\"down bad\":\"정신 못 차리게 빠졌어\"}},"
-                + "\"t\":{\"0\":\"쟤 진짜 장난 아냐, 지도 다 알아\",\"1\":\"정신 못 차리게 빠졌는데 티도 못 내\",\"2\":\"네가 했던 그 말을 기억해\",\"3\":\"절대 날 놓지 않겠다고\"}}\n"
-                : "\n";
-        return "Translate full song lyrics into natural " + langName + ".\n"
-                + "Work in two steps, both inside the one JSON answer:\n"
-                + "STEP 1 \"notes\": read the whole song, then write \"voice\" (who speaks to whom, attitude, speech level) and \"slang\": every phrase that would be wrong or flat if translated word for word (slang, AAVE, idioms, sayings, double meanings, culture) -> the " + langName + " wording a native would say with the same meaning, attitude and strength in THIS song. Write wording you can put straight into the line, not a definition. Check plain-looking songs for hidden idioms too. At most 18, {} if none.\n"
-                + "STEP 2 \"t\": translate every line, using the wording from your notes wherever the phrase appears.\n"
-                + "Rules:\n"
-                + "1. Slang: carry over the attitude and strength of the expression, not its dictionary words. A line that is cocky, flirty or crude in the original must feel just as cocky, flirty or crude in " + langName + ".\n"
-                + slangHint
-                + "2. Interpret lines that form one sentence together, then split the natural translation across the original line indices to match the sung cadence. NEVER duplicate the same clause across consecutive lines. Omit prose periods.\n"
-                + "3. " + styleHint + "\n"
-                + "4. Do not add slang or intensity to plain, sincere lines.\n"
-                + "5. Keep repeated choruses translated consistently unless surrounding context changes the meaning.\n"
-                + "6. Omit lines already in " + langName + ", empty lines, or pure vocalizations (Oh, Yeah, La la la, ♪).\n"
-                + example
-                + "Output ONLY compact JSON with \"notes\" first, then \"t\" mapping each line index (string) to its translation: {\"notes\":{\"voice\":\"...\",\"slang\":{}},\"t\":{\"0\":\"...\",\"1\":\"...\"}}.";
+        // Kept short on purpose: a long rule list (v322) made the model think longer over every line.
+        String feel = "ko".equals(targetLang)
+                ? "Just make it sound the way a Korean who really gets the slang would say it: keep the vibe and attitude, not the dictionary words (\"she bad-bad\" is praise, not \"나쁜\"). "
+                : "Just make it sound the way a native who really gets the slang would say it: keep the vibe and attitude, not the dictionary words. ";
+        return "Translate these song lyrics into natural " + langName + ". " + feel
+                + "Don't censor. Don't overthink it, go with your first natural instinct.\n"
+                + "Skip lines already in " + langName + " and pure vocalizations. "
+                + "Output ONLY a flat JSON object from line index to translation: {\"0\":\"...\",\"1\":\"...\"}";
     }
 
     static String buildUserPrompt(String title, String artist, String targetLang, Lyrics.Result r) {
@@ -899,7 +763,11 @@ final class LyricsTranslate {
         sb.append("Total lines: ").append(r.lines.size()).append("\n\n");
         for (int i = 0; i < r.lines.size(); i++) {
             Lyrics.Line l = r.lines.get(i);
-            if (pauseBefore(r, i)) sb.append('\n');
+            if (i > 0 && r.synced) {
+                Lyrics.Line prev = r.lines.get(i - 1);
+                long gap = prev.endTime > prev.time ? (l.time - prev.endTime) : (l.time - prev.time);
+                if (gap >= 5000L) sb.append('\n');
+            }
             sb.append('[').append(i).append(']');
             if (r.synced && l.time >= 0) {
                 long sec = l.time / 1000L;
@@ -979,9 +847,7 @@ final class LyricsTranslate {
         }
 
         if (!parsed && start >= 0) {
-            // cut-off answer: read the pairs after the notes, which may hold numeric slang ("304") as keys
-            int body = s.indexOf("\"t\"", start);
-            Matcher m = FLAT_PAIR_RECOVERY.matcher(s.substring(body >= 0 ? body : start));
+            Matcher m = FLAT_PAIR_RECOVERY.matcher(s.substring(start));
             int recovered = 0;
             while (m.find()) {
                 try {

@@ -672,58 +672,14 @@ public class ParseTest {
         assertEquals("하늘이 무너져 내려도", parsed.get(3));
     }
 
-    @Test public void slangNotesStayOutOfTheLyricsAndDeepSeekThinkingIsExplicit() throws Exception {
-        Lyrics.Result r = Lyrics.parse("[00:01.00]She bad-bad and she know it\n[00:04.00]Got me down bad tonight\n[00:07.00]Never looking back again", "");
-        String head = "{\"notes\":{\"voice\":\"반말\",\"slang\":{\"bad-bad\":\"치명적임\",\"2\":\"메모\"}},\"t\":{\"0\":\"쟤 진짜 치명적이야\",\"1\":\"오늘 밤 완전히 빠졌어\"";
-        List<String> whole = LyricsTranslate.parseResponse(head + "}}", r, "ko");
-        assertEquals("쟤 진짜 치명적이야", whole.get(0));
-        assertNull("a note is never shown as a lyric line", whole.get(2));
-        List<String> cut = LyricsTranslate.parseResponse(head + ",\"2\":\"다시", r, "ko");
-        assertEquals("오늘 밤 완전히 빠졌어", cut.get(1));
-        assertNull("cut-off answer: notes skipped too", cut.get(2));
-
-        for (boolean optional : new boolean[]{true, false}) {
-            JSONObject off = new JSONObject(LyricsTranslate.buildRequestJson(LyricsTranslate.Provider.DEEPSEEK,
-                    LyricsTranslate.MODEL_DEEPSEEK, "s", "u", LyricsTranslate.EFFORT_NONE, 100, optional));
-            assertEquals("disabled", off.getJSONObject("thinking").getString("type"));
-            assertFalse(off.has("reasoning_effort"));
-            JSONObject low = new JSONObject(LyricsTranslate.buildRequestJson(LyricsTranslate.Provider.DEEPSEEK,
-                    LyricsTranslate.MODEL_DEEPSEEK, "s", "u", "low", 100, optional));
-            assertEquals("enabled", low.getJSONObject("thinking").getString("type"));
-            assertEquals("low", low.getString("reasoning_effort"));
+    @Test public void deepSeekThinkingIsAlwaysExplicit() throws Exception {
+        for (boolean optional : new boolean[]{true, false}) for (String effort : new String[]{"low", LyricsTranslate.EFFORT_NONE}) {
+            JSONObject req = new JSONObject(LyricsTranslate.buildRequestJson(LyricsTranslate.Provider.DEEPSEEK,
+                    LyricsTranslate.MODEL_DEEPSEEK, "s", "u", effort, 100, optional));
+            boolean low = "low".equals(effort);
+            assertEquals(low ? "enabled" : "disabled", req.getJSONObject("thinking").getString("type"));
+            assertEquals(low ? "low" : "", req.optString("reasoning_effort", ""));
         }
-    }
-
-    @Test public void longSongsGoOutInPartsAndRepeatsAreAskedOnce() throws Exception {
-        StringBuilder lrc = new StringBuilder();
-        for (int i = 0; i < 50; i++) {
-            String text = i % 10 == 9 ? "This is the chorus" : i == 5 ? "Oh oh oh" : "Different line number " + (char) ('a' + i % 26) + i;
-            lrc.append(String.format(java.util.Locale.US, "[%02d:%02d.00]%s\n", i * 3 / 60, i * 3 % 60, text));
-        }
-        Lyrics.Result r = Lyrics.parse(lrc.toString(), "");
-        java.util.Set<Integer> asked = java.util.Collections.synchronizedSet(new java.util.TreeSet<>());
-        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger(), failed = new java.util.concurrent.atomic.AtomicInteger();
-        LyricsTranslate.testTransport = (url, key, json) -> {
-            calls.incrementAndGet();
-            if (failed.getAndIncrement() == 0) throw new java.io.IOException("one dropped connection");
-            String user = new JSONObject(json).getJSONArray("messages").getJSONObject(1).getString("content");
-            assertTrue("every part sees the whole song", user.contains("[0] ") && user.contains("[49] "));
-            String ids = user.substring(user.indexOf("indices: ") + 9); ids = ids.substring(0, ids.indexOf('.'));
-            JSONObject t = new JSONObject();
-            for (String id : ids.split(", ")) { assertTrue("asked once: " + id, asked.add(Integer.parseInt(id))); t.put(id, "번역 " + id); }
-            String content = new JSONObject().put("notes", new JSONObject()).put("t", t).toString();
-            return new LyricsTranslate.HttpReply(200, new JSONObject().put("choices", new org.json.JSONArray()
-                    .put(new JSONObject().put("message", new JSONObject().put("content", content)))).toString());
-        };
-        try {
-            List<String> out = LyricsTranslate.callInParts("deepseek-flash", "k", "s", "T", "A", "low", 100, r, "ko").lines;
-            assertEquals("45 distinct lines in 4 parts, one retried", 5, calls.get());
-            assertEquals(45, asked.size());
-            assertEquals("번역 0", out.get(0));
-            assertNull("vocalization", out.get(5));
-            assertEquals("번역 9", out.get(9));
-            assertEquals("repeat copied", "번역 9", out.get(49));
-        } finally { LyricsTranslate.testTransport = null; }
     }
 
     @org.robolectric.annotation.Config(qualifiers = "ko")
