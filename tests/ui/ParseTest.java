@@ -682,6 +682,45 @@ public class ParseTest {
         }
     }
 
+    @Test public void longSongsGoOutInPartsAndRepeatsAreAskedOnce() throws Exception {
+        StringBuilder lrc = new StringBuilder();
+        for (int i = 0; i < 50; i++) {
+            String text = i % 10 == 9 ? "This is the chorus" : i == 5 ? "Oh oh oh" : "Different line number " + (char) ('a' + i % 26) + i;
+            lrc.append(String.format(java.util.Locale.US, "[%02d:%02d.00]%s\n", i * 3 / 60, i * 3 % 60, text));
+        }
+        Lyrics.Result r = Lyrics.parse(lrc.toString(), "");
+        java.util.Set<Integer> asked = java.util.Collections.synchronizedSet(new java.util.TreeSet<>());
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger(), failed = new java.util.concurrent.atomic.AtomicInteger();
+        LyricsTranslate.testTransport = (url, key, json) -> {
+            calls.incrementAndGet();
+            if (failed.getAndIncrement() == 0) throw new java.io.IOException("one dropped connection");
+            String user = new JSONObject(json).getJSONArray("messages").getJSONObject(1).getString("content");
+            assertTrue("every part sees the whole song", user.contains("[0] ") && user.contains("[49] "));
+            String ids = user.substring(user.indexOf("indices: ") + 9); ids = ids.substring(0, ids.indexOf('.'));
+            JSONObject t = new JSONObject();
+            for (String id : ids.split(", ")) { assertTrue("asked once: " + id, asked.add(Integer.parseInt(id))); t.put(id, "번역 " + id); }
+            String content = new JSONObject().put("t", t).toString();
+            return new LyricsTranslate.HttpReply(200, new JSONObject().put("choices", new org.json.JSONArray()
+                    .put(new JSONObject().put("message", new JSONObject().put("content", content)))).toString());
+        };
+        try {
+            List<String> out = LyricsTranslate.callInParts("deepseek-flash", "k", "s", "T", "A", "low", 100, r, "ko").lines;
+            assertEquals("45 distinct lines in 4 parts, one retried", 5, calls.get());
+            assertEquals(45, asked.size());
+            assertEquals("번역 0", out.get(0));
+            assertNull("vocalization", out.get(5));
+            assertEquals("번역 9", out.get(9));
+            assertEquals("repeat copied", "번역 9", out.get(49));
+        } finally { LyricsTranslate.testTransport = null; }
+    }
+
+    @Test public void lineNumbersWithMissingQuotesAreStillRead() {
+        Lyrics.Result r = Lyrics.parse("[00:01.00]One more night\n[00:04.00]Two more lies\n[00:07.00]Three more tries", "");
+        List<String> want = java.util.Arrays.asList("하룻밤만 더", "거짓말 두 번", "세 번 더");
+        assertEquals(want, LyricsTranslate.parseResponse("{\n \"0\": \"하룻밤만 더\",\n 1: \"거짓말 두 번\",\n 2: \"세 번 더\"\n}", r, "ko"));
+        assertEquals(want, LyricsTranslate.parseResponse("{\n \"0\": \"하룻밤만 더\",\n 1\": \"거짓말 두 번\",\n \"2\": \"세 번 더\"\n}", r, "ko"));
+    }
+
     @org.robolectric.annotation.Config(qualifiers = "ko")
     @Test public void groqFallsBackToQwenAndCachesPermanentlyInSqlite() throws Exception {
         android.content.Context ctx = org.robolectric.RuntimeEnvironment.getApplication();
