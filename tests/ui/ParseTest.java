@@ -722,6 +722,28 @@ public class ParseTest {
         } finally { LyricsTranslate.testTransport = null; }
     }
 
+    @Test public void maskedWordsAreFilledInFromAnotherTextAndKeepTheirTiming() {
+        Lyrics.Result r = Lyrics.parseYrc("[1000,3000](1000,500,0)What (1500,500,0)the (2000,700,0)**** (2700,300,0)is (3000,1000,0)that\n"
+                + "[5000,2000](5000,500,0)Bad (5500,700,0)b***h, (6200,800,0)walking\n[8000,2000](8000,500,0)Keep (8500,500,0)on (9000,1000,0)****in'\n"
+                + "[11000,2000](11000,500,0)Lonely (11500,1500,0)*****");
+        assertEquals(4, LyricsUncensor.count(r));
+        assertEquals(1, LyricsUncensor.fill(r, java.util.Arrays.asList("What the hell is this\nWhat the fuck is that\nBad bitch, walking\nKeep on fuckin'")));
+        assertEquals("What the fuck is that", r.lines.get(0).text);
+        assertEquals("fuck", r.lines.get(0).words.get(2).text.trim());
+        assertEquals(2000, r.lines.get(0).words.get(2).start);
+        assertEquals("Bad bitch, walking", r.lines.get(1).text);
+        assertEquals("Keep on fuckin'", r.lines.get(2).text);
+        assertEquals("not guessed when nothing shows what it was", "Lonely *****", r.lines.get(3).text);
+        assertTrue(LyricsTranslate.buildUserPrompt("T", "A", "ko", r).contains("censored swearing"));
+
+        Lyrics.Result alone = Lyrics.parse("[00:01.00]Oh s**t, a** and F***ing\n[00:03.00]snake_case * star\n[00:05.00]d**n", "");
+        assertEquals(1, LyricsUncensor.fill(alone, new ArrayList<>()));
+        assertEquals("Oh shit, ass and Fucking", alone.lines.get(0).text);
+        assertEquals("snake_case * star", alone.lines.get(1).text);
+        assertEquals("d**n", alone.lines.get(2).text);
+        assertFalse(LyricsTranslate.buildUserPrompt("T", "A", "ko", Lyrics.parse("[00:01.00]Clean", "")).contains("censored"));
+    }
+
     @Test public void lineNumbersWithMissingQuotesAreStillRead() {
         Lyrics.Result r = Lyrics.parse("[00:01.00]One more night\n[00:04.00]Two more lies\n[00:07.00]Three more tries", "");
         List<String> want = java.util.Arrays.asList("하룻밤만 더", "거짓말 두 번", "세 번 더");

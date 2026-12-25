@@ -162,6 +162,8 @@ final class Lyrics {
         String source = "";
         /** Machine translation engine that filled {@code trans} (null: the source's own translations or none). */
         String transEngine;
+        /** Masked swear words were looked up already (or there were none to fill in). */
+        boolean unmasked;
     }
 
     private static final Map<String, Result> CACHE = new HashMap<>();
@@ -432,6 +434,13 @@ final class Lyrics {
         }
         // credit lines ("作词 : …", "Composer: …") and copyright notices are not lyrics (also in older cached copies)
         if (r != null) r = stripCredits(r);
+        // "****" from NetEase and others: the words come from LRCLIB's text, the timing stays (also in older cached copies)
+        if (r != null && !r.unmasked && LyricsUncensor.count(r) > 0) {
+            List<String> texts = isProviderEnabled(ctx, SRC_LRCLIB) ? lrclibTexts(namuArtist, namuClean) : new ArrayList<>();
+            LyricsUncensor.fill(r, texts == null ? new ArrayList<>() : texts);
+            r.unmasked = texts != null;   // no answer: try again next time
+            dirty = true;
+        }
         if (r != null && !wantKoSub && r.transEngine == null) {
             for (Line l : r.lines) l.trans = null;   // r is this lookup's own copy (fresh or read from disk)
         }
@@ -920,6 +929,21 @@ final class Lyrics {
             }
         } catch (Exception ignored) {}
         return plain;
+    }
+
+    /** The words of every LRCLIB entry of this song, whatever their timing; null when it didn't answer. */
+    private static List<String> lrclibTexts(String artist, String title) {
+        try {
+            String body = getText(LRCLIB + "search?artist_name=" + Spotify.enc(artist) + "&track_name=" + Spotify.enc(title), 5500);
+            if (body == null) return null;
+            JSONArray a = new JSONArray(body);
+            List<String> out = new ArrayList<>();
+            for (int i = 0; i < a.length() && out.size() < 10; i++) {
+                String text = a.getJSONObject(i).isNull("plainLyrics") ? "" : a.getJSONObject(i).optString("plainLyrics", "").trim();
+                if (!text.isEmpty() && !out.contains(text)) out.add(text);
+            }
+            return out;
+        } catch (Exception e) { return null; }
     }
 
     private static Result searchLrclib(String q, String wantArtist, String wantTitle, long dur) {
@@ -1988,6 +2012,7 @@ final class Lyrics {
             Result r = new Result();
             r.synced = o.optBoolean("synced", false);
             r.source = o.optString("src", "");
+            r.unmasked = o.optBoolean("um", false);
             // Pre-v315 cache files could contain old ML Kit / cloud MT lines tagged with "te"; discard them so
             // permanent Groq translations come exclusively from LyricsTranslateDb.
             boolean legacyMt = !o.optString("te", "").isEmpty();
@@ -2028,6 +2053,7 @@ final class Lyrics {
                 la.put(lo);
             }
             JSONObject o = new JSONObject().put("id", id).put("synced", r.synced).put("src", r.source).put("lines", la);
+            if (r.unmasked) o.put("um", true);
             if (r.transEngine != null) o.put("te", r.transEngine);
             java.nio.file.Files.write(f.toPath(), o.toString().getBytes(StandardCharsets.UTF_8));
         } catch (Exception ignored) {}

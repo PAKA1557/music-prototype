@@ -1,0 +1,176 @@
+package com.oneuibook.prism;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Some providers (NetEase above all) mask swear words: "****", "b***h", "_____s". Their word-by-word timing is worth
+ * keeping, so only the masked words are filled in, from another provider's text of the same song: a masked word takes
+ * the word that stands between the same neighbours there. Times never change.
+ */
+final class LyricsUncensor {
+    private LyricsUncensor() {}
+
+    private static final String MASK = "*＊●_";
+    private static final Pattern TOKEN = Pattern.compile("[\\p{L}\\p{M}\\p{N}'’" + MASK + "]+");
+    private static final Pattern MASKED = Pattern.compile(".*(?:[*＊●]{2,}|_{2,}|\\p{L}[*＊●]\\p{L}).*");
+    private static final int REACH = 6;
+    /** Only for words whose visible letters and length leave one choice. */
+    private static final String[] KNOWN = {"fuck", "fucks", "fucked", "fucker", "fuckers", "fuckin", "fucking", "motherfucker", "motherfuckers",
+            "motherfuckin", "motherfucking", "shit", "shits", "shitty", "bullshit", "bitch", "bitches", "ass", "asses", "asshole", "dick", "dicks",
+            "pussy", "nigga", "niggas", "cock"};
+
+    /** What gets masked. Any other word needs much clearer evidence: the donor may be a clean edit or differ at that spot. */
+    private static final Pattern USUAL = Pattern.compile(
+            "f+u+c?k.*|.*fuck.*|.*shit.*|.*bitch.*|n[ie]gg.*|.*pussy.*|.*pussies|.*dick.*|.*ass|asses|.*asshole.*|.*cock|cocks|cunt.*|hoes?|whore.*|slut.*|"
+            + "sex.*|cum|cumm.*|tits?|titt.*|.*damn.*|porn.*|penis|vagina.*|naked|nude.*|cocaine|heroin|weed|drugs?|kill.*|murder.*|suicide");
+
+    private static final class Tok {
+        final int line, from, to;
+        final String raw, norm;
+        final Pattern mask;   // null: a readable word
+        Tok(int line, int from, int to, String raw) {
+            this.line = line; this.from = from; this.to = to; this.raw = raw;
+            boolean m = MASKED.matcher(raw).matches();
+            norm = m ? raw : norm(raw);
+            mask = m ? maskPattern(raw) : null;
+        }
+    }
+
+    private static String norm(String s) {
+        String t = s.toLowerCase(Locale.ROOT).replaceAll("['’]", "");
+        return t.length() > 4 && t.endsWith("ing") ? t.substring(0, t.length() - 1) : t;   // fuckin' = fucking
+    }
+
+    private static Pattern maskPattern(String raw) {
+        StringBuilder sb = new StringBuilder();
+        boolean in = false;
+        for (char ch : norm(raw).toCharArray()) {
+            if (MASK.indexOf(ch) >= 0) { if (!in) sb.append("\\p{L}+"); in = true; }
+            else { sb.append(Pattern.quote(String.valueOf(ch))); in = false; }
+        }
+        return Pattern.compile(sb.toString());
+    }
+
+    private static List<Tok> tokens(List<String> lines) {
+        List<Tok> out = new ArrayList<>();
+        for (int i = 0; i < lines.size(); i++) {
+            Matcher m = TOKEN.matcher(lines.get(i));
+            while (m.find()) out.add(new Tok(i, m.start(), m.end(), m.group()));
+        }
+        return out;
+    }
+
+    /** Number of masked words. */
+    static int count(Lyrics.Result r) {
+        int n = 0;
+        if (r != null) for (Lyrics.Line l : r.lines) n += count(l.text);
+        return n;
+    }
+
+    static int count(String text) {
+        int n = 0;
+        Matcher m = TOKEN.matcher(text == null ? "" : text);
+        while (m.find()) if (MASKED.matcher(m.group()).matches()) n++;
+        return n;
+    }
+
+    /** Fills in r's masked words from {@code others} (texts of the same song); returns how many are still masked. */
+    static int fill(Lyrics.Result r, List<String> others) {
+        List<String> text = new ArrayList<>();
+        for (Lyrics.Line l : r.lines) text.add(l.text == null ? "" : l.text);
+        List<Tok> own = tokens(text);
+        List<List<Tok>> donors = new ArrayList<>();
+        for (String o : others) donors.add(tokens(java.util.Arrays.asList(o.split("\n"))));
+        java.util.Map<Integer, List<String[]>> byLine = new java.util.TreeMap<>();
+        int left = 0;
+        for (int p = 0; p < own.size(); p++) {
+            Tok t = own.get(p);
+            if (t.mask == null) continue;
+            String word = find(own, p, donors);
+            if (word == null) word = known(t);
+            if (word == null) left++;
+            byLine.computeIfAbsent(t.line, k -> new ArrayList<>()).add(new String[]{t.raw, word == null ? t.raw : word});
+        }
+        for (java.util.Map.Entry<Integer, List<String[]>> e : byLine.entrySet()) {
+            Lyrics.Line l = r.lines.get(e.getKey());
+            Lyrics.Line n = new Lyrics.Line(l.time, l.endTime, replace(l.text, e.getValue(), new int[1]), l.trans, words(l.words, e.getValue()));
+            n.explicitEnd = l.explicitEnd;
+            r.lines.set(e.getKey(), n);
+        }
+        return left;
+    }
+
+    /** Swaps the masked words of {@code s} in order; {@code next} counts through the line's swaps. */
+    private static String replace(String s, List<String[]> swaps, int[] next) {
+        StringBuilder sb = new StringBuilder();
+        Matcher m = TOKEN.matcher(s);
+        int at = 0;
+        while (m.find()) {
+            if (next[0] >= swaps.size() || !m.group().equals(swaps.get(next[0])[0])) continue;
+            sb.append(s, at, m.start()).append(swaps.get(next[0]++)[1]);
+            at = m.end();
+        }
+        return sb.append(s.substring(at)).toString();
+    }
+
+    /** The timed words with the same swaps; null (line timing only) if a masked word is split over several of them. */
+    private static List<Lyrics.Word> words(List<Lyrics.Word> words, List<String[]> swaps) {
+        if (words == null) return null;
+        List<Lyrics.Word> out = new ArrayList<>(words.size());
+        int[] next = new int[1];
+        for (Lyrics.Word w : words) out.add(new Lyrics.Word(w.start, w.duration, replace(w.text, swaps, next)));
+        return next[0] == swaps.size() ? out : null;
+    }
+
+    private static String find(List<Tok> own, int p, List<List<Tok>> donors) {
+        Tok t = own.get(p);
+        int letters = 0;
+        for (char ch : t.raw.toCharArray()) if (Character.isLetter(ch)) letters++;
+        String best = null;
+        double bestScore = 0;
+        for (List<Tok> d : donors) for (int q = 0; q < d.size(); q++) {
+            Tok c = d.get(q);
+            if (c.mask != null || !t.mask.matcher(c.norm).matches()) continue;
+            int before = agree(own, p, d, q, -1), after = agree(own, p, d, q, 1), near = before + after;
+            boolean sameLength = Math.abs(c.raw.length() - t.raw.length()) <= 1, usual = USUAL.matcher(c.norm).matches();
+            if (usual ? near < (letters >= 2 ? 1 : sameLength ? 2 : 3) : !sameLength || before < 3 || after < 3) continue;
+            // equal neighbours (a repeated chorus): the same place in the song wins
+            double score = near + (sameLength ? 0.5 : 0) + (usual ? 2 * REACH : 0) - 0.4 * Math.abs(p / (double) own.size() - q / (double) d.size());
+            if (score > bestScore) { bestScore = score; best = c.raw; }
+        }
+        return best;
+    }
+
+    /** How many neighbours in one direction are the same word, up to the first difference. */
+    private static int agree(List<Tok> a, int p, List<Tok> b, int q, int step) {
+        int n = 0;
+        for (int k = 1; k <= REACH; k++) {
+            int i = p + k * step, j = q + k * step;
+            if (i < 0 || j < 0 || i >= a.size() || j >= b.size()) break;
+            Tok x = a.get(i), y = b.get(j);
+            if (x.mask != null) { if (y.mask == null && !x.mask.matcher(y.norm).matches()) break; }
+            else if (y.mask != null) { if (!y.mask.matcher(x.norm).matches()) break; }
+            else if (x.norm.equals(y.norm)) n++;
+            else break;
+        }
+        return n;
+    }
+
+    private static String known(Tok t) {
+        String s = t.raw.replaceAll("['’]", "").toLowerCase(Locale.ROOT);
+        if (!Character.isLetter(s.charAt(0)) && !s.matches(".*(?:ing|in|ed)$")) return null;
+        String hit = null;
+        for (String k : KNOWN) {
+            if (k.length() != s.length() || !t.mask.matcher(norm(k)).matches()) continue;
+            if (hit != null) return null;
+            hit = k;
+        }
+        if (hit == null) return null;
+        if (Character.isUpperCase(t.raw.charAt(0))) hit = Character.toUpperCase(hit.charAt(0)) + hit.substring(1);
+        return t.raw.endsWith("'") || t.raw.endsWith("’") ? hit + "'" : hit;
+    }
+}

@@ -886,7 +886,9 @@ final class LyricsTranslate {
             sb.append('\n');
         }
         sb.append("Target language: ").append(targetLangName(targetLang)).append('\n');
-        sb.append("Total lines: ").append(r.lines.size()).append("\n\n");
+        sb.append("Total lines: ").append(r.lines.size()).append('\n');
+        if (LyricsUncensor.count(r) > 0) sb.append("Masked words like **** are censored swearing: translate what was meant, without asterisks.\n");
+        sb.append('\n');
         for (int i = 0; i < r.lines.size(); i++) {
             Lyrics.Line l = r.lines.get(i);
             if (pauseBefore(r, i)) sb.append('\n');
