@@ -296,7 +296,7 @@ final class LyricsTranslate {
         List<Route> routes = new ArrayList<>(3);
         if (!dsKey.isEmpty()) {
             // Compared on the same songs (v322): without thinking it takes ~5 s but makes up expressions and translates
-            // idioms literally ("break a leg"); "high" was no better than "low". Each song is cached, so the wait is once.
+            // idioms literally ("break a leg"); "high" was no better than "low". Each song is cached, so the wait is once; callInParts keeps it short.
             // Thinking counts towards max_tokens (up to ~5,000 for 20 lines), so leave room for long songs.
             routes.add(new Route(Provider.DEEPSEEK, MODEL_DEEPSEEK, dsKey, "low", 32768));
         }
@@ -313,8 +313,10 @@ final class LyricsTranslate {
 
         for (int idx = 0; idx < routes.size(); idx++) {
             Route rt = routes.get(idx);
-            Attempt att = callModel(rt.provider, rt.model, rt.apiKey, systemPrompt, userPrompt,
-                    rt.effort, rt.maxTokens, r, target, meaningfulCount);
+            Attempt att = rt.provider == Provider.DEEPSEEK
+                    ? callInParts(rt.model, rt.apiKey, systemPrompt, title, artist, rt.effort, rt.maxTokens, r, target)
+                    : callModel(rt.provider, rt.model, rt.apiKey, systemPrompt, userPrompt,
+                            rt.effort, rt.maxTokens, r, target, meaningfulCount);
             if (trace.length() > 0) trace.append('\n');
             trace.append('[').append(idx + 1).append("] ").append(att.traceLine);
 
@@ -361,7 +363,7 @@ final class LyricsTranslate {
         LyricsTranslateDb.put(c, trackId, target, hash, model, title, artist, lines);
     }
 
-    private static final class Attempt {
+    static final class Attempt {
         final List<String> lines;
         final Error error;
         final String traceLine;
@@ -423,6 +425,109 @@ final class LyricsTranslate {
     static String chooseReasoningEffort(int estPromptTokens, int estOutputTokens) {
         int projectedMedium = estPromptTokens + estOutputTokens + 2400;
         return projectedMedium <= 6200 ? "medium" : "low";
+    }
+
+    // ---------------------------------------------------------------- long songs in parallel parts (DeepSeek)
+    private static final int PART_LINES = 12, MAX_PARTS = 6;
+
+    /** For each line, the first line with the same text (itself if new); -1 if there is nothing to translate. */
+    static int[] firstSame(Lyrics.Result r, String target) {
+        int[] first = new int[r.lines.size()];
+        java.util.Map<String, Integer> seen = new java.util.HashMap<>();
+        for (int i = 0; i < first.length; i++) {
+            String t = r.lines.get(i).text == null ? "" : r.lines.get(i).text.trim();
+            if (t.length() < 2 || !hasLetters(t) || alreadyIn(t, target) || VOCALIZATION_ONLY.matcher(t).matches()) { first[i] = -1; continue; }
+            Integer old = seen.putIfAbsent(t.toLowerCase(Locale.ROOT), i);
+            first[i] = old == null ? i : old;
+        }
+        return first;
+    }
+
+    /** Splits the distinct lines into parts of about {@link #PART_LINES}, cutting at a pause between stanzas when one is near. */
+    static List<List<Integer>> splitParts(Lyrics.Result r, int[] first) {
+        List<Integer> todo = new ArrayList<>();
+        for (int i = 0; i < first.length; i++) if (first[i] == i) todo.add(i);
+        int parts = Math.max(1, Math.min(MAX_PARTS, Math.round(todo.size() / (float) PART_LINES)));
+        List<List<Integer>> out = new ArrayList<>();
+        int from = 0;
+        for (int p = 1; p <= parts; p++) {
+            int cut = todo.size();
+            if (p < parts) {
+                int even = Math.round(todo.size() * p / (float) parts);
+                cut = even;
+                for (int d = 0; d <= 3; d++) {
+                    if (startsStanza(r, todo, even - d, from)) { cut = even - d; break; }
+                    if (startsStanza(r, todo, even + d, from)) { cut = even + d; break; }
+                }
+            }
+            if (cut > from) out.add(new ArrayList<>(todo.subList(from, cut)));
+            from = Math.max(from, cut);
+        }
+        return out;
+    }
+
+    private static boolean startsStanza(Lyrics.Result r, List<Integer> todo, int k, int from) {
+        if (k <= from || k >= todo.size()) return false;
+        int i = todo.get(k);
+        return todo.get(k - 1) != i - 1 || pauseBefore(r, i);
+    }
+
+    private static boolean pauseBefore(Lyrics.Result r, int i) {
+        if (i <= 0 || !r.synced) return false;
+        Lyrics.Line l = r.lines.get(i), prev = r.lines.get(i - 1);
+        return (prev.endTime > prev.time ? l.time - prev.endTime : l.time - prev.time) >= 5000L;
+    }
+
+    /**
+     * The model thinks through every line, so the wait grows with the song (about a minute for 50+ lines). Repeated lines
+     * are asked once and copied; longer songs go out as parallel requests that each see the whole song as context.
+     */
+    static Attempt callInParts(String model, String apiKey, String systemPrompt, String title, String artist,
+                               String effort, int maxTokens, Lyrics.Result r, String target) {
+        long t0 = System.currentTimeMillis();
+        int[] first = firstSame(r, target);
+        List<List<Integer>> parts = splitParts(r, first);
+        if (parts.isEmpty()) return new Attempt(null, Error.FAILED, model + " | nothing to translate");
+        Attempt[] got = new Attempt[parts.size()];
+        Thread[] threads = new Thread[parts.size()];
+        for (int p = 0; p < got.length; p++) {
+            final int k = p;
+            threads[p] = new Thread(() -> {
+                List<Integer> ask = parts.get(k);
+                String prompt = buildUserPrompt(title, artist, target, r) + partInstruction(ask, r.lines.size(), got.length);
+                got[k] = callModel(Provider.DEEPSEEK, model, apiKey, systemPrompt, prompt, effort, maxTokens, r, target, ask.size());
+                if (got[k].lines == null && (got[k].error == Error.NETWORK || got[k].error == Error.FAILED))
+                    got[k] = callModel(Provider.DEEPSEEK, model, apiKey, systemPrompt, prompt, effort, maxTokens, r, target, ask.size());
+            }, "lyrics-part-" + p);
+            threads[p].start();
+        }
+        try {
+            for (Thread t : threads) t.join();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return new Attempt(null, Error.FAILED, model + " | interrupted");
+        }
+        StringBuilder trace = new StringBuilder(model + " | " + got.length + " parts | total=" + (System.currentTimeMillis() - t0) + "ms");
+        String[] byFirst = new String[first.length];
+        Attempt bad = null;
+        for (int p = 0; p < got.length; p++) {
+            trace.append("\n  (").append(p + 1).append(") ").append(got[p].traceLine);
+            if (got[p].lines == null) { bad = got[p]; continue; }
+            for (int i : parts.get(p)) byFirst[i] = got[p].lines.get(i);
+        }
+        if (bad != null) return new Attempt(null, bad.error, trace.toString());
+        List<String> out = new ArrayList<>(first.length);
+        for (int f : first) out.add(f < 0 ? null : byFirst[f]);
+        return new Attempt(out, Error.NONE, trace.toString());
+    }
+
+    static String partInstruction(List<Integer> ask, int total, int parts) {
+        if (ask.size() == total) return "";
+        StringBuilder sb = new StringBuilder("\nTranslate ONLY these line indices: ");
+        for (int k = 0; k < ask.size(); k++) sb.append(k == 0 ? "" : ", ").append(ask.get(k));
+        sb.append(". The other lines are context (repeats, or translated separately): leave them out of \"t\", and out of the notes.");
+        if (parts > 1) sb.append(" Judge the speaker and speech level from the WHOLE song, so that all parts read as one translation; when in doubt use casual speech (반말 in Korean).");
+        return sb.append('\n').toString();
     }
 
     // ---------------------------------------------------------------- OpenAI-compatible SSE client (DeepSeek & Groq)
@@ -794,11 +899,7 @@ final class LyricsTranslate {
         sb.append("Total lines: ").append(r.lines.size()).append("\n\n");
         for (int i = 0; i < r.lines.size(); i++) {
             Lyrics.Line l = r.lines.get(i);
-            if (i > 0 && r.synced) {
-                Lyrics.Line prev = r.lines.get(i - 1);
-                long gap = prev.endTime > prev.time ? (l.time - prev.endTime) : (l.time - prev.time);
-                if (gap >= 5000L) sb.append('\n');
-            }
+            if (pauseBefore(r, i)) sb.append('\n');
             sb.append('[').append(i).append(']');
             if (r.synced && l.time >= 0) {
                 long sec = l.time / 1000L;
