@@ -41,7 +41,7 @@ public class HomeTest {
     private ActivityController<MainActivity> ctl;
 
     @Before public void setUp() {
-        MainActivity.prefs(RuntimeEnvironment.getApplication()).edit().putBoolean("ytm_only", true).putString("theme", "dark").remove("ytm_cookie").commit();
+        MainActivity.prefs(RuntimeEnvironment.getApplication()).edit().putBoolean("ytm_only", true).putString("theme", "dark").remove("ytm_cookie").remove("theme_auto").remove("accent_color").remove(YtmLibrary.PREF_COVERS).commit();
         for (UnifiedPlaylist.Playlist pl : new ArrayList<>(UnifiedPlaylist.list(RuntimeEnvironment.getApplication()))) UnifiedPlaylist.delete(RuntimeEnvironment.getApplication(), pl.id);
         Reco.Daily d = new Reco.Daily();
         d.seeds = 10;
@@ -60,6 +60,10 @@ public class HomeTest {
         YouTubeMusic.testFixtures = null;
         Reco.resetForTest();
         Ui.gStyle = false;
+        Player.track = null;
+        Player.playing = false;
+        MainActivity.prefs(RuntimeEnvironment.getApplication()).edit().remove("theme").remove("theme_auto").commit();
+        Ui.pal = null;
     }
 
     private static void fixtures(boolean empty) {
@@ -232,7 +236,7 @@ public class HomeTest {
     @Test public void tabsShareOneLook() throws Exception {
         UnifiedPlaylist.create(RuntimeEnvironment.getApplication(), "출근길", "");
         MainActivity a = launch(PHONE, "prism");
-        String[][] heads = {{"나를 위한 믹스"}, {"오늘의 발견"}, {"플레이리스트"}, {"계정", "애플리케이션"}};
+        String[][] heads = {{"나를 위한 믹스"}, {"오늘의 발견"}, {"플레이리스트"}, {}};   // settings has cards only
         for (int tab = 0; tab < 4; tab++) {
             a.onTab(tab, false);
             idle(900);
@@ -476,5 +480,203 @@ public class HomeTest {
         s.put("맞춤 추천 앨범", forYou);
         assertSame(songs, YouTubeMusic.listenAgain(s));
         assertEquals("추천", YouTubeMusic.albumsForYou(s).get(0).title);
+    }
+
+    // ------------------------------------------------------------------ settings and themes
+
+    private static File cover(String name, int color) throws Exception {
+        Bitmap b = Bitmap.createBitmap(160, 160, Bitmap.Config.ARGB_8888);
+        b.eraseColor(color);
+        File f = new File(RuntimeEnvironment.getApplication().getCacheDir(), name + ".png");
+        try (FileOutputStream o = new FileOutputStream(f)) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
+        return f;
+    }
+
+    private static void play(String id, File cover) {
+        Player.Track t = song(id, "지금 듣는 곡").track;
+        t.art = t.artSmall = "file://" + cover.getAbsolutePath();
+        Player.track = t;
+        Player.playing = true;
+        Player.notifyAll0();
+    }
+
+    /** Lets the cover load on its own thread and the change run to its end. */
+    private static void settle() throws Exception { for (int i = 0; i < 12; i++) { Thread.sleep(25); idle(200); } }
+
+    /** Settings: the account and eight buttons that say how things stand, all on one screen. */
+    @Test public void settingsButtons() throws Exception {
+        Account.signIn();
+        try {
+            for (String style : new String[]{"prism", "oneui"}) {
+                MainActivity a = launch(PHONE, style);
+                Account.signIn();   // Home has put its own covers there meanwhile
+                a.onTab(3, false);
+                settle();
+                View card = (View) find(a.currentPage().content, "내 계정").getParent().getParent().getParent();
+                assertTrue("covers of the account", covers(card) > 0);
+                Page p = a.currentPage();
+                for (String t : new String[]{"내 계정", "YouTube Music 연결됨", "재생", "광고 차단 켜짐", "이퀄라이저", "가사", "한국어 번역 켜짐", "화면", "다크",
+                        "리캡 기록", "저장 공간", "언어", "앱 정보", MainActivity.VERSION}) assertNotNull(t, find(p.content, t));
+                assertNull("Spotify is hidden", find(p.content, "Spotify"));
+                int end = topOf(find(p.content, MainActivity.VERSION), p.content);
+                assertTrue("no scrolling needed", end < a.dock.pill.top);
+                shot(a, "set_root_" + style);
+                // a switch changed inside shows on its button when coming back
+                a.push(new Settings.PlaybackPage(a));
+                idle(700);
+                assertNull(find(a.currentPage(), "Spotify 앱 열기"));
+                shot(a, "set_play_" + style);
+                MainActivity.prefs(a).edit().putBoolean(YouTubeMusic.PREF_ADBLOCK, false).commit();
+                a.pop();
+                idle(700);
+                assertNotNull(find(p.content, "광고 차단 꺼짐"));
+                MainActivity.prefs(a).edit().putBoolean(YouTubeMusic.PREF_ADBLOCK, true).commit();
+                a.push(new Settings.AppearancePage(a));
+                idle(700);
+                shot(a, "set_look_" + style);
+                a.pop();
+                a.push(new Settings.AboutPage(a));
+                idle(700);
+                assertNotNull(find(a.currentPage(), "유튜브 뮤직 전용"));
+                ctl.pause().stop().destroy();
+                ctl = null;
+            }
+        } finally { Account.signOut(); }
+    }
+
+    /** Unfolded, the eight buttons stand four to a row; with Spotify allowed its account is there too. */
+    @Test public void settingsWideAndWithSpotify() throws Exception {
+        MainActivity a = launch("ko-w841dp-h690dp-xhdpi", "prism");
+        a.onTab(3, false);
+        settle();
+        Page p = a.currentPage();
+        assertEquals(topOf(find(p.content, "재생"), p.content), topOf(find(p.content, "화면"), p.content));
+        shot(a, "set_root_wide");
+        ctl.pause().stop().destroy();
+        MainActivity.prefs(RuntimeEnvironment.getApplication()).edit().putBoolean("ytm_only", false).putString("source", "ytm").commit();
+        a = launch(PHONE, "prism");
+        a.onTab(3, false);
+        settle();
+        for (String t : new String[]{"Spotify", "콘텐츠"}) assertNotNull(t, find(a.currentPage().content, t));
+        shot(a, "set_root_spotify");
+        a.push(new Settings.PlaybackPage(a));
+        idle(700);
+        assertNotNull(find(a.currentPage(), "Spotify 앱 열기"));
+        MainActivity.prefs(a).edit().remove("source").commit();
+    }
+
+    /** A fixed theme colours everything and keeps its place; "auto" is only one of the choices. */
+    @Test public void pickingATheme() throws Exception {
+        MainActivity a = launch(PHONE, "prism");
+        a.onTab(3, false);
+        idle(500);
+        for (String k : new String[]{"navy", "black", "coffee"}) {
+            Settings.AppearancePage p = new Settings.AppearancePage(a);
+            a.push(p);
+            idle(600);
+            p.findViewWithTag("theme:" + k).performClick();
+            idle(600);
+            assertEquals(k, Ui.themeKey);
+            assertEquals(Theme.colors(k)[Theme.BG], Ui.bg());
+            assertEquals(Theme.colors(k)[Theme.ACCENT], Ui.ACCENT);
+            assertTrue("still on the page", a.currentPage() == p);
+            shot(a, "theme_pick_" + k);
+            a.pop();
+            idle(600);
+        }
+        for (String set[] : new String[][]{Theme.DARK, Theme.LIGHT}) for (String k : set) {
+            java.util.Set<Integer> all = new java.util.HashSet<>();
+            for (int c : Theme.colors(k)) assertTrue(k + " tells its colours apart", all.add(c));
+        }
+    }
+
+    /** "Auto": the cover decides, once per album, only on screen; the page is neither rebuilt nor left half coloured. */
+    @Test public void autoThemeFollowsTheCover() throws Exception {
+        android.content.SharedPreferences sp = MainActivity.prefs(RuntimeEnvironment.getApplication());
+        sp.edit().remove("theme").commit();
+        UnifiedPlaylist.create(RuntimeEnvironment.getApplication(), "출근길", "");
+        MainActivity a = launch("ko-w393dp-h852dp-night-xxhdpi", "prism");
+        assertEquals("dark", Ui.themeKey);
+        TextView head = find(a.currentPage().content, "나를 위한 믹스");
+        String[][] want = {{"navy", "#2040A0"}, {"forest", "#2E8B40"}, {"dark", "#808080"}, {"wine", "#C02030"}, {"coffee", "#D08030"}, {"purple", "#7030C0"}};
+        for (String[] w : want) {
+            play("now" + w[0], cover(w[0], android.graphics.Color.parseColor(w[1])));
+            settle();
+            assertEquals(w[0], Ui.themeKey);
+            assertEquals(Ui.text2(), head.getCurrentTextColor());
+            assertTrue("same views", head == find(a.currentPage().content, "나를 위한 믹스"));
+            onlyThisTheme(a.root, w[0]);
+            shot(a, "auto_" + w[0]);
+        }
+        // skipped through quickly: the song passed over never shows
+        play("skip1", cover("skip1", 0xFF2E8B40));
+        idle(300);
+        play("skip2", cover("skip2", 0xFF7030C0));
+        settle();
+        assertEquals("purple", Ui.themeKey);
+        // off screen nothing is looked at; back on screen it catches up
+        ctl.pause();
+        play("away", cover("away", 0xFF2040A0));
+        settle();
+        assertEquals("purple", Ui.themeKey);
+        ctl.resume();
+        settle();
+        assertEquals("navy", Ui.themeKey);
+        // the colour stays without music and at the next start
+        Player.track = null;
+        Player.notifyAll0();
+        settle();
+        assertEquals("navy", Ui.themeKey);
+        ctl.pause().stop().destroy();
+        a = launch("ko-w393dp-h852dp-night-xxhdpi", "prism");
+        assertEquals("navy", Ui.themeKey);
+        ctl.pause().stop().destroy();
+        // a phone in light mode gets the light counterpart
+        a = launch("ko-w393dp-h852dp-notnight-xxhdpi", "prism");
+        assertEquals("sky", Ui.themeKey);
+        for (int tab = 0; tab < 4; tab++) { a.onTab(tab, false); idle(700); shot(a, "sky_" + tab); }
+        // a fixed theme is left alone
+        a.setTheme("sky");
+        play("fixed", cover("fixed", 0xFFC02030));
+        settle();
+        assertEquals("sky", Ui.themeKey);
+    }
+
+    /** No text or card may keep a colour of another theme. */
+    private static void onlyThisTheme(View v, String key) {
+        java.util.Set<Integer> mine = new java.util.HashSet<>(), others = new java.util.HashSet<>();
+        for (int c : Theme.colors(key)) mine.add(c & 0xFFFFFF);
+        for (String k : Theme.DARK) if (!k.equals("black")) for (int c : Theme.colors(k)) if (!mine.contains(c & 0xFFFFFF)) others.add(c & 0xFFFFFF);
+        check(v, others);
+    }
+
+    private static void check(View v, java.util.Set<Integer> others) {
+        if (v instanceof NowPlaying || v instanceof AodOverlay) return;
+        if (v instanceof TextView) assertFalse(((TextView) v).getText() + " kept an old colour", others.contains(((TextView) v).getCurrentTextColor() & 0xFFFFFF));
+        if (v instanceof Icons.IconView) assertFalse("icon kept an old colour", others.contains(((Icons.IconView) v).color & 0xFFFFFF));
+        android.graphics.drawable.Drawable d = v.getBackground();
+        if (d instanceof android.graphics.drawable.ColorDrawable) assertFalse(v + " kept an old colour", others.contains(((android.graphics.drawable.ColorDrawable) d).getColor() & 0xFFFFFF));
+        if (d instanceof android.graphics.drawable.GradientDrawable && ((android.graphics.drawable.GradientDrawable) d).getColor() != null)
+            assertFalse(v + " kept an old colour", others.contains(((android.graphics.drawable.GradientDrawable) d).getColor().getDefaultColor() & 0xFFFFFF));
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) check(((ViewGroup) v).getChildAt(i), others);
+    }
+
+    private static int covers(View v) {
+        if (v instanceof Img.ArtView) return ((Img.ArtView) v).bitmap() != null ? 1 : 0;
+        int n = 0;
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) n += covers(((ViewGroup) v).getChildAt(i));
+        return n;
+    }
+
+    private static final class Account {
+        static void signIn() throws Exception {
+            android.content.SharedPreferences p = MainActivity.prefs(RuntimeEnvironment.getApplication());
+            SecureVault.put(p, "ytm_cookie", "SAPISID=test");
+            StringBuilder s = new StringBuilder();
+            int[] c = {0xFF3050A0, 0xFFD08030, 0xFF2E8B60, 0xFF9040A0, 0xFFC04050, 0xFF507080};
+            for (int i = 0; i < c.length; i++) s.append(i > 0 ? "\n" : "").append("file://").append(cover("acc" + i, c[i]).getAbsolutePath());
+            p.edit().putString(YtmLibrary.PREF_COVERS, s.toString()).commit();
+        }
+        static void signOut() { MainActivity.prefs(RuntimeEnvironment.getApplication()).edit().remove("ytm_cookie").remove(YtmLibrary.PREF_COVERS).commit(); }
     }
 }

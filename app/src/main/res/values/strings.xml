@@ -79,15 +79,13 @@
     <string name="opening_spotify">Opening Spotify…</string>
     <string name="action_failed">Something went wrong</string>
 
-    <string name="set_account">Account</string>
-    <string name="set_application">Application</string>
-    <string name="set_general">General</string>
+    <string name="set_account">My account</string>
     <string name="set_appearance">Appearance</string>
     <string name="set_content">Content</string>
     <string name="set_playback">Playback</string>
     <string name="set_lyrics">Lyrics</string>
-    <string name="set_storage">Storage management</string>
-    <string name="set_about">About</string>
+    <string name="set_storage">Storage</string>
+    <string name="set_about">About the app</string>
     <string name="set_spotify_account">Spotify account</string>
     <string name="set_status">Status</string>
     <string name="set_developer">Developer app</string>
@@ -103,7 +101,6 @@
     <string name="set_language">Language</string>
     <string name="lang_system">System default</string>
     <string name="set_theme">Theme</string>
-    <string name="theme_system">System default</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
     <string name="set_effects">Effects</string>
@@ -784,4 +781,27 @@
     <string name="rc_world_kicker">Your sound across the world</string>
     <string name="rc_world_count">Music from %1$d countries</string>
     <string name="rc_world_top">%1$s %2$s · %3$s</string>
+    <string name="theme_auto">Auto</string>
+    <string name="theme_black">Black</string>
+    <string name="theme_navy">Navy</string>
+    <string name="theme_purple">Purple</string>
+    <string name="theme_forest">Forest</string>
+    <string name="theme_wine">Wine</string>
+    <string name="theme_coffee">Coffee</string>
+    <string name="theme_cream">Cream</string>
+    <string name="theme_pink">Pink</string>
+    <string name="theme_sky">Sky</string>
+    <string name="theme_mint">Mint</string>
+    <string name="theme_dark_group">Dark</string>
+    <string name="theme_light_group">Light</string>
+    <string name="theme_auto_note">Auto takes its colors from the album cover you are playing. It changes once when the album changes, and only while the app is on screen.</string>
+    <string name="accent_theme">Theme</string>
+    <string name="set_recap_log">Recap data</string>
+    <string name="set_recap_log_note">Back up, restore</string>
+    <string name="set_content_note">Home, Recap, device music</string>
+    <string name="set_account_on">YouTube Music connected</string>
+    <string name="set_ads_short">Ad blocking</string>
+    <string name="set_trans_short">Korean translation</string>
+    <string name="state_on">on</string>
+    <string name="state_off">off</string>
 </resources>

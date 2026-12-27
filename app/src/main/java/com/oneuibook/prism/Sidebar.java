@@ -29,7 +29,7 @@ final class Sidebar extends FrameLayout {
     Sidebar(MainActivity m) {
         super(m);
         this.m = m;
-        setBackgroundColor(Ui.gStyle ? Ui.groupedBg() : (Ui.dark ? 0xFF151517 : 0xFFF3F3F7));
+        setBackgroundColor(Ui.gStyle || Ui.pal != null ? Ui.groupedBg() : (Ui.dark ? 0xFF151517 : 0xFFF3F3F7));
         setClickable(true);   // touches never fall through to the page beneath
 
         ScrollView sv = new ScrollView(m);
@@ -65,7 +65,7 @@ final class Sidebar extends FrameLayout {
         LinearLayout search = new LinearLayout(m);
         search.setGravity(Gravity.CENTER_VERTICAL);
         search.setPadding(Ui.dp(12), 0, Ui.dp(12), 0);
-        android.graphics.drawable.GradientDrawable sbg = Ui.round(Ui.dark ? 0xFF262629 : 0xFFE6E6EC, 100);
+        android.graphics.drawable.GradientDrawable sbg = Ui.round(Ui.pal != null ? Ui.chip() : Ui.dark ? 0xFF262629 : 0xFFE6E6EC, 100);
         sbg.setStroke(Math.max(1, Ui.dp(0.6f)), Ui.dark ? 0x1EFFFFFF : 0x10000000);
         search.setBackground(sbg);
         search.addView(new Icons.IconView(m, Icons.SEARCH, 16, Ui.text2()), new LinearLayout.LayoutParams(Ui.dp(20), Ui.dp(20)));

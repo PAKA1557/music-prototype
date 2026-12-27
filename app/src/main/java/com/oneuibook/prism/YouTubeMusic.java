@@ -484,7 +484,7 @@ final class YouTubeMusic {
     static void signOut(Context c) {
         Context ctx = c != null ? c : app;
         if (ctx == null) return;
-        MainActivity.prefs(ctx).edit().remove(PREF_COOKIE).remove(PREF_ACCOUNT).apply();
+        MainActivity.prefs(ctx).edit().remove(PREF_COOKIE).remove(PREF_ACCOUNT).remove(YtmLibrary.PREF_COVERS).apply();
         try {
             CookieManager cm = CookieManager.getInstance();
             cm.removeAllCookies(null);

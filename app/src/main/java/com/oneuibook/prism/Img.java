@@ -232,7 +232,6 @@ final class Img {
         ArtView(Context c, float radiusDp) {
             super(c);
             radius = Ui.dpf(radiusDp);
-            ph.setColor(Ui.placeholder());
             rim.setStyle(Paint.Style.STROKE);
             rim.setStrokeWidth(Math.max(1f, Ui.dpf(0.75f)));
         }
@@ -284,6 +283,7 @@ final class Img {
                 if (a < 1f) postInvalidateOnAnimation(); else fadeStart = 0;
             }
             if (bmp == null || a < 1f) {
+                ph.setColor(Ui.placeholder());
                 c.drawRoundRect(r, rad, rad, ph);
                 if (bmp == null && placeholderIcon != 0)
                     Icons.draw(c, placeholderIcon, getWidth() / 2f, getHeight() / 2f, Math.min(getWidth(), getHeight()) * 0.36f, Ui.text3());

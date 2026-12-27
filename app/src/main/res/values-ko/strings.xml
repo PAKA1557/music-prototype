@@ -79,15 +79,13 @@
     <string name="opening_spotify">Spotify를 여는 중…</string>
     <string name="action_failed">문제가 생겼어요</string>
 
-    <string name="set_account">계정</string>
-    <string name="set_application">애플리케이션</string>
-    <string name="set_general">일반</string>
+    <string name="set_account">내 계정</string>
     <string name="set_appearance">화면</string>
     <string name="set_content">콘텐츠</string>
     <string name="set_playback">재생</string>
     <string name="set_lyrics">가사</string>
-    <string name="set_storage">저장 공간 관리</string>
-    <string name="set_about">정보</string>
+    <string name="set_storage">저장 공간</string>
+    <string name="set_about">앱 정보</string>
     <string name="set_spotify_account">Spotify 계정</string>
     <string name="set_status">상태</string>
     <string name="set_developer">개발자 앱</string>
@@ -103,7 +101,6 @@
     <string name="set_language">언어</string>
     <string name="lang_system">시스템 기본값</string>
     <string name="set_theme">테마</string>
-    <string name="theme_system">시스템 기본값</string>
     <string name="theme_light">라이트</string>
     <string name="theme_dark">다크</string>
     <string name="set_effects">효과</string>
@@ -784,4 +781,27 @@
     <string name="rc_world_kicker">세계로 뻗어나간 취향</string>
     <string name="rc_world_count">%1$d개국의 음악을 들었어요</string>
     <string name="rc_world_top">%1$s %2$s · %3$s</string>
+    <string name="theme_auto">자동</string>
+    <string name="theme_black">블랙</string>
+    <string name="theme_navy">네이비</string>
+    <string name="theme_purple">퍼플</string>
+    <string name="theme_forest">포레스트</string>
+    <string name="theme_wine">와인</string>
+    <string name="theme_coffee">커피</string>
+    <string name="theme_cream">크림</string>
+    <string name="theme_pink">핑크</string>
+    <string name="theme_sky">하늘</string>
+    <string name="theme_mint">민트</string>
+    <string name="theme_dark_group">어두운 테마</string>
+    <string name="theme_light_group">밝은 테마</string>
+    <string name="theme_auto_note">자동은 지금 듣는 앨범 커버 색에 맞춰 바뀌어요. 앱이 화면에 보일 때, 앨범이 바뀌면 한 번만 바뀌어요.</string>
+    <string name="accent_theme">테마 색</string>
+    <string name="set_recap_log">리캡 기록</string>
+    <string name="set_recap_log_note">백업, 되살리기</string>
+    <string name="set_content_note">홈, 리캡, 내 기기 음악</string>
+    <string name="set_account_on">YouTube Music 연결됨</string>
+    <string name="set_ads_short">광고 차단</string>
+    <string name="set_trans_short">한국어 번역</string>
+    <string name="state_on">켜짐</string>
+    <string name="state_off">꺼짐</string>
 </resources>

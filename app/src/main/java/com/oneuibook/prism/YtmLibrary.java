@@ -21,6 +21,8 @@ import java.util.List;
  */
 final class YtmLibrary {
     private static final int PLAYLISTS = 0, ALBUMS = 1, ARTISTS = 2;
+    /** Covers of the account, for the card in settings. */
+    static final String PREF_COVERS = "account_covers";
     static final String LIKED = "VLLM", HISTORY = "FEmusic_history", LIST_PLAYLISTS = "FEmusic_liked_playlists";
     private static final String[] IDS = {LIST_PLAYLISTS, "FEmusic_liked_albums", "FEmusic_library_corpus_track_artists"};
     private static final String[] TYPES = {"ytm_playlist", "ytm_album", "ytm_artist"};
@@ -38,8 +40,7 @@ final class YtmLibrary {
     private final List<List<Widgets.Item>> got = new ArrayList<>();
     private List<Widgets.Item> liked = new ArrayList<>(), recent = new ArrayList<>();
     private Img.ArtView likedArt, recentArt;
-    private final List<Img.ArtView> recapArt = new ArrayList<>();
-    private View recapCovers;
+    private CoverCard recapCard;
     private LinearLayout note;
     private String mine;
     private long loadedAt;
@@ -243,34 +244,6 @@ final class YtmLibrary {
 
     /** Recap's name in front of covers from the library, which come in once they are known. */
     private View recapCard() {
-        int w = Widgets.contentW(m) - Ui.dp(32), side = Ui.dp(92), gap = Ui.dp(6);
-        FrameLayout f = new Rounded(m, 20);
-        LinearLayout covers = new LinearLayout(m);
-        for (int i = 0; i * (side + gap) < w; i++) {
-            LinearLayout col = new LinearLayout(m);
-            col.setOrientation(LinearLayout.VERTICAL);
-            col.setTranslationY(-Ui.dp(i % 2 == 0 ? 40 : 14));
-            for (int k = 0; k < 2; k++) {
-                Img.ArtView a = new Img.ArtView(m, 10);
-                recapArt.add(a);
-                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(side, side);
-                p.bottomMargin = p.rightMargin = gap;
-                col.addView(a, p);
-            }
-            covers.addView(col);
-        }
-        // wider and taller than the card, which clips it
-        FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(w + side, 2 * (side + gap));
-        f.addView(covers, cl);
-        View shade = new View(m);
-        int bg = Ui.card() | 0xFF000000, clear = bg & 0xFFFFFF;
-        shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{bg, 0xE0000000 | clear, 0x40000000 | clear}));
-        f.addView(shade, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        covers.setVisibility(View.INVISIBLE);
-        shade.setVisibility(View.INVISIBLE);
-        covers.setTag(shade);
-        recapCovers = covers;
-
         LinearLayout text = new LinearLayout(m);
         text.setOrientation(LinearLayout.VERTICAL);
         text.addView(new Icons.IconView(m, Icons.RECAP, 20, Ui.ACCENT), new LinearLayout.LayoutParams(Ui.dp(24), Ui.dp(24)));
@@ -281,32 +254,87 @@ final class YtmLibrary {
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sl.topMargin = Ui.dp(3);
         text.addView(Ui.text(m, m.getString(R.string.recap_card_note), 13, Ui.regular, Ui.text2()), sl);
-        FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL);
-        tl.leftMargin = tl.rightMargin = Ui.dp(18);
-        f.addView(text, tl);
-
-        f.setOnClickListener(v -> m.push(new Pages.RecapPage(m, 1)));
-        Ui.press(f, 0.98f);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, Ui.dp(132));
-        lp.setMargins(Ui.dp(16), Ui.dp(14), Ui.dp(16), 0);
-        f.setLayoutParams(lp);
-        return f;
+        recapCard = new CoverCard(m, text, 132);
+        recapCard.setOnClickListener(v -> m.push(new Pages.RecapPage(m, 1)));
+        return recapCard;
     }
 
     private void recapCovers() {
-        java.util.LinkedHashSet<String> urls = new java.util.LinkedHashSet<>();
         List<Widgets.Item> all = inTurn(recent, got.get(ALBUMS) == null ? new ArrayList<>() : got.get(ALBUMS));
         all.addAll(liked);
-        for (Widgets.Item x : all) if (x.image != null && !x.image.isEmpty()) urls.add(x.image);
-        if (urls.isEmpty()) return;
-        List<String> l = new ArrayList<>(urls);
-        for (int i = 0; i < recapArt.size(); i++) recapArt.get(i).setUrl(l.get(i % l.size()));
-        recapCovers.setVisibility(View.VISIBLE);
-        ((View) recapCovers.getTag()).setVisibility(View.VISIBLE);
+        List<String> urls = covers(all);
+        recapCard.show(urls);
+        saveCovers(m, all);
+    }
+
+    private static List<String> covers(List<Widgets.Item> items) {
+        java.util.LinkedHashSet<String> urls = new java.util.LinkedHashSet<>();
+        for (Widgets.Item x : items) if (x.image != null && !x.image.isEmpty()) urls.add(x.image);
+        return new ArrayList<>(urls);
+    }
+
+    /** Remembers a few covers of what the account plays. */
+    static void saveCovers(Context c, List<Widgets.Item> items) {
+        List<String> l = covers(items);
+        if (l.size() < 4) return;
+        MainActivity.prefs(c).edit().putString(PREF_COVERS, String.join("\n", l.subList(0, Math.min(12, l.size())))).apply();
+    }
+
+    static List<String> savedCovers(Context c) {
+        String s = MainActivity.prefs(c).getString(PREF_COVERS, "");
+        return s.isEmpty() ? new ArrayList<>() : java.util.Arrays.asList(s.split("\n"));
+    }
+
+    /** Words in front of covers that run in from the right; without covers a plain card. */
+    static final class CoverCard extends Rounded {
+        private final List<Img.ArtView> art = new ArrayList<>();
+        private final LinearLayout covers;
+        private final View shade;
+
+        CoverCard(MainActivity m, View text, int heightDp) {
+            super(m, 20);
+            int w = Widgets.contentW(m) - Ui.dp(32), side = Ui.dp(92), gap = Ui.dp(6);
+            covers = new LinearLayout(m);
+            for (int i = 0; i * (side + gap) < w; i++) {
+                LinearLayout col = new LinearLayout(m);
+                col.setOrientation(LinearLayout.VERTICAL);
+                col.setTranslationY(-Ui.dp(i % 2 == 0 ? 40 : 14));
+                for (int k = 0; k < 2; k++) {
+                    Img.ArtView a = new Img.ArtView(m, 10);
+                    art.add(a);
+                    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(side, side);
+                    p.bottomMargin = p.rightMargin = gap;
+                    col.addView(a, p);
+                }
+                covers.addView(col);
+            }
+            // wider and taller than the card, which clips it
+            addView(covers, new FrameLayout.LayoutParams(w + side, 2 * (side + gap)));
+            shade = new View(m);
+            int bg = Ui.card() | 0xFF000000, clear = bg & 0xFFFFFF;
+            shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{bg, 0xE0000000 | clear, 0x40000000 | clear}));
+            addView(shade, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            covers.setVisibility(View.INVISIBLE);
+            shade.setVisibility(View.INVISIBLE);
+            FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL);
+            tl.leftMargin = tl.rightMargin = Ui.dp(18);
+            addView(text, tl);
+            Ui.press(this, 0.98f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, Ui.dp(heightDp));
+            lp.setMargins(Ui.dp(16), Ui.dp(14), Ui.dp(16), 0);
+            setLayoutParams(lp);
+        }
+
+        void show(List<String> urls) {
+            if (urls.isEmpty()) return;
+            for (int i = 0; i < art.size(); i++) art.get(i).setUrl(urls.get(i % urls.size()));
+            covers.setVisibility(View.VISIBLE);
+            shade.setVisibility(View.VISIBLE);
+        }
     }
 
     /** A card whose content is cut to its round corners. */
-    private static final class Rounded extends FrameLayout {
+    static class Rounded extends FrameLayout {
         private final Path path = new Path();
         private final float radius;
 

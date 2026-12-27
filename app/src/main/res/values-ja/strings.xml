@@ -86,15 +86,13 @@
     <string name="opening_spotify">Spotifyを開いています…</string>
     <string name="action_failed">問題が発生しました</string>
 
-    <string name="set_account">アカウント</string>
-    <string name="set_application">アプリケーション</string>
-    <string name="set_general">一般</string>
+    <string name="set_account">マイアカウント</string>
     <string name="set_appearance">画面</string>
     <string name="set_content">コンテンツ</string>
     <string name="set_playback">再生</string>
     <string name="set_lyrics">歌詞</string>
-    <string name="set_storage">ストレージ管理</string>
-    <string name="set_about">情報</string>
+    <string name="set_storage">ストレージ</string>
+    <string name="set_about">アプリ情報</string>
     <string name="set_spotify_account">Spotifyアカウント</string>
     <string name="set_status">状態</string>
     <string name="set_developer">開発者アプリ</string>
@@ -110,7 +108,6 @@
     <string name="set_language">言語</string>
     <string name="lang_system">システムのデフォルト</string>
     <string name="set_theme">テーマ</string>
-    <string name="theme_system">システムのデフォルト</string>
     <string name="theme_light">ライト</string>
     <string name="theme_dark">ダーク</string>
     <string name="set_effects">エフェクト</string>
@@ -773,4 +770,27 @@
     <string name="reco_fresh">最近の曲</string>
     <string name="reco_new_artists">はじめてのアーティスト</string>
     <string name="reco_albums">新しいアルバム</string>
+    <string name="theme_auto">自動</string>
+    <string name="theme_black">ブラック</string>
+    <string name="theme_navy">ネイビー</string>
+    <string name="theme_purple">パープル</string>
+    <string name="theme_forest">フォレスト</string>
+    <string name="theme_wine">ワイン</string>
+    <string name="theme_coffee">コーヒー</string>
+    <string name="theme_cream">クリーム</string>
+    <string name="theme_pink">ピンク</string>
+    <string name="theme_sky">スカイ</string>
+    <string name="theme_mint">ミント</string>
+    <string name="theme_dark_group">暗いテーマ</string>
+    <string name="theme_light_group">明るいテーマ</string>
+    <string name="theme_auto_note">自動は再生中のアルバムカバーの色に合わせて変わります。アプリの表示中、アルバムが変わったときに一度だけ変わります。</string>
+    <string name="accent_theme">テーマ</string>
+    <string name="set_recap_log">リキャップの記録</string>
+    <string name="set_recap_log_note">バックアップ、復元</string>
+    <string name="set_content_note">ホーム、リキャップ、端末の音楽</string>
+    <string name="set_account_on">YouTube Music 接続済み</string>
+    <string name="set_ads_short">広告ブロック</string>
+    <string name="set_trans_short">韓国語訳</string>
+    <string name="state_on">オン</string>
+    <string name="state_off">オフ</string>
 </resources>

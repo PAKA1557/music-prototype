@@ -29,7 +29,7 @@ import java.util.Locale;
 import java.util.Random;
 
 public final class MainActivity extends Activity implements Dock.Listener, Header.Listener {
-    static final String VERSION = "v331";   // = "v" + versionCode (AndroidManifest.xml); bump_version.sh raises both
+    static final String VERSION = "v332";   // = "v" + versionCode (AndroidManifest.xml); bump_version.sh raises both
 
     FrameLayout root;
     Glass.Backdrop backdrop;
@@ -175,6 +175,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         LocalMusic.app = getApplicationContext();
         YouTubeMusic.app = getApplicationContext();
         LocalMusic.artChanged = this::onAlbumArtChanged;
+        Player.listeners.add(autoTheme);
         // once per process: the notification must follow playback even after this window is gone
         if (!serviceHooked) {
             serviceHooked = true;
@@ -317,10 +318,15 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         if (Player.track != null) PlaybackLog.add("ACT", "onResume playing=" + Player.playing + " pos=" + (Player.position() / 1000L) + "s");
         Player.start(this);
         syncAutoAodReceiver();
+        resumed = true;
+        autoTheme();
     }
 
     @Override protected void onPause() {
         super.onPause();
+        resumed = false;
+        root.removeCallbacks(takeCover);
+        nextCover = null;
         boolean keepAutoAod = aod != null && aod.isAutoLockActive();
         if (!keepAutoAod && aod != null && aod.isOpen()) aod.closeImmediate();
         if (!keepAutoAod && autoAodRxRegistered) {
@@ -785,6 +791,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     @Override protected void onDestroy() {
         PlaybackLog.addAndFlush("ACT", "onDestroy finishing=" + isFinishing() + " playing=" + Player.playing);
         FrameStats.stop();
+        Player.listeners.remove(autoTheme);
         if (autoAodRxRegistered) {
             try { unregisterReceiver(autoAodScreenOffRx); } catch (Throwable ignored) {}
             autoAodRxRegistered = false;
@@ -863,6 +870,61 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
      * An album's cover changed: swap the images in place on every page (home, library, album, mini bar…) and redo
      * only the page in front (its cover buttons change). Rebuilding every page at once is what froze the home screen.
      */
+    // ------------------------------------------------------------------ theme from the cover
+    private boolean resumed;
+    private final Runnable autoTheme = this::autoTheme, takeCover = this::takeCover;
+    /** The cover waited for, and the one the theme was last taken from. */
+    private String nextCover, themeCover;
+
+    private static String cover() { return Player.track == null ? null : Widgets.nonEmpty(Player.track.artSmall, Player.track.art); }
+
+    /**
+     * "Auto" theme: a new cover is looked at once, only while the app is on screen, and only after the song has stayed
+     * for a moment (skipping through songs changes nothing).
+     */
+    private void autoTheme() {
+        String u = cover();
+        if (!resumed || u == null || u.isEmpty() || u.equals(themeCover) || u.equals(nextCover)) return;
+        if (!Theme.auto(this) || aod.isOpen()) return;
+        nextCover = u;
+        root.removeCallbacks(takeCover);
+        root.postDelayed(takeCover, 800);
+    }
+
+    private void takeCover() {
+        final String u = nextCover;
+        nextCover = null;
+        if (u == null || !u.equals(cover()) || aod.isOpen()) { autoTheme(); return; }
+        themeCover = u;
+        Img.load(u, 160, b -> {
+            if (b == null || !u.equals(themeCover)) return;
+            if (!resumed || !Theme.auto(this)) { themeCover = null; return; }
+            String key = Theme.fromCover(this, b);
+            if (!key.equals(Ui.themeKey)) Theme.fade(this, key);
+        });
+    }
+
+    /** The user picked a theme in settings. */
+    void setTheme(String key) {
+        boolean wasDark = Ui.dark;
+        prefs(this).edit().putString(Theme.PREF, key).apply();
+        Ui.init(this, prefs(this));
+        if (Ui.dark != wasDark) { recreate(); return; }
+        refreshAppearance();
+        themeCover = null;
+        autoTheme();
+    }
+
+    /** The colours have changed under the open pages: redo the few things that are not plain colours. */
+    void themeChanged() {
+        invalidateChrome();
+        for (NavStack s : tabs) for (Page p : s.stack) if (p instanceof Settings.AppearancePage) {
+            int y = p.scroll.getScrollY();
+            p.rebuild();
+            p.scroll.post(() -> p.scroll.scrollTo(0, y));
+        } else if (p instanceof Settings.SettingsPage) ((Settings.SettingsPage) p).refresh();
+    }
+
     void onAlbumArtChanged(String from, String to) {
         Img.replaceArt(root, from, to);
         Page p = currentPage();

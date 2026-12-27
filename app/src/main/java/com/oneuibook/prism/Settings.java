@@ -60,29 +60,138 @@ final class Settings {
             setGrouped(true);
         }
 
+        /** What the page says right now; when it no longer holds, the page is built again. */
+        private String shown;
+        private static String cacheSize;
+
+        @Override void show() {
+            boolean back = started;
+            super.show();
+            if (back) refresh();
+        }
+
+        void refresh() {
+            if (!started || state().equals(shown)) return;
+            int y = scroll.getScrollY();
+            rebuild();
+            scroll.post(() -> scroll.scrollTo(0, y));
+        }
+
+        private String who() {
+            return YouTubeMusic.signedIn(main) ? main.getString(R.string.set_account_on) : main.getString(R.string.not_connected);
+        }
+
+        private String onOff(int name, boolean on) { return main.getString(name) + " " + main.getString(on ? R.string.state_on : R.string.state_off); }
+
+        private String look() {
+            String k = Theme.chosen(main);
+            String now = main.getString(Theme.label(Ui.themeKey));
+            return Theme.AUTO.equals(k) ? main.getString(Theme.label(k)) + " · " + now : now;
+        }
+
+        private String[] values() {
+            return new String[]{
+                    onOff(R.string.set_ads_short, pref(main, YouTubeMusic.PREF_ADBLOCK, true)),
+                    Tone.summary(main),
+                    onOff(R.string.set_trans_short, pref(main, Lyrics.PREF_KO_TRANS, true)),
+                    look(),
+                    main.getString(MainActivity.ytmOnly(main) ? R.string.set_recap_log_note : R.string.set_content_note),
+                    cacheSize == null ? " " : cacheSize,
+                    GeneralPage.current(main),
+                    MainActivity.VERSION};
+        }
+
+        private String state() {
+            return String.join("|", values()) + who() + MainActivity.ytmOnly(main) + Spotify.loggedIn() + YtmLibrary.savedCovers(main);
+        }
+
         @Override void build() {
             MainActivity m = main;
-            Widgets.Group acc = new Widgets.Group(m, m.getString(R.string.set_account), Icons.PROFILE);
-            String who = Spotify.loggedIn() ? Widgets.nonEmpty(Spotify.userName, m.getString(R.string.connected)) : m.getString(R.string.not_connected);
-            if (!MainActivity.ytmOnly(m))
-                acc.row(Icons.PROFILE, Ui.ACCENT, "Spotify", who, true, v -> m.push(new AccountPage(m)));
-            String ytmWho = YouTubeMusic.signedIn(m) ? YouTubeMusic.accountLabel(m) : m.getString(R.string.not_connected);
-            acc.row(Icons.YTM, 0xFFFF2D55, m.getString(R.string.source_ytm), ytmWho, true, v -> m.push(new YouTubeMusicAccountPage(m)));
-            content.addView(acc, Widgets.MW);
+            shown = state();
+            content.addView(accountCard());
+            if (!MainActivity.ytmOnly(m)) {
+                Widgets.Group acc = new Widgets.Group(m, null);
+                String who = Spotify.loggedIn() ? Widgets.nonEmpty(Spotify.userName, m.getString(R.string.connected)) : m.getString(R.string.not_connected);
+                acc.row(Icons.SPOTIFY, Ui.ACCENT, "Spotify", who, true, v -> m.push(new AccountPage(m)));
+                content.addView(acc, Widgets.MW);
+            }
+            int[] icons = {Icons.PLAY, Icons.HEADPHONES, Icons.LYRICS, Icons.APPEARANCE, Icons.RECAP, Icons.STORAGE, Icons.GLOBE, Icons.INFO};
+            int[] names = {R.string.set_playback, R.string.bpa_title, R.string.set_lyrics, R.string.set_appearance,
+                    MainActivity.ytmOnly(m) ? R.string.set_recap_log : R.string.set_content, R.string.set_storage, R.string.set_language, R.string.set_about};
+            List<java.util.function.Supplier<Page>> pages = java.util.Arrays.asList(() -> new PlaybackPage(m), () -> new EqualizerPage(m), () -> new LyricsPage(m),
+                    () -> new AppearancePage(m), () -> new ContentPage(m), () -> new StoragePage(m), () -> new GeneralPage(m), () -> new AboutPage(m));
+            String[] values = values();
+            int cols = Widgets.contentW(m) >= Ui.dp(560) ? 4 : 2;
+            LinearLayout row = null;
+            for (int i = 0; i < icons.length; i++) {
+                if (i % cols == 0) {
+                    row = new LinearLayout(m);
+                    row.setBaselineAligned(false);
+                    LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    rl.setMargins(Ui.dp(16), Ui.dp(i == 0 && !MainActivity.ytmOnly(m) ? 14 : 10), Ui.dp(16), 0);
+                    content.addView(row, rl);
+                }
+                final int at = i;
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+                if (i % cols > 0) lp.leftMargin = Ui.dp(10);
+                TextView value = Ui.text(m, values[i], 12.5f, Ui.regular, Ui.text2());
+                row.addView(tile(icons[i], m.getString(names[i]), value, v -> m.push(pages.get(at).get())), lp);
+                if (names[i] == R.string.set_storage) measure(value);
+            }
+        }
 
-            Widgets.Group app = new Widgets.Group(m, m.getString(R.string.set_application), Icons.SLIDERS);
-            app.row(Icons.SETTINGS, Ui.ACCENT, m.getString(R.string.set_general), null, true, v -> m.push(new GeneralPage(m)));
-            app.row(Icons.APPEARANCE, Ui.ACCENT, m.getString(R.string.set_appearance), null, true, v -> m.push(new AppearancePage(m)));
-            app.row(Icons.CONTENT, Ui.ACCENT, m.getString(R.string.set_content), null, true, v -> m.push(new ContentPage(m)));
-            app.row(Icons.WAVE, Ui.ACCENT, m.getString(R.string.set_playback), null, true, v -> m.push(new PlaybackPage(m)));
-            app.row(Icons.HEADPHONES, Ui.ACCENT, m.getString(R.string.bpa_title), Tone.summary(m), true, v -> m.push(new EqualizerPage(m)));
-            app.row(Icons.LYRICS, Ui.ACCENT, m.getString(R.string.set_lyrics), null, true, v -> m.push(new LyricsPage(m)));
-            app.row(Icons.STORAGE, Ui.ACCENT, m.getString(R.string.set_storage), null, true, v -> m.push(new StoragePage(m)));
-            content.addView(app, Widgets.MW);
+        /** Counting the saved covers can take a moment, so it is done beside the screen. */
+        private void measure(TextView value) {
+            new Thread(() -> {
+                String s = StoragePage.size(Img.dir);
+                Spotify.MAIN.post(() -> {
+                    cacheSize = s;
+                    value.setText(s);
+                    shown = state();
+                });
+            }, "cache-size").start();
+        }
 
-            Widgets.Group about = new Widgets.Group(m, null);
-            about.row(Icons.INFO, Ui.ACCENT, m.getString(R.string.set_about), MainActivity.VERSION, true, v -> m.push(new AboutPage(m)));
-            content.addView(about, Widgets.MW);
+        private View tile(int icon, String name, TextView value, View.OnClickListener click) {
+            LinearLayout t = new LinearLayout(main);
+            t.setOrientation(LinearLayout.VERTICAL);
+            android.graphics.drawable.GradientDrawable bg = Ui.round(Ui.card(), Ui.gStyle ? 24 : 18);
+            bg.setStroke(Math.max(1, Ui.dp(0.6f)), Ui.dark ? 0x18FFFFFF : 0x10000000);
+            t.setBackground(bg);
+            t.setPadding(Ui.dp(16), Ui.dp(15), Ui.dp(12), Ui.dp(14));
+            t.addView(new Icons.IconView(main, icon, 24, Ui.ACCENT), new LinearLayout.LayoutParams(Ui.dp(26), Ui.dp(26)));
+            LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            nl.topMargin = Ui.dp(13);
+            t.addView(Ui.text(main, name, 16, Ui.semibold, Ui.text()), nl);
+            LinearLayout.LayoutParams vl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            vl.topMargin = Ui.dp(3);
+            t.addView(value, vl);
+            t.setOnClickListener(click);
+            Ui.press(t, 0.97f);
+            return t;
+        }
+
+        private View accountCard() {
+            MainActivity m = main;
+            LinearLayout r = new LinearLayout(m);
+            r.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            FrameLayout badge = new FrameLayout(m);
+            badge.setBackground(Ui.round(Ui.alpha(Ui.ACCENT, 0.2f), 100));
+            badge.addView(new Icons.IconView(m, Icons.PROFILE, 28, Ui.ACCENT), new FrameLayout.LayoutParams(Ui.dp(30), Ui.dp(30), android.view.Gravity.CENTER));
+            r.addView(badge, new LinearLayout.LayoutParams(Ui.dp(50), Ui.dp(50)));
+            LinearLayout x = new LinearLayout(m);
+            x.setOrientation(LinearLayout.VERTICAL);
+            x.addView(Ui.text(m, m.getString(R.string.set_account), 18, Ui.bold, Ui.text()));
+            LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            wl.topMargin = Ui.dp(3);
+            x.addView(Ui.text(m, who(), 13, Ui.regular, Ui.text2()), wl);
+            LinearLayout.LayoutParams xl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            xl.leftMargin = Ui.dp(14);
+            r.addView(x, xl);
+            YtmLibrary.CoverCard card = new YtmLibrary.CoverCard(m, r, 104);
+            if (YouTubeMusic.signedIn(m)) card.show(YtmLibrary.savedCovers(m));
+            card.setOnClickListener(v -> m.push(new YouTubeMusicAccountPage(m)));
+            return card;
         }
     }
 
@@ -273,25 +382,29 @@ final class Settings {
         }
     }
 
-    // ------------------------------------------------------------------ general (language)
+    // ------------------------------------------------------------------ language
     static final class GeneralPage extends Sub {
-        GeneralPage(MainActivity m) { super(m, R.string.set_general); }
+        GeneralPage(MainActivity m) { super(m, R.string.set_language); }
+
+        private static String[][] options(Context c) {
+            return new String[][]{{"system", c.getString(R.string.lang_system)}, {"ko", "한국어"}, {"en", "English"}, {"ja", "日本語"}};
+        }
+
+        static String current(Context c) {
+            String cur = MainActivity.prefs(c).getString("lang", "system");
+            for (String[] o : options(c)) if (o[0].equals(cur)) return o[1];
+            return options(c)[0][1];
+        }
 
         @Override void build() {
             MainActivity m = main;
             String cur = MainActivity.prefs(m).getString("lang", "system");
-            Widgets.Group g = new Widgets.Group(m, m.getString(R.string.set_language));
-            String[][] opts = {{"system", m.getString(R.string.lang_system)}, {"ko", "한국어"}, {"en", "English"}, {"ja", "日本語"}};
-            for (String[] o : opts) g.option(o[1], o[0].equals(cur), v -> {
+            Widgets.Group g = new Widgets.Group(m, null);
+            for (String[] o : options(m)) g.option(o[1], o[0].equals(cur), v -> {
                 MainActivity.prefs(m).edit().putString("lang", o[0]).apply();
                 m.recreate();
             });
             content.addView(g, Widgets.MW);
-
-            Widgets.Group src = new Widgets.Group(m, null);
-            toggleRow(src, Icons.SPOTIFY, m.getString(R.string.ytm_only), "ytm_only", true, m::reloadAll);
-            content.addView(src, Widgets.MW);
-            content.addView(Widgets.caption(m, m.getString(R.string.ytm_only_note)));
         }
     }
 
@@ -301,14 +414,16 @@ final class Settings {
 
         @Override void build() {
             MainActivity m = main;
-            String cur = MainActivity.prefs(m).getString("theme", "system");
             Widgets.Group g = new Widgets.Group(m, m.getString(R.string.set_theme));
-            String[][] opts = {{"system", m.getString(R.string.theme_system)}, {"light", m.getString(R.string.theme_light)}, {"dark", m.getString(R.string.theme_dark)}};
-            for (String[] o : opts) g.option(o[1], o[0].equals(cur), v -> {
-                MainActivity.prefs(m).edit().putString("theme", o[0]).apply();
-                m.recreate();
-            });
+            LinearLayout pick = new LinearLayout(m);
+            pick.setOrientation(LinearLayout.VERTICAL);
+            pick.setPadding(Ui.dp(10), Ui.dp(12), Ui.dp(10), Ui.dp(10));
+            themes(pick, null, new String[]{Theme.AUTO, Theme.SYSTEM});
+            themes(pick, m.getString(R.string.theme_dark_group), Theme.DARK);
+            themes(pick, m.getString(R.string.theme_light_group), Theme.LIGHT);
+            g.card.addView(pick, Widgets.MW);
             content.addView(g, Widgets.MW);
+            content.addView(Widgets.caption(m, m.getString(R.string.theme_auto_note)));
             // a picture effect, not sound: a glow around the cover while playing
             Widgets.Group glow = new Widgets.Group(m, m.getString(R.string.set_player_screen));
             toggleRow(glow, Icons.APPEARANCE, m.getString(R.string.bpa_hires_glow), Tone.PREF_HIRES_GLOW, true, Player::notifyAll0);
@@ -325,7 +440,7 @@ final class Settings {
             });
             content.addView(sg, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.style_note)));
-            // accent color palette (8 presets including system dynamic color)
+            // accent color palette (the theme's own, 7 presets and the system dynamic color)
             Widgets.Group cg = new Widgets.Group(m, m.getString(R.string.set_accent));
             cg.card.addView(buildAccentPicker(m), Widgets.MW);
             content.addView(cg, Widgets.MW);
@@ -382,6 +497,44 @@ final class Settings {
             toggleRow(fx, Icons.APPEARANCE, m.getString(R.string.glass_effect), "glass", true, () -> { Ui.glass = pref(m, "glass", true); m.invalidateChrome(); });
             content.addView(fx, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.glass_note)));
+        }
+
+        /** Small pictures of the themes, five to a row on a phone. */
+        private void themes(LinearLayout to, String head, String[] keys) {
+            MainActivity m = main;
+            if (head != null) {
+                TextView h = Ui.text(m, head, 13, Ui.regular, Ui.text2());
+                h.setPadding(Ui.dp(6), Ui.dp(14), 0, Ui.dp(8));
+                to.addView(h);
+            }
+            String cur = Theme.chosen(m);
+            int cols = Math.max(5, Widgets.contentW(m) / Ui.dp(100));
+            LinearLayout row = null;
+            for (int i = 0; i < (keys.length + cols - 1) / cols * cols; i++) {
+                if (i % cols == 0) {
+                    row = new LinearLayout(m);
+                    LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    if (i > 0) rl.topMargin = Ui.dp(10);
+                    to.addView(row, rl);
+                }
+                LinearLayout cell = new LinearLayout(m);
+                cell.setOrientation(LinearLayout.VERTICAL);
+                LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                cl.leftMargin = cl.rightMargin = Ui.dp(3);
+                row.addView(cell, cl);
+                if (i >= keys.length) continue;
+                final String key = keys[i];
+                boolean sel = key.equals(cur);
+                cell.setTag("theme:" + key);
+                cell.addView(new Theme.Swatch(m, key, sel), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(56)));
+                TextView t = Ui.text(m, m.getString(Theme.label(key)), 12, sel ? Ui.semibold : Ui.regular, sel ? Ui.text() : Ui.text2());
+                t.setGravity(android.view.Gravity.CENTER);
+                LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                tl.topMargin = Ui.dp(4);
+                cell.addView(t, tl);
+                cell.setOnClickListener(v -> { if (!key.equals(Theme.chosen(m))) m.setTheme(key); });
+                Ui.press(cell, 0.95f);
+            }
         }
 
         private View buildIconPicker(MainActivity m) {
@@ -476,15 +629,19 @@ final class Settings {
             LinearLayout grid = new LinearLayout(m);
             grid.setOrientation(LinearLayout.VERTICAL);
             grid.setPadding(Ui.dp(10), Ui.dp(14), Ui.dp(10), Ui.dp(10));
-            int cols = 4;
+            int cols = 5, n = Ui.ACCENT_KEYS.length;
             LinearLayout row = null;
-            for (int i = 0; i < Ui.ACCENT_KEYS.length; i++) {
+            for (int i = 0; i < (n + cols - 1) / cols * cols; i++) {
                 if (i % cols == 0) {
                     row = new LinearLayout(m);
                     row.setOrientation(LinearLayout.HORIZONTAL);
                     LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                     if (i > 0) rlp.topMargin = Ui.dp(10);
                     grid.addView(row, rlp);
+                }
+                if (i >= n) {
+                    row.addView(new View(m), new LinearLayout.LayoutParams(0, 1, 1f));
+                    continue;
                 }
                 final String key = Ui.ACCENT_KEYS[i];
                 final int color = Ui.resolveAccent(m, key);
@@ -531,7 +688,7 @@ final class Settings {
 
     // ------------------------------------------------------------------ content
     static final class ContentPage extends Sub {
-        ContentPage(MainActivity m) { super(m, R.string.set_content); }
+        ContentPage(MainActivity m) { super(m, MainActivity.ytmOnly(m) ? R.string.set_recap_log : R.string.set_content); }
 
         @Override void build() {
             MainActivity m = main;
@@ -544,7 +701,7 @@ final class Settings {
             }
 
             // the listening log behind the Recap lives only on this phone: back it up / bring it back
-            Widgets.Group bk = new Widgets.Group(m, m.getString(R.string.recap_title));
+            Widgets.Group bk = new Widgets.Group(m, ytmOnly ? null : m.getString(R.string.recap_title));
             bk.row(Icons.DOWNLOAD, Ui.ACCENT, m.getString(R.string.backup_export), null, true, v -> RecapBackup.export(m));
             bk.row(Icons.DOWNLOAD, Ui.ACCENT, m.getString(R.string.backup_import), null, true, v -> RecapBackup.pickImport(m));
             toggleRow(bk, Icons.INFO, m.getString(R.string.rc_genres_turn_on), RecapMeta.PREF_GENRES, true, () -> RecapMeta.fill(m, null));
@@ -552,13 +709,13 @@ final class Settings {
             content.addView(Widgets.caption(m, m.getString(R.string.backup_note)));
             content.addView(Widgets.caption(m, m.getString(R.string.rc_genres_consent_short)));
 
+            if (ytmOnly) return;
             // device music: albums tagged "Name Disc 1", "Name Disc 2"… shown as one album
             Widgets.Group dg = new Widgets.Group(m, m.getString(R.string.source_local));
             toggleRow(dg, Icons.ALBUM, m.getString(R.string.merge_discs), "merge_discs", true, () -> LocalMusic.reload(m, m::reloadContent));
             content.addView(dg, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.merge_discs_note)));
 
-            if (ytmOnly) return;
             // home order: each section with up / down buttons
             Widgets.Group og = new Widgets.Group(m, m.getString(R.string.home_order));
             String[] order = Pages.homeOrder(m);
@@ -606,6 +763,22 @@ final class Settings {
 
         @Override void build() {
             MainActivity m = main;
+            if (!MainActivity.ytmOnly(m)) spotifyDevices(m);
+            Widgets.Group fx = new Widgets.Group(m, m.getString(R.string.set_player_screen));
+            toggleRow(fx, Icons.YTM, m.getString(R.string.ytm_adblock), YouTubeMusic.PREF_ADBLOCK, true, YouTubeMusic::syncAdBlock);
+            toggleRow(fx, Icons.ALBUM, m.getString(R.string.shrink_paused), "shrink_paused", true, null);
+            toggleRow(fx, Icons.CLOCK, m.getString(R.string.show_total), "show_total", false, Player::notifyAll0);
+            content.addView(fx, Widgets.MW);
+            Widgets.Group aodG = new Widgets.Group(m, m.getString(R.string.aod_title));
+            aodG.row(Icons.AOD, Ui.ACCENT, m.getString(R.string.aod_open), null, true, v -> m.openAod());
+            toggleRow(aodG, Icons.AOD, m.getString(R.string.aod_auto_screen_off), AodOverlay.PREF_AUTO_SCREEN_OFF, false, m::syncAutoAodReceiver);
+            toggleRow(aodG, Icons.APPEARANCE, m.getString(R.string.aod_auto_bright), "aod_auto_bright", false, null);
+            toggleRow(aodG, Icons.APPEARANCE, m.getString(R.string.aod_dim), "aod_dim", true, null);
+            content.addView(aodG, Widgets.MW);
+            content.addView(Widgets.caption(m, m.getString(R.string.aod_note)));
+        }
+
+        private void spotifyDevices(MainActivity m) {
             Widgets.Group g = new Widgets.Group(m, m.getString(R.string.devices));
             content.addView(g, Widgets.MW);
             View sp = Widgets.spinner(m, 80);
@@ -626,31 +799,7 @@ final class Settings {
             Widgets.Group a = new Widgets.Group(m, null);
             a.row(Icons.LINK, Ui.ACCENT, m.getString(R.string.open_spotify_app), null, true, v -> Player.openInSpotify("spotify:"));
             content.addView(a, Widgets.MW);
-            Widgets.Group fx = new Widgets.Group(m, m.getString(R.string.set_player_screen));
-            toggleRow(fx, Icons.YTM, m.getString(R.string.ytm_adblock), YouTubeMusic.PREF_ADBLOCK, true, YouTubeMusic::syncAdBlock);
-            toggleRow(fx, Icons.ALBUM, m.getString(R.string.shrink_paused), "shrink_paused", true, null);
-            toggleRow(fx, Icons.CLOCK, m.getString(R.string.show_total), "show_total", false, Player::notifyAll0);
-            fx.row(Icons.WAVE, Ui.ACCENT, m.getString(R.string.bpa_title), Tone.summary(m), true, v -> m.push(new EqualizerPage(m)));
-            content.addView(fx, Widgets.MW);
-            Widgets.Group aodG = new Widgets.Group(m, m.getString(R.string.aod_title));
-            aodG.row(Icons.AOD, Ui.ACCENT, m.getString(R.string.aod_open), null, true, v -> m.openAod());
-            toggleRow(aodG, Icons.AOD, m.getString(R.string.aod_auto_screen_off), AodOverlay.PREF_AUTO_SCREEN_OFF, false, m::syncAutoAodReceiver);
-            toggleRow(aodG, Icons.APPEARANCE, m.getString(R.string.aod_auto_bright), "aod_auto_bright", false, null);
-            toggleRow(aodG, Icons.APPEARANCE, m.getString(R.string.aod_dim), "aod_dim", true, null);
-            content.addView(aodG, Widgets.MW);
-            content.addView(Widgets.caption(m, m.getString(R.string.aod_note)));
             content.addView(Widgets.caption(m, m.getString(R.string.devices_note)));
-            Widgets.Group bp = new Widgets.Group(m, m.getString(R.string.bp_group));
-            View bpRow = toggleRow(bp, Icons.DEVICE, m.getString(R.string.bp_title), BitPerfect.PREF, false, () -> {
-                if (!BitPerfect.enabled(m)) BitPerfect.clear(m);
-                // the open stream keeps its format: reopen the current song where it is
-                LocalMusic.reopen();
-                // refresh the status line once the switch has finished its own animation
-                Spotify.MAIN.postDelayed(() -> { if (isAttachedToWindow()) rebuild(); }, 450);
-            });
-            bp.row(0, 0, BitPerfect.status(m), null, false, null);
-            content.addView(bp, Widgets.MW);
-            content.addView(Widgets.caption(m, m.getString(R.string.bp_note)));
         }
     }
 
@@ -1225,6 +1374,10 @@ final class Settings {
             g.row(Icons.NOTE, Ui.ACCENT, m.getString(R.string.music_service), "Spotify · YouTube Music · " + m.getString(R.string.source_local), false, null);
             g.row(Icons.LYRICS, Ui.ACCENT, m.getString(R.string.lyrics_source), "LRCLIB · NetEase · QQ · Kugou · SimpMusic · lyrics.ovh", false, null);
             content.addView(g, Widgets.MW);
+            Widgets.Group src = new Widgets.Group(m, null);
+            toggleRow(src, Icons.SPOTIFY, m.getString(R.string.ytm_only), "ytm_only", true, m::reloadAll);
+            content.addView(src, Widgets.MW);
+            content.addView(Widgets.caption(m, m.getString(R.string.ytm_only_note)));
             Widgets.Group dg = new Widgets.Group(m, m.getString(R.string.diag_group));
             toggleRow(dg, Icons.CLOCK, m.getString(R.string.frame_meter), FrameStats.PREF, false, () -> FrameStats.sync(m));
             dg.row(Icons.INFO, Ui.ACCENT, m.getString(R.string.frame_report), null, true, v -> Diagnostics.showFrames(m));

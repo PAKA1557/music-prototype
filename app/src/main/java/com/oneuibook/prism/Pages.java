@@ -318,7 +318,7 @@ final class Pages {
                 r.set(0, 0, w, h);
                 float rad = Ui.dpf(radDp);
                 // Base translucent glass surface (safe inside backdrop — zero RenderNode recursion!)
-                int baseCol = Ui.dark
+                int baseCol = Ui.pal != null ? Ui.card() : Ui.dark
                         ? (Ui.gStyle ? 0xFF222326 : Ui.glassBlend(0xFF222326, 0xE6242529, 0xCC27282D))
                         : (Ui.gStyle ? 0xFFF6F6F7 : Ui.glassBlend(0xFFF6F6F7, 0xF0F2F3F5, 0xE0EEF0F3));
                 p.setShader(null);
@@ -406,7 +406,7 @@ final class Pages {
     /** Rising sun, sun, crescent moon, moon with stars. */
     static final class DayIcon extends View {
         private final int part;
-        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final android.graphics.Path moon = new android.graphics.Path(), bite = new android.graphics.Path();
 
         DayIcon(Context c, int part, int color) {
@@ -541,6 +541,7 @@ final class Pages {
         List<Widgets.Item> songs = new ArrayList<>();
         for (Widgets.Item x : l) if (x.track != null) songs.add(x);
         slot.addView(Widgets.sectionLabel(m, title, Icons.REPEAT, null));
+        if (YouTubeMusic.signedIn(m)) YtmLibrary.saveCovers(m, l);
         if (songs.size() * 2 >= l.size()) Widgets.trackColumns(slot, songs.subList(0, Math.min(18, songs.size())), i -> m.playList(songs, i, title));
         else homeCards(m, slot, l);
     }
