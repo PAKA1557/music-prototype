@@ -844,60 +844,21 @@ final class Pages {
             return b;
         }
 
-        /** On trial: tapping the title steps through these; 0 is the screen as it was up to v328. */
-        private static final String[] LOOKS = {"지금까지의 화면", "1안: 큰 커버와 커버 격자", "2안: 커버 한 장을 배경으로", "3안: 여러 커버를 배경으로"};
-
-        static int look(Context c) { return Math.floorMod(MainActivity.prefs(c).getInt("explore_look", 3), LOOKS.length); }
-
         private void buildYtm() {
-            MainActivity m = main;
-            if (onlyGenre >= 0) {
-                body = new LinearLayout(m);
-                body.setOrientation(LinearLayout.VERTICAL);
-                content.addView(body, Widgets.MW);
-                loadYtmGenre(onlyGenre);
-                return;
-            }
-            int look = look(m);
             content.setBackground(null);
-            titleView().setOnClickListener(v -> {
-                int next = (look + 1) % LOOKS.length;
-                MainActivity.prefs(m).edit().putInt("explore_look", next).apply();
-                android.widget.Toast.makeText(m, LOOKS[next], android.widget.Toast.LENGTH_SHORT).show();
-                rebuild();
-            });
-            if (look > 0) {
-                body = new LinearLayout(m);
-                body.setOrientation(LinearLayout.VERTICAL);
-                content.addView(body, Widgets.MW);
-                RecoUi.explore(this, body, look, false);
-                return;
-            }
-            String[] genres = m.getResources().getStringArray(R.array.genres);
-            // "New" (songs never heard, from the user's taste) comes second, before the genres
-            String[] labels = new String[genres.length + 1];
-            labels[0] = genres[0];
-            labels[1] = m.getString(R.string.reco_new);
-            System.arraycopy(genres, 1, labels, 2, genres.length - 1);
-            Widgets.Chips chips = new Widgets.Chips(m, labels, idx -> { if (idx == 1) loadNew(); else loadYtmGenre(idx == 0 ? 0 : idx - 1); });
-            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            cl.topMargin = Ui.dp(10);
-            cl.bottomMargin = Ui.dp(10);
-            content.addView(chips, cl);
-            body = new LinearLayout(m);
+            body = new LinearLayout(main);
             body.setOrientation(LinearLayout.VERTICAL);
             content.addView(body, Widgets.MW);
-            loadYtmGenre(0);
+            if (onlyGenre >= 0) loadYtmGenre(onlyGenre); else RecoUi.explore(this, body, false);
         }
 
-        private void loadNew() {
-            req++;
-            body.removeAllViews();
-            // its own container: an answer that arrives after another chip was tapped lands in a detached view
-            LinearLayout box = new LinearLayout(main);
-            box.setOrientation(LinearLayout.VERTICAL);
-            body.addView(box, Widgets.MW);
-            RecoUi.fill(main, box, false);
+        /** Album covers behind the title, out of reach of taps, and room below it to see them. */
+        void backdrop(LinearLayout into, List<String> covers, boolean single) {
+            covers.removeIf(u -> u == null || u.isEmpty());
+            if (covers.isEmpty()) { content.setBackground(null); return; }
+            int w = Widgets.contentW(main), under = titleBottom();
+            content.setBackground(new CoverBackdrop(covers, single, w, under));
+            into.addView(new View(main), 0, new LinearLayout.LayoutParams(1, Math.max(0, CoverBackdrop.height(single, w) - under - Ui.dp(110))));
         }
 
         private void loadYtmGenre(int idx) {
@@ -905,34 +866,6 @@ final class Pages {
             MainActivity m = main;
             body.removeAllViews();
             body.addView(Widgets.spinner(m, 200));
-            if (idx == 0) {
-                YouTubeMusic.fetchExploreCharts(list -> {
-                    if (my != req) return;
-                    body.removeAllViews();
-                    if (list == null || list.isEmpty()) {
-                        body.addView(Widgets.retryCaption(m, () -> loadYtmGenre(idx)));
-                        return;
-                    }
-                    List<Widgets.Item> tracks = new ArrayList<>();
-                    List<Widgets.Item> albums = new ArrayList<>();
-                    for (Widgets.Item x : list) {
-                        if (x.track != null) tracks.add(x);
-                        else if ("ytm_album".equals(x.type) || "ytm_playlist".equals(x.type)) albums.add(x);
-                    }
-                    Widgets.Item heroItem = !albums.isEmpty() ? albums.get(0) : list.get(0);
-                    body.addView(hero(heroItem));
-                    if (!tracks.isEmpty()) {
-                        body.addView(Widgets.sectionLabel(m, m.getString(R.string.ytm_charts), Icons.RECAP, null));
-                        addTrackCard(body, tracks, Math.min(12, tracks.size()));
-                    }
-                    if (albums.size() > 1) {
-                        body.addView(Widgets.sectionLabel(m, m.getString(R.string.exp_discover_albums), Icons.ALBUM, null));
-                        addGrid(body, albums, 1);
-                    }
-                    animateBodyIn();
-                });
-                return;
-            }
             YouTubeMusic.fetchGenre(QUERIES[idx % QUERIES.length], bundle -> {
                 if (my != req) return;
                 body.removeAllViews();
@@ -942,16 +875,14 @@ final class Pages {
                 }
                 List<Widgets.Item> collections = new ArrayList<>(bundle.albums);
                 collections.addAll(bundle.playlists);
-                Widgets.Item heroItem = !collections.isEmpty() ? collections.get(0)
-                        : (!bundle.tracks.isEmpty() ? bundle.tracks.get(0) : null);
-                if (heroItem != null) body.addView(hero(heroItem));
+                backdrop(body, new ArrayList<>(java.util.Arrays.asList((collections.isEmpty() ? bundle.tracks : collections).get(0).image)), true);
                 if (!bundle.tracks.isEmpty()) {
                     body.addView(Widgets.sectionLabel(m, m.getString(R.string.exp_fresh_tracks), Icons.NOTE, null));
                     addTrackCard(body, bundle.tracks, Math.min(10, bundle.tracks.size()));
                 }
-                if (collections.size() > 1) {
+                if (!collections.isEmpty()) {
                     body.addView(Widgets.sectionLabel(m, m.getString(R.string.exp_discover_albums), Icons.ALBUM, null));
-                    addGrid(body, collections, 1);
+                    addGrid(body, collections, 0);
                 }
                 animateBodyIn();
             });
@@ -1329,7 +1260,7 @@ final class Pages {
         }
 
         /** Cards after the hero: 2 columns on a phone, more on unfolded / tablet screens (never stretched huge). */
-        void addGrid(LinearLayout parent, List<Widgets.Item> l, int startIdx) {
+        private void addGrid(LinearLayout parent, List<Widgets.Item> l, int startIdx) {
             int avail = Widgets.contentW(main) - Ui.dp(32);
             int cols = Math.max(2, Math.min(5, avail / Ui.dp(210)));
             int gap = Ui.dp(12), colW = (avail - gap * (cols - 1)) / cols;
@@ -1348,7 +1279,7 @@ final class Pages {
             }
         }
 
-        View hero(Widgets.Item it) {
+        private View hero(Widgets.Item it) {
             MainActivity m = main;
             // phone: tall 1:0.89 card; unfolded / tablet: a wide banner that leaves room for the grid below
             int w = Widgets.contentW(m) - Ui.dp(32);

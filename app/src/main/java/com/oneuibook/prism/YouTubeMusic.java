@@ -1887,6 +1887,12 @@ final class YouTubeMusic {
      * genre, plus the songs of its first playlist). Falls back to searching the genre in its home market.
      */
     static void fetchGenre(String key, Consumer<SearchBundle> cb) {
+        if (testFixtures != null) {
+            SearchBundle t = new SearchBundle();
+            for (Widgets.Item x : testFixtures.apply("genre:" + key)) (x.track != null ? t.tracks : t.playlists).add(x);
+            Spotify.MAIN.post(() -> cb.accept(t));
+            return;
+        }
         IO.execute(() -> {
             SearchBundle b = new SearchBundle();
             try {

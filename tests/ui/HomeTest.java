@@ -41,7 +41,7 @@ public class HomeTest {
     private ActivityController<MainActivity> ctl;
 
     @Before public void setUp() {
-        MainActivity.prefs(RuntimeEnvironment.getApplication()).edit().putBoolean("ytm_only", true).putString("theme", "dark").remove("explore_look").commit();
+        MainActivity.prefs(RuntimeEnvironment.getApplication()).edit().putBoolean("ytm_only", true).putString("theme", "dark").commit();
         for (UnifiedPlaylist.Playlist pl : new ArrayList<>(UnifiedPlaylist.list(RuntimeEnvironment.getApplication()))) UnifiedPlaylist.delete(RuntimeEnvironment.getApplication(), pl.id);
         Reco.Daily d = new Reco.Daily();
         d.seeds = 10;
@@ -131,7 +131,6 @@ public class HomeTest {
         assertNotNull("artist on the album cover", find(c, "가수 이름"));
         View mix = (View) find(c, "검정치마 믹스").getParent(), album = (View) find(c, "앨범 0").getParent().getParent();
         assertTrue("albums are larger than mixes", album.getWidth() > mix.getWidth() * 1.3f);
-        assertNull("no New shelf", find(c, a.getString(R.string.reco_new)));
         assertNull("other shelves stay out", find(c, "charts"));
         assertNotNull(find(c, "차트 곡 1"));
         assertNotNull("rank", find(c, "1"));
@@ -232,8 +231,7 @@ public class HomeTest {
     /** Every heading on the four tabs is the small grey one with a red icon. */
     @Test public void tabsShareOneLook() throws Exception {
         MainActivity a = launch(PHONE, "prism");
-        MainActivity.prefs(a).edit().putInt("explore_look", 0).commit();
-        String[][] heads = {{"나를 위한 믹스"}, {"인기 차트"}, {"YouTube Music", "빠른 선곡"}, {"계정", "애플리케이션"}};
+        String[][] heads = {{"나를 위한 믹스"}, {"오늘의 발견"}, {"YouTube Music", "빠른 선곡"}, {"계정", "애플리케이션"}};
         for (int tab = 0; tab < 4; tab++) {
             a.onTab(tab, false);
             idle(900);
@@ -248,56 +246,66 @@ public class HomeTest {
             }
             shot(a, "tone_" + tab);
         }
-        a.onTab(1, false);
-        idle(500);
-        find(a.currentPage().content, a.getString(R.string.reco_new)).performClick();
-        idle(900);
-        TextView picks = find(a.currentPage().content, a.getString(R.string.reco_picks));
-        assertNotNull(picks);
-        assertEquals(Ui.text2(), picks.getCurrentTextColor());
-        shot(a, "tone_new");
     }
 
-    /** Explore's looks: tapping the title steps through them, and the covers behind the title are not buttons. */
-    @Test public void exploreLooks() throws Exception {
+    /** Explore: unheard music, then the genres, under a wall of covers that is not a button; a genre has one cover. */
+    @Test public void exploreAndGenre() throws Exception {
         for (int i = 0; i < 5; i++) Reco.testDaily.albums.add(album("새 앨범 " + i));
         for (Widgets.Item x : Reco.testDaily.picks) x.image = "file:///nowhere/" + x.title + ".png";
+        java.util.function.Function<String, List<Widgets.Item>> home = YouTubeMusic.testFixtures;
+        YouTubeMusic.testFixtures = k -> {
+            if (!k.startsWith("genre:")) return home.apply(k);
+            List<Widgets.Item> l = new ArrayList<>();
+            for (int i = 0; i < 4; i++) { Widgets.Item p = album("장르 모음 " + i); p.image = "file:///nowhere/g" + i + ".png"; l.add(p); }
+            for (int i = 0; i < 6; i++) l.add(song("genre" + i, "장르 곡 " + i));
+            return l;
+        };
         for (String style : new String[]{"prism", "oneui"}) {
-            MainActivity.prefs(RuntimeEnvironment.getApplication()).edit().remove("explore_look").commit();
             MainActivity a = launch(PHONE, style);
             a.onTab(1, false);
             idle(900);
-            for (int look : new int[]{3, 0, 1, 2, 3}) {
-                Page p = a.currentPage();
-                ViewGroup c = p.content;
-                assertEquals(look, Pages.ExplorePage.look(a));
-                assertEquals(look == 0, find(c, "K-POP").getParent().getParent() instanceof android.widget.HorizontalScrollView);
-                assertEquals("covers behind the title", look >= 2, c.getBackground() instanceof CoverBackdrop);
-                if (look > 0) {
-                    assertNull("the chart is Home's", find(c, "인기 차트"));
-                    int last = -1;
-                    for (String t : new String[]{"오늘의 발견", "새 앨범", "일렉트로닉"}) {
-                        assertNotNull(t, find(c, t));
-                        int y = topOf(find(c, t), c);
-                        assertTrue(t, y > last);
-                        last = y;
-                    }
-                    if (look >= 2) assertTrue("room for the covers", topOf(find(c, "오늘의 발견"), c) > Ui.statusInset + Ui.dp(220));
-                }
-                shot(a, "explore_" + style + "_" + look);
-                p.titleView().performClick();
-                idle(900);
+            ViewGroup c = a.currentPage().content;
+            assertTrue("covers behind the title", c.getBackground() instanceof CoverBackdrop);
+            assertFalse(a.currentPage().titleView().isClickable());
+            assertNull("the chart is Home's", find(c, "인기 차트"));
+            int last = Ui.statusInset + Ui.dp(220);
+            for (String t : new String[]{"오늘의 발견", "새 앨범", "K-POP", "일렉트로닉"}) {
+                assertNotNull(t, find(c, t));
+                int y = topOf(find(c, t), c);
+                assertTrue(t, y > last);
+                last = y;
             }
-            MainActivity.prefs(a).edit().putInt("explore_look", 3).commit();
-            a.currentPage().rebuild();
+            shot(a, "explore_" + style);
+            ((View) find(c, a.getString(R.string.exp_refresh)).getParent()).performClick();
             idle(900);
-            find(a.currentPage().content, "인디").performClick();
+            assertEquals("picked again, shown once", 1, count(c, "오늘의 발견"));
+
+            find(c, "인디").performClick();
             idle(900);
-            assertEquals("인디", a.currentPage().title);
-            assertNull(a.currentPage().content.getBackground());
+            Page g = a.currentPage();
+            assertEquals("인디", g.title);
+            assertTrue("one cover", g.content.getBackground() instanceof CoverBackdrop);
+            assertNotNull("the cover's playlist stays in reach", find(g.content, "장르 모음 0"));
+            int y = topOf(find(g.content, a.getString(R.string.exp_fresh_tracks)), g.content);
+            assertTrue("below the title", y > g.titleBottom());
+            assertTrue("songs on the first screen", y < Ui.dp(400));
+            shot(a, "genre_" + style);
             ctl.pause().stop().destroy();
             ctl = null;
         }
+        // nothing to recommend: no covers, the genres are still there
+        Reco.testDaily = new Reco.Daily();
+        MainActivity a = launch(PHONE, "prism");
+        a.onTab(1, false);
+        idle(900);
+        assertNull(a.currentPage().content.getBackground());
+        assertNotNull(find(a.currentPage().content, "인디"));
+    }
+
+    private static int count(View v, String text) {
+        int n = v instanceof TextView && text.contentEquals(((TextView) v).getText()) ? 1 : 0;
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) n += count(((ViewGroup) v).getChildAt(i), text);
+        return n;
     }
 
     @Test public void recapIsNamedAfterTheSeason() throws Exception {

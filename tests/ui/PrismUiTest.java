@@ -2171,7 +2171,7 @@ public class PrismUiTest {
         }
     }
 
-    /** Recommendations: the mixes and New on Home, a mix's page, the New page and Explore's "New" chip. */
+    /** Recommendations: the mixes and New on Home, a mix's page and Explore. */
     @Test public void recommendationScreens() throws Exception {
         android.app.Application app = RuntimeEnvironment.getApplication();
         MainActivity.prefs(app).edit().putBoolean("ytm_only", true).commit();
@@ -2192,10 +2192,6 @@ public class PrismUiTest {
         for (int i = 0; i < 30; i++) d.picks.add(recoSong("pick" + i, "처음 듣는 노래 " + (i + 1), "아티스트 " + i));
         for (int i = 0; i < 12; i++) d.fresh.add(recoSong("fresh" + i, "새로 나온 노래 " + (i + 1), "신인 " + i));
         for (int i = 0; i < 12; i++) d.newArtists.add(recoSong("arti" + i, "첫 만남 " + (i + 1), "낯선 이름 " + i));
-        Reco.Mix b = new Reco.Mix();
-        b.title = "기다린 만큼, 더";
-        for (int i = 0; i < 8; i++) b.tracks.add(recoSong("bec" + i, "이어지는 노래 " + (i + 1), "가수 " + i));
-        d.because.add(b);
         Reco.testDaily = d;
         try {
             MainActivity a = launch("ko-w393dp-h852dp-xxhdpi").get();
@@ -2205,22 +2201,15 @@ public class PrismUiTest {
             shot(a, "r1_home_mixes");
             a.push(new RecoUi.MixPage(a, d.mixes.get(0))); idle(900);
             shot(a, "r2_mix");
-            a.push(new RecoUi.NewPage(a)); idle(900);
+            a.onTab(1, false); idle(900);
             assertNotNull(findText(a.getWindow().getDecorView(), "오늘의 발견"));
-            assertNotNull(findText(a.getWindow().getDecorView(), "‘기다린 만큼, 더’ 다음에 들어볼 곡"));
+            assertNotNull(findText(a.getWindow().getDecorView(), "처음 만나는 아티스트"));
             shot(a, "r3_new");
             // the list is the queue: song 3 plays, song 4 comes next
             View third = findClickableWithText(a.getWindow().getDecorView(), "처음 듣는 노래 3");
             third.performClick(); idle(300);
             assertEquals("처음 듣는 노래 3", Player.track.name);
             assertEquals("처음 듣는 노래 4", YouTubeMusic.queue.get(YouTubeMusic.index + 1).name);
-            MainActivity.prefs(a).edit().putInt("explore_look", 0).commit();
-            a.onTab(1, false); idle(900);
-            View chip = findChip(a.getWindow().getDecorView(), "New");
-            assertNotNull(chip);
-            chip.performClick(); idle(900);
-            assertNotNull(findText(a.getWindow().getDecorView(), "처음 만나는 아티스트"));
-            shot(a, "r4_explore_new");
         } finally {
             YouTubeMusic.testFixtures = null;
             Reco.resetForTest();
@@ -2229,15 +2218,6 @@ public class PrismUiTest {
 
     private static Widgets.Item recoSong(String id, String title, String artist) {
         return YouTubeMusic.buildItem((id.replace("-", "m") + "abcdefghijk").substring(0, 11), title, artist, "", "", 200_000L);
-    }
-
-    private static View findChip(View v, String text) {
-        if (v instanceof android.widget.TextView && v.isClickable() && text.contentEquals(((android.widget.TextView) v).getText())) return v;
-        if (v instanceof android.view.ViewGroup) for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) {
-            View f = findChip(((android.view.ViewGroup) v).getChildAt(i), text);
-            if (f != null) return f;
-        }
-        return null;
     }
 
     private static View findText(View v, String text) {

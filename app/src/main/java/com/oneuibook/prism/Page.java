@@ -240,6 +240,14 @@ abstract class Page extends FrameLayout {
         placeTitle(lp);
     }
 
+    /** Where the space above the first block ends, from the top of the page. */
+    int titleBottom() {
+        View t = titleView();
+        if (t == null || t.getVisibility() != VISIBLE) return content.getPaddingTop();
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) t.getLayoutParams();
+        return content.getPaddingTop() + lp.topMargin + Math.max(Ui.dp(50), lp.height) + lp.bottomMargin;
+    }
+
     /** Renames a page that is already on screen, in its large title and in the header. */
     void setTitle(String t) {
         if (t.equals(title)) return;

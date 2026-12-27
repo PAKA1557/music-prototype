@@ -28,16 +28,15 @@ final class CoverBackdrop extends Drawable {
     private final BitmapShader[] art;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Shader top, fade;
+    private final float dimmed;
 
     /** How tall the covers reach, from the very top of the screen. */
     static int height(boolean single, int width) {
         return single ? (int) Math.min(width, Ui.screenH * 0.6f) : Ui.statusInset + (int) Math.min(Ui.dp(400), Ui.screenH * 0.5f);
     }
 
-    /** Empty space under the page's title that leaves the covers in view. */
-    static int room(boolean single, int width) { return Math.max(0, height(single, width) - Ui.statusInset - Ui.dp(176)); }
-
-    CoverBackdrop(List<String> urls, boolean single, int width) {
+    /** @param titleBottom the covers are dimmed down to here, for the title on them */
+    CoverBackdrop(List<String> urls, boolean single, int width, int titleBottom) {
         this.single = single;
         this.width = width;
         height = height(single, width);
@@ -51,7 +50,8 @@ final class CoverBackdrop extends Drawable {
                 if (y < height) cells.add(new RectF(x, y, x + w, y + w));
             }
         }
-        top = new LinearGradient(0, 0, 0, Ui.statusInset + Ui.dpf(130), 0xB0000000 | clear, clear, Shader.TileMode.CLAMP);
+        dimmed = titleBottom + Ui.dpf(64);
+        top = new LinearGradient(0, 0, 0, dimmed, new int[]{0xB0000000 | clear, 0x80000000 | clear, clear}, new float[]{0f, titleBottom / dimmed, 1f}, Shader.TileMode.CLAMP);
         fade = new LinearGradient(0, height * 0.42f, 0, height, new int[]{clear, 0xC0000000 | clear, bg}, new float[]{0f, 0.62f, 1f}, Shader.TileMode.CLAMP);
         art = new BitmapShader[cells.size()];
         List<String> l = new ArrayList<>(new LinkedHashSet<>(urls));
@@ -82,7 +82,7 @@ final class CoverBackdrop extends Drawable {
             c.drawRoundRect(cells.get(i), r, r, paint);
         }
         paint.setShader(top);
-        c.drawRect(0, 0, width, Ui.statusInset + Ui.dpf(130), paint);
+        c.drawRect(0, 0, width, dimmed, paint);
         paint.setShader(fade);
         c.drawRect(0, height * 0.42f, width, height, paint);
         c.restore();

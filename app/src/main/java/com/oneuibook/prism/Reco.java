@@ -52,8 +52,6 @@ final class Reco {
         final List<Widgets.Item> fresh = new ArrayList<>();
         /** Newly released albums by artists the user knows, or close to them. */
         final List<Widgets.Item> albums = new ArrayList<>();
-        /** "Because you like …": the favourite and unheard songs from its radio. */
-        final List<Mix> because = new ArrayList<>();
         boolean isEmpty() { return mixes.isEmpty() && picks.isEmpty() && fresh.isEmpty() && newArtists.isEmpty(); }
     }
 
@@ -68,8 +66,6 @@ final class Reco {
         Player.Track t;
         double score;
         int votes;
-        Seed best;
-        double bestPart;
     }
 
     // ------------------------------------------------------------------ picking (no network; covered by tests)
@@ -125,7 +121,6 @@ final class Reco {
                 double part = s.weight / (1 + 0.05 * i);
                 c.score += part;
                 c.votes++;
-                if (part > c.bestPart) { c.bestPart = part; c.best = s; }
             }
         }
         List<Cand> out = new ArrayList<>(by.values());
@@ -285,16 +280,6 @@ final class Reco {
         for (Widgets.Item it : d.fresh) above.add(mainArtist(it.track));
         l.removeIf(t -> above.contains(mainArtist(t)));
         take(d.newArtists, spread(l, 20, 1, 1), used);
-        for (Seed s : seeds) {
-            if (d.because.size() >= 3) break;
-            Mix b = new Mix();
-            b.title = s.track.name;
-            b.artists.add(displayArtist(s.track));
-            l.clear();
-            for (Cand c : cs) if (c.best == s && !used.contains(YouTubeMusic.songKey(c.t))) l.add(c.t);
-            take(b.tracks, spread(l, 12, 2, 2), used);
-            if (b.tracks.size() >= 5) d.because.add(b);
-        }
     }
 
     private static void take(List<Widgets.Item> into, List<Player.Track> from, Set<String> used) {
@@ -442,7 +427,6 @@ final class Reco {
         List<Seed> wide = new ArrayList<>(seeds);
         wide.addAll(radios(hop, hw));
         fillNew(d, wide, m, shown, Calendar.getInstance().get(Calendar.YEAR));
-        d.because.removeIf(b -> { for (Player.Track t : hop) if (t.name.equals(b.title)) return true; return false; });
         // new albums by artists the user plays, then by artists around them
         Map<String, Double> near = new HashMap<>();
         for (Cand k : vote(wide, m)) near.merge(mainArtist(k.t), k.score * 0.1, Double::sum);
@@ -532,7 +516,7 @@ final class Reco {
         JSONArray al = new JSONArray();
         for (Widgets.Item a : d.albums) al.put(new JSONObject().put("id", a.id).put("u", nz(a.uri)).put("t", nz(a.title)).put("s", nz(a.subtitle)).put("i", nz(a.image)).put("ty", a.type));
         return new JSONObject().put("day", d.day).put("seeds", d.seeds).put("mixes", mixesJson(d.mixes)).put("picks", tracksJson(d.picks))
-                .put("artists", tracksJson(d.newArtists)).put("fresh", tracksJson(d.fresh)).put("because", mixesJson(d.because)).put("albums", al);
+                .put("artists", tracksJson(d.newArtists)).put("fresh", tracksJson(d.fresh)).put("albums", al);
     }
 
     static Daily fromJson(JSONObject o) {
@@ -543,7 +527,6 @@ final class Reco {
         tracksFrom(o.optJSONArray("picks"), d.picks);
         tracksFrom(o.optJSONArray("artists"), d.newArtists);
         tracksFrom(o.optJSONArray("fresh"), d.fresh);
-        mixesFrom(o.optJSONArray("because"), d.because);
         JSONArray al = o.optJSONArray("albums");
         for (int i = 0; al != null && i < al.length(); i++) {
             JSONObject a = al.optJSONObject(i);
