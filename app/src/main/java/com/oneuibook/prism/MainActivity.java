@@ -29,7 +29,7 @@ import java.util.Locale;
 import java.util.Random;
 
 public final class MainActivity extends Activity implements Dock.Listener, Header.Listener {
-    static final String VERSION = "v326";   // = "v" + versionCode (AndroidManifest.xml); bump_version.sh raises both
+    static final String VERSION = "v327";   // = "v" + versionCode (AndroidManifest.xml); bump_version.sh raises both
 
     FrameLayout root;
     Glass.Backdrop backdrop;
@@ -516,7 +516,7 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
     private void updateScrollChrome(Page p) {
         float t = p.titleProgress();
         header.setScroll(t, p.blurProgress());
-        if (p.bigTitle != null) p.bigTitle.setAlpha(1f - t);
+        if (p.titleView() != null) p.titleView().setAlpha(1f - t);
     }
 
     private float collapseAcc;

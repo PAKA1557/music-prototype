@@ -83,8 +83,7 @@ final class Pages {
         MainActivity m = p.main;
         LinearLayout c = p.content;
         if (localBlocked(p, c)) return;
-        int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-        c.addView(Widgets.section(m, m.getString(h >= 5 && h < 12 ? R.string.greet_morning : (h >= 12 && h < 18 ? R.string.greet_afternoon : R.string.greet_evening))));
+        c.addView(Widgets.section(m, m.getString(greeting(dayPartNow()))));
         if (Settings.pref(m, "home_recap", true)) c.addView(recapBanner(m, 2), Widgets.MW);
         List<Widgets.Item> albums = localGroups(true);
         LinearLayout row = Widgets.rail(c, 8);
@@ -385,114 +384,206 @@ final class Pages {
         return wrap;
     }
 
-    /** YouTube Music Home screen (rich Spotify-parity layout: poster hero, track columns, albums/playlists/artists, shared playlists & charts). */
+    /** Part of the day by the phone's clock: 0 morning, 1 afternoon, 2 evening, 3 late night. */
+    static int dayPart(int hour) { return hour < 5 ? 3 : (hour < 12 ? 0 : (hour < 18 ? 1 : 2)); }
+
+    static int dayPartNow() { return dayPart(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)); }
+
+    static int greeting(int part) {
+        return new int[]{R.string.greet_morning, R.string.greet_afternoon, R.string.greet_evening, R.string.greet_night}[part];
+    }
+
+    /** Greeting colour, readable on the dark / light background. */
+    private static int greetColor(int part) {
+        return (Ui.dark ? new int[]{0xFFFFD873, 0xFFFFC777, 0xFFA9BBFF, 0xFFC0B2FF} : new int[]{0xFF8F6400, 0xFF9C5200, 0xFF3F55B5, 0xFF6249B8})[part];
+    }
+
+    /** Sun or moon and the greeting, beside the Home title. */
+    static View greetingView(MainActivity m, int part) {
+        LinearLayout row = new LinearLayout(m);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        int col = greetColor(part);
+        row.addView(new DayIcon(m, part, col), new LinearLayout.LayoutParams(Ui.dp(19), Ui.dp(19)));
+        TextView t = Ui.text(m, m.getString(greeting(part)), 15, Ui.medium, col);
+        t.setPadding(Ui.dp(6), 0, 0, 0);
+        row.addView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return row;
+    }
+
+    /** Rising sun, sun, crescent moon, moon with stars. */
+    static final class DayIcon extends View {
+        private final int part;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path moon = new android.graphics.Path(), bite = new android.graphics.Path();
+
+        DayIcon(Context c, int part, int color) {
+            super(c);
+            this.part = part;
+            p.setColor(color);
+            p.setStrokeCap(Paint.Cap.ROUND);
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), x = w / 2f;
+            p.setStrokeWidth(w * 0.1f);
+            if (part == 0) {
+                float hz = w * 0.72f;
+                c.save();
+                c.clipRect(0, 0, w, hz);
+                c.drawCircle(x, hz, w * 0.23f, p);
+                c.restore();
+                for (int a = -90; a <= 90; a += 45) {
+                    c.save();
+                    c.rotate(a, x, hz);
+                    c.drawLine(x, hz - w * 0.44f, x, hz - w * 0.37f, p);
+                    c.restore();
+                }
+                c.drawLine(w * 0.1f, w * 0.88f, w * 0.9f, w * 0.88f, p);
+            } else if (part == 1) {
+                c.drawCircle(x, x, w * 0.23f, p);
+                for (int i = 0; i < 8; i++) {
+                    c.save();
+                    c.rotate(i * 45, x, x);
+                    c.drawLine(x, w * 0.06f, x, w * 0.13f, p);
+                    c.restore();
+                }
+            } else {
+                moon.reset();
+                bite.reset();
+                float r = w * (part == 3 ? 0.36f : 0.42f), cy = part == 3 ? w * 0.56f : x, cx = part == 3 ? w * 0.44f : x;
+                moon.addCircle(cx, cy, r, android.graphics.Path.Direction.CW);
+                bite.addCircle(cx + r * 0.55f, cy - r * 0.35f, r * 0.86f, android.graphics.Path.Direction.CW);
+                moon.op(bite, android.graphics.Path.Op.DIFFERENCE);
+                c.drawPath(moon, p);
+                if (part == 3) {
+                    c.drawCircle(w * 0.70f, w * 0.40f, w * 0.055f, p);
+                    c.drawCircle(w * 0.88f, w * 0.18f, w * 0.075f, p);
+                }
+            }
+        }
+    }
+
+    /** Soft light at the top of Home in the colour of the time of day; it scrolls away with the page. */
+    static final class DayGlow extends android.graphics.drawable.Drawable {
+        private final Paint p = new Paint();
+        private final int color;
+
+        DayGlow(int part) {
+            color = Ui.alpha(new int[]{0xFFFFC83D, 0xFFFF9A3C, 0xFF4C6FFF, 0xFF7A5CFF}[part], Ui.dark ? 0.24f : 0.20f);
+        }
+
+        @Override protected void onBoundsChange(android.graphics.Rect b) {
+            p.setShader(new LinearGradient(0, 0, b.width() * 0.25f, Ui.dpf(330), new int[]{color, Ui.alpha(color, 0.35f), Ui.alpha(color, 0f)},
+                    new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+        }
+
+        @Override public void draw(Canvas c) { c.drawRect(getBounds(), p); }
+        @Override public void setAlpha(int a) {}
+        @Override public void setColorFilter(android.graphics.ColorFilter f) {}
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
+    /**
+     * YouTube Music Home: the day's mixes, Listen again, the user's own playlists, recommended albums and the song chart.
+     * Each block keeps its place while the others load and stays out of sight when it has nothing to show.
+     */
     static void ytmHome(Page p) {
         MainActivity m = p.main;
         LinearLayout c = p.content;
-        int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-        c.addView(Widgets.section(m, m.getString(h >= 5 && h < 12 ? R.string.greet_morning : (h >= 12 && h < 18 ? R.string.greet_afternoon : R.string.greet_evening))));
-        if (Settings.pref(m, "home_recap", true)) c.addView(recapBanner(m, 1), Widgets.MW);
-        LinearLayout reco = new LinearLayout(m);
-        reco.setOrientation(LinearLayout.VERTICAL);
-        c.addView(reco, Widgets.MW);
-        RecoUi.home(p, reco);
-        // Show user's cross-platform Shared Playlists right on Home if created
-        List<UnifiedPlaylist.Playlist> upls = UnifiedPlaylist.list(m);
-        if (!upls.isEmpty()) {
-            c.addView(Widgets.section(m, m.getString(R.string.upl_title)));
-            LinearLayout uRow = Widgets.rail(c, 8);
-            int sz = Widgets.squareDp();
-            for (UnifiedPlaylist.Playlist pl : upls) {
-                Widgets.Item xi = new Widgets.Item();
-                xi.type = "playlist";
-                xi.id = pl.id;
-                xi.title = pl.name;
-                xi.subtitle = pl.desc;
-                xi.count = pl.tracks.size();
-                xi.image = pl.coverArt();
-                Widgets.addToRail(uRow, Widgets.squareCard(m, xi, sz, v -> m.push(new UnifiedPlaylistDetailPage(m, pl.id))), Ui.dp(sz));
-            }
+        if (p.compactRoot()) {
+            // no large title there to stand beside
+            LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            gl.setMargins(Ui.dp(18), Ui.dp(8), Ui.dp(18), 0);
+            c.addView(greetingView(m, dayPartNow()), gl);
         }
-        View sp = Widgets.spinner(m, 160);
-        c.addView(sp);
-        LinearLayout ipBannerSlot = new LinearLayout(m);
-        ipBannerSlot.setOrientation(LinearLayout.VERTICAL);
-        c.addView(ipBannerSlot, Widgets.MW);
+        LinearLayout notice = p.slot(), mixes = p.slot(), again = p.slot(), mine = p.slot(), albums = p.slot(), charts = p.slot();
+        RecoUi.home(p, mixes);
+        homeMine(m, mine);
+        homeChart(m, charts);
+        again.addView(Widgets.spinner(m, 160));
         // Proactively check whether the user is on a Korean IP without Premium/VPN so we can guide them accurately
         if (!YouTubeMusic.signedIn(m) && !YtmVpn.isBuiltInConnected() && !YtmVpn.isExternalVpnActive(m)) {
             YtmVpn.checkEgressRegion(m, false, ri -> {
                 if (!p.isAttachedToWindow()) return;
                 if (ri != null && ri.isKorea() && !ri.builtInVpn && !ri.externalVpn) {
-                    ipBannerSlot.removeAllViews();
-                    ipBannerSlot.addView(koreaIpNoticeCard(m, ri.country, ri.ip, p::rebuild), Widgets.MW);
+                    notice.removeAllViews();
+                    notice.addView(koreaIpNoticeCard(m, ri.country, ri.ip, p::rebuild), Widgets.MW);
                 }
             });
         }
         YouTubeMusic.fetchHome(sections -> {
-            c.removeView(sp);
+            again.removeAllViews();
             if (sections == null || sections.isEmpty()) {
                 if (YtmVpn.isKoreaIpRestriction(m, YouTubeMusic.lastHomeGeoReason)) {
                     YtmVpn.RegionInfo ri = YtmVpn.cachedRegionInfo();
-                    ipBannerSlot.removeAllViews();
-                    ipBannerSlot.addView(koreaIpNoticeCard(m, ri != null ? ri.country : "KR", ri != null ? ri.ip : "", p::rebuild), Widgets.MW);
+                    notice.removeAllViews();
+                    notice.addView(koreaIpNoticeCard(m, ri != null ? ri.country : "KR", ri != null ? ri.ip : "", p::rebuild), Widgets.MW);
                 } else {
-                    c.addView(Widgets.retryCaption(m, p::rebuild));
+                    again.addView(Widgets.retryCaption(m, p::rebuild));
                 }
                 return;
             }
-            int idx = 0;
-            boolean usedPoster = false;
-            for (Map.Entry<String, List<Widgets.Item>> e : sections.entrySet()) {
-                List<Widgets.Item> items = e.getValue();
-                if (items == null || items.isEmpty()) continue;
-                String secTitle = (e.getKey() == null || e.getKey().isEmpty() || "YouTube Music".equals(e.getKey()))
-                        ? (idx == 0 ? m.getString(R.string.ytm_quick_picks) : m.getString(R.string.home_for_you))
-                        : e.getKey();
-                List<Widgets.Item> shelfTracks = new ArrayList<>();
-                for (Widgets.Item x : items) if (x != null && x.track != null) shelfTracks.add(x);
-                boolean mostlyTracks = !shelfTracks.isEmpty() && shelfTracks.size() * 2 >= items.size();
-
-                if (!usedPoster && !mostlyTracks && items.size() >= 2) {
-                    usedPoster = true;
-                    if (idx > 0) c.addView(Widgets.section(m, secTitle));
-                    LinearLayout row = Widgets.rail(c, 8);
-                    for (int i = 0; i < Math.min(12, items.size()); i++) {
-                        final Widgets.Item it = items.get(i);
-                        it.caption = secTitle;
-                        it.icon = Icons.YTM;
-                        View.OnClickListener click = it.track != null
-                                ? (v -> m.playList(shelfTracks, Math.max(0, shelfTracks.indexOf(it)), secTitle))
-                                : (v -> m.openItem(it));
-                        Widgets.addToRail(row, Widgets.posterCard(m, it, click), Widgets.posterW());
-                    }
-                } else if (mostlyTracks) {
-                    c.addView(Widgets.section(m, secTitle));
-                    Widgets.trackColumns(c, shelfTracks.subList(0, Math.min(18, shelfTracks.size())),
-                            i -> m.playList(shelfTracks, i, secTitle));
-                } else {
-                    c.addView(Widgets.section(m, secTitle));
-                    LinearLayout row = Widgets.rail(c, 8);
-                    int sz = Widgets.squareDp();
-                    for (int i = 0; i < Math.min(20, items.size()); i++) {
-                        final Widgets.Item it = items.get(i);
-                        View.OnClickListener click = it.track != null
-                                ? (v -> m.playList(shelfTracks, Math.max(0, shelfTracks.indexOf(it)), secTitle))
-                                : (v -> m.openItem(it));
-                        Widgets.addToRail(row, Widgets.squareCard(m, it, sz, click), Ui.dp(sz));
-                    }
-                }
-                idx++;
+            List<Widgets.Item> l = YouTubeMusic.listenAgain(sections);
+            if (!l.isEmpty()) homeAgain(m, again, l);
+            else if (YouTubeMusic.signedIn(m)) {
+                // no such shelf today: the account's own history says the same
+                YouTubeMusic.fetchBrowseList("FEmusic_history", h -> { if (h != null) homeAgain(m, again, h); });
             }
-            // Quick-access YTM discovery & personal tiles (matching Spotify Home's rich bottom section)
-            c.addView(Widgets.section(m, m.getString(R.string.ytm_charts)));
-            LinearLayout tiles = Widgets.rail(c, 8);
-            int tsz = Widgets.squareDp();
-            Widgets.addToRail(tiles, Widgets.gradientTile(m, m.getString(R.string.ytm_charts), null, 0xFFFF2D55, 0xFFFF7A59, tsz,
-                    v -> m.push(new YtmListPage(m, m.getString(R.string.ytm_charts), "FEmusic_charts"))), Ui.dp(tsz));
-            Widgets.addToRail(tiles, Widgets.gradientTile(m, m.getString(R.string.lib_liked), null, 0xFF5E3BEE, 0xFF2E2A8F, tsz,
-                    v -> m.push(new YtmListPage(m, m.getString(R.string.lib_liked), "VLLM"))), Ui.dp(tsz));
-            Widgets.addToRail(tiles, Widgets.gradientTile(m, m.getString(R.string.lib_recent), null, 0xFF0FB59D, 0xFF198754, tsz,
-                    v -> m.push(new YtmListPage(m, m.getString(R.string.lib_recent), "FEmusic_history"))), Ui.dp(tsz));
+            List<Widgets.Item> al = YouTubeMusic.albumsForYou(sections);
+            if (!al.isEmpty()) {
+                albums.addView(Widgets.sectionLabel(m, m.getString(R.string.home_albums_for_you), Icons.ALBUM, null));
+                homeCards(m, albums, al);
+            }
+        });
+    }
+
+    private static void homeCards(MainActivity m, LinearLayout slot, List<Widgets.Item> l) {
+        LinearLayout row = Widgets.rail(slot, 8);
+        int sz = Widgets.squareDp();
+        for (Widgets.Item it : l.subList(0, Math.min(20, l.size()))) Widgets.addToRail(row, Widgets.squareCard(m, it, sz, v -> m.openItem(it)), Ui.dp(sz));
+    }
+
+    /** Listen again: columns of songs, or cards when the shelf is mostly albums and playlists. */
+    private static void homeAgain(MainActivity m, LinearLayout slot, List<Widgets.Item> l) {
+        if (l.isEmpty()) return;
+        String title = m.getString(R.string.home_listen_again);
+        List<Widgets.Item> songs = new ArrayList<>();
+        for (Widgets.Item x : l) if (x.track != null) songs.add(x);
+        slot.addView(Widgets.sectionLabel(m, title, Icons.REPEAT, null));
+        if (songs.size() * 2 >= l.size()) Widgets.trackColumns(slot, songs.subList(0, Math.min(18, songs.size())), i -> m.playList(songs, i, title));
+        else homeCards(m, slot, l);
+    }
+
+    /** The playlists made in this app. */
+    private static void homeMine(MainActivity m, LinearLayout slot) {
+        List<UnifiedPlaylist.Playlist> l = UnifiedPlaylist.list(m);
+        if (l.isEmpty()) return;
+        slot.addView(Widgets.sectionLabel(m, m.getString(R.string.upl_title), Icons.LIST, v -> m.push(new UnifiedPlaylistsPage(m))));
+        LinearLayout row = Widgets.rail(slot, 8);
+        int sz = Widgets.squareDp();
+        for (UnifiedPlaylist.Playlist pl : l) {
+            Widgets.Item it = new Widgets.Item();
+            it.type = "playlist";
+            it.id = pl.id;
+            it.title = pl.name;
+            it.subtitle = Widgets.nonEmpty(pl.desc, m.getString(R.string.n_tracks, pl.tracks.size()));
+            it.image = pl.coverArt();
+            Widgets.addToRail(row, Widgets.squareCard(m, it, sz, v -> m.push(new UnifiedPlaylistDetailPage(m, pl.id))), Ui.dp(sz));
+        }
+    }
+
+    private static void homeChart(MainActivity m, LinearLayout slot) {
+        YouTubeMusic.fetchSongChart(ch -> {
+            if (ch.songs.isEmpty()) return;
+            String title = m.getString(R.string.ytm_charts), uri = "ytm:browse:" + ch.browseId;
+            Widgets.Item all = new Widgets.Item();
+            all.type = "ytm_playlist";
+            all.id = ch.browseId;
+            all.uri = uri;
+            all.title = title;
+            all.image = ch.songs.get(0).image;
+            slot.addView(Widgets.sectionLabel(m, title, Icons.RECAP, ch.browseId.isEmpty() ? null : v -> m.openItem(all)));
+            Widgets.trackColumns(slot, ch.songs.subList(0, Math.min(15, ch.songs.size())), true, i -> m.playYtmList(ch.songs, i, uri, title));
         });
     }
 
@@ -585,19 +676,38 @@ final class Pages {
             };
         }
 
+        /** Part of the day the greeting was last drawn for. */
+        private int shownPart = -1;
+
+        @Override View titleSide() {
+            if (!main.isYtmSource()) return null;
+            shownPart = dayPartNow();
+            return greetingView(main, shownPart);
+        }
+
+        /** Back in the app hours later: the greeting and its colours follow the clock. */
+        @Override protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(visibility);
+            if (visibility != VISIBLE || !started || shownPart < 0 || shownPart == dayPartNow() || !(titleView() instanceof LinearLayout)) return;
+            LinearLayout row = (LinearLayout) titleView();
+            View old = row.getChildAt(1);
+            row.removeView(old);
+            row.addView(titleSide(), old.getLayoutParams());
+            content.setBackground(new DayGlow(shownPart));
+        }
+
         @Override void build() {
             MainActivity m = main;
+            content.setBackground(m.isYtmSource() ? new DayGlow(dayPartNow()) : null);
             if (m.isLocalSource()) { localHome(this); return; }
             if (m.isYtmSource()) { ytmHome(this); return; }
             if (!Spotify.loggedIn()) { connectPrompt(this, content); return; }
-            int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-            int greet = h >= 5 && h < 12 ? R.string.greet_morning : (h >= 12 && h < 18 ? R.string.greet_afternoon : R.string.greet_evening);
             // sections in the user's order (Settings → Content → Home order)
             Map<String, LinearLayout> slots = new java.util.HashMap<>();
             for (String k : homeOrder(m)) slots.put(k, slot());
             LinearLayout s1 = slots.get("recent"), s2 = slots.get("playlists"), s3 = slots.get("foryou"),
                     s4 = slots.get("artists"), s5 = slots.get("charts");
-            s1.addView(Widgets.section(m, m.getString(greet)));
+            s1.addView(Widgets.section(m, m.getString(greeting(dayPartNow()))));
             if (Settings.pref(m, "home_recap", true)) s1.addView(recapBanner(m, false), Widgets.MW);
             View sp = Widgets.spinner(m, 192);
             s1.addView(sp);

@@ -535,10 +535,13 @@ final class Settings {
 
         @Override void build() {
             MainActivity m = main;
-            Widgets.Group g = new Widgets.Group(m, m.getString(R.string.set_home_sections));
-            toggleRow(g, Icons.RECAP, m.getString(R.string.home_recap), "home_recap", true, m::reloadContent);
-            toggleRow(g, Icons.ARTIST, m.getString(R.string.home_artists), "home_artists", true, m::reloadContent);
-            content.addView(g, Widgets.MW);
+            boolean ytmOnly = MainActivity.ytmOnly(m);   // the YouTube Music Home has one fixed layout
+            if (!ytmOnly) {
+                Widgets.Group g = new Widgets.Group(m, m.getString(R.string.set_home_sections));
+                toggleRow(g, Icons.RECAP, m.getString(R.string.home_recap), "home_recap", true, m::reloadContent);
+                toggleRow(g, Icons.ARTIST, m.getString(R.string.home_artists), "home_artists", true, m::reloadContent);
+                content.addView(g, Widgets.MW);
+            }
 
             // the listening log behind the Recap lives only on this phone: back it up / bring it back
             Widgets.Group bk = new Widgets.Group(m, m.getString(R.string.recap_title));
@@ -555,6 +558,7 @@ final class Settings {
             content.addView(dg, Widgets.MW);
             content.addView(Widgets.caption(m, m.getString(R.string.merge_discs_note)));
 
+            if (ytmOnly) return;
             // home order: each section with up / down buttons
             Widgets.Group og = new Widgets.Group(m, m.getString(R.string.home_order));
             String[] order = Pages.homeOrder(m);

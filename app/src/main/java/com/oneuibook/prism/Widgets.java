@@ -113,6 +113,29 @@ final class Widgets {
         return row;
     }
 
+    /**
+     * Quiet Home section heading: a small accent icon and a grey label, so the page title stays the only large white text.
+     * With {@code click} the row gets a ">" and opens the full list.
+     */
+    static View sectionLabel(Context c, String title, int icon, View.OnClickListener click) {
+        LinearLayout row = new LinearLayout(c);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(new Icons.IconView(c, icon, 17, Ui.ACCENT), new LinearLayout.LayoutParams(Ui.dp(20), Ui.dp(20)));
+        TextView t = Ui.text(c, title, 14.5f, Ui.medium, Ui.text2());
+        t.setPadding(Ui.dp(7), 0, 0, 0);
+        row.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        row.setPadding(Ui.dp(17), Ui.dp(6), Ui.dp(17), Ui.dp(6));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, Ui.dp(18), 0, Ui.dp(4));
+        row.setLayoutParams(lp);
+        if (click != null) {
+            row.addView(new Icons.IconView(c, Icons.CHEVRON, 14, Ui.text3()), new LinearLayout.LayoutParams(Ui.dp(18), Ui.dp(18)));
+            row.setBackground(ripple());
+            row.setOnClickListener(click);
+        }
+        return row;
+    }
+
     /** "Couldn't load" caption that retries when tapped. */
     static TextView retryCaption(Context c, Runnable retry) {
         TextView t = caption(c, c.getString(R.string.load_failed_retry));
@@ -341,6 +364,11 @@ final class Widgets {
 
     /** Track row: artwork, title, artist and a trailing "more" glyph. */
     static View trackRow(Context c, Item it, int index, View.OnClickListener click, View.OnClickListener more) {
+        return trackRow(c, it, index, index <= 0, click, more);
+    }
+
+    /** {@code index} > 0 shows the number, {@code cover} the artwork (chart rows show both). */
+    private static View trackRow(Context c, Item it, int index, boolean cover, View.OnClickListener click, View.OnClickListener more) {
         LinearLayout r = new LinearLayout(c);
         r.setGravity(Gravity.CENTER_VERTICAL);
         int hPad = Ui.dp(Ui.gStyle ? 20 : 16);
@@ -350,7 +378,8 @@ final class Widgets {
             TextView n = Ui.text(c, String.valueOf(index), 14, Ui.semibold, Ui.text2());
             n.setGravity(Gravity.CENTER);
             r.addView(n, new LinearLayout.LayoutParams(Ui.dp(28), Ui.dp(46)));
-        } else {
+        }
+        if (cover) {
             Img.ArtView art = new Img.ArtView(c, Ui.gStyle ? 13 : 8);
             art.setUrl(it.image);
             r.addView(art, new LinearLayout.LayoutParams(Ui.dp(46), Ui.dp(46)));
@@ -381,6 +410,11 @@ final class Widgets {
 
     /** Card-framed columns of three track rows ("made for you" list; denser PC-like columns on wide tablets). */
     static void trackColumns(LinearLayout parent, List<Item> items, java.util.function.Consumer<Integer> play) {
+        trackColumns(parent, items, false, play);
+    }
+
+    /** {@code ranked}: the place in the list (1, 2, 3 …) stands before each cover, for charts. */
+    static void trackColumns(LinearLayout parent, List<Item> items, boolean ranked, java.util.function.Consumer<Integer> play) {
         LinearLayout row = rail(parent, 10);
         boolean desktopTablet = Ui.screenW / Ui.density >= 840f;
         int colW = desktopTablet ? Ui.dp(344) : Math.min((int) (Ui.screenW * 0.85f), Ui.dp(420));
@@ -403,11 +437,11 @@ final class Widgets {
                 View sep = new View(parent.getContext());
                 sep.setBackgroundColor(Ui.separator());
                 LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(0.5f)));
-                sl.leftMargin = Ui.dp(74);
+                sl.leftMargin = Ui.dp(ranked ? 102 : 74);
                 sl.rightMargin = Ui.dp(14);
                 col.addView(sep, sl);
             }
-            col.addView(trackRow(parent.getContext(), items.get(i), 0, v -> play.accept(idx), null), MW);
+            col.addView(trackRow(parent.getContext(), items.get(i), ranked ? i + 1 : 0, true, v -> play.accept(idx), null), MW);
         }
     }
 

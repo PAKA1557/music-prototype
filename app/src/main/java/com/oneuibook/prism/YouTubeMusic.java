@@ -1051,7 +1051,8 @@ final class YouTubeMusic {
     static void fetchHome(Consumer<Map<String, List<Widgets.Item>>> cb) {
         if (testFixtures != null) {
             Map<String, List<Widgets.Item>> m = new LinkedHashMap<>();
-            m.put("quick", testFixtures.apply("home_quick"));
+            m.put("Listen again", testFixtures.apply("home_quick"));
+            m.put("Albums for you", testFixtures.apply("home_albums"));
             m.put("charts", testFixtures.apply("home_charts"));
             Spotify.MAIN.post(() -> cb.accept(m));
             return;
@@ -1068,9 +1069,13 @@ final class YouTubeMusic {
                     String geo = YtmVpn.extractGeoBlockReason(res);
                     if (!geo.isEmpty()) lastHomeGeoReason = geo;
                     extractShelves(res, sections);
-                    // Follow up to 2 Home continuation tokens so YTM Home is rich like Spotify Home
+                    // Follow Home's continuation tokens: 2 pages, or up to 5 while a signed-in Home still lacks the
+                    // two shelves our Home shows ("Listen again" and the recommended albums)
+                    boolean signedIn = signedIn(app);
                     String cont = findContinuationToken(res);
-                    for (int page = 0; page < 2 && !cont.isEmpty() && sections.size() < 10; page++) {
+                    for (int page = 0; page < 5 && !cont.isEmpty(); page++) {
+                        boolean lacking = signedIn && (listenAgain(sections).isEmpty() || albumsForYou(sections).isEmpty());
+                        if (!lacking && (page >= 2 || sections.size() >= 10)) break;
                         try {
                             JSONObject creq = new JSONObject().put("context", webRemixContext());
                             JSONObject cres = postJson(API_BASE + "browse?ctoken=" + Spotify.enc(cont)
@@ -1105,6 +1110,92 @@ final class YouTubeMusic {
             }
             Spotify.MAIN.post(() -> cb.accept(sections));
         });
+    }
+
+    /** Home's "Listen again" shelf (Korean / English / Japanese title), or empty. */
+    static List<Widgets.Item> listenAgain(Map<String, List<Widgets.Item>> sections) {
+        for (Map.Entry<String, List<Widgets.Item>> e : sections.entrySet()) {
+            String k = e.getKey() == null ? "" : e.getKey().toLowerCase(Locale.ROOT);
+            if (e.getValue() != null && (k.contains("다시 듣기") || k.contains("listen again") || k.contains("もう一度"))) return e.getValue();
+        }
+        return Collections.emptyList();
+    }
+
+    /** Home's shelf of albums recommended to the listener (not the new releases), or empty. */
+    static List<Widgets.Item> albumsForYou(Map<String, List<Widgets.Item>> sections) {
+        List<Widgets.Item> second = Collections.emptyList();
+        for (Map.Entry<String, List<Widgets.Item>> e : sections.entrySet()) {
+            String k = e.getKey() == null ? "" : e.getKey().toLowerCase(Locale.ROOT);
+            if (e.getValue() == null || !(k.contains("앨범") || k.contains("album") || k.contains("アルバム"))) continue;
+            if (k.contains("신규") || k.contains("최신") || k.contains("새로") || k.startsWith("새 ") || k.contains("인기") || k.contains("new ") || k.contains("top ")
+                    || k.contains("ニュー") || k.contains("新")) continue;
+            List<Widgets.Item> albums = new ArrayList<>();
+            for (Widgets.Item x : e.getValue()) if (x != null && "ytm_album".equals(x.type)) albums.add(x);
+            if (albums.isEmpty()) continue;
+            if (k.contains("추천") || k.contains("맞춤") || k.contains("for you") || k.contains("recommended") || k.contains("おすすめ")) return albums;
+            if (second.isEmpty()) second = albums;
+        }
+        return second;
+    }
+
+    /** YouTube Charts' weekly "Top 100 songs, Korea" playlist. */
+    private static final String CHART_KR = "VLPL4fGSI1pDJn6jXS_Tv_N9B8Z0HTRVJE0m";
+
+    /** A song chart in order of rank, and the playlist it comes from. */
+    static final class Chart {
+        String browseId = "";
+        final List<Widgets.Item> songs = new ArrayList<>();
+    }
+
+    private static volatile Chart chart;
+    private static volatile String chartGl;
+    private static volatile long chartAt;
+
+    /**
+     * The country's song chart. The charts page itself lists no songs, only chart playlists, albums and artists, so the
+     * songs are read from a chart playlist. Never falls back to new releases: no chart means an empty list. Kept for an hour.
+     */
+    static void fetchSongChart(Consumer<Chart> cb) {
+        if (testFixtures != null) {
+            Chart t = new Chart();
+            List<Widgets.Item> l = testFixtures.apply("charts");
+            if (l != null) for (Widgets.Item x : l) if (x.track != null) t.songs.add(x);
+            Spotify.MAIN.post(() -> cb.accept(t));
+            return;
+        }
+        // the listener's own country, also while the VPN is in another one
+        String def = Locale.getDefault().getCountry();
+        final String gl = def.isEmpty() ? "KR" : def.toUpperCase(Locale.US);
+        Chart kept = chart;
+        if (kept != null && gl.equals(chartGl) && System.currentTimeMillis() - chartAt < 3600_000L) { cb.accept(kept); return; }
+        IO.execute(() -> {
+            Chart c = new Chart();
+            if ("KR".equals(gl)) readChart(c, CHART_KR);
+            if (c.songs.isEmpty()) {
+                try {
+                    JSONObject req = new JSONObject().put("context", webRemixContext(gl)).put("browseId", "FEmusic_charts")
+                            .put("formData", new JSONObject().put("selectedValues", new JSONArray().put(gl)));
+                    JSONObject res = postJson(API_BASE + "browse?prettyPrint=false", req, null, false);
+                    Map<String, List<Widgets.Item>> shelves = new LinkedHashMap<>();
+                    if (res != null) extractShelves(res, shelves);
+                    for (List<Widgets.Item> shelf : shelves.values()) {
+                        // the first shelf of playlists holds the country's charts; its last one is the weekly top 100
+                        String last = "";
+                        for (Widgets.Item x : shelf) if ("ytm_playlist".equals(x.type) && x.id != null) last = x.id;
+                        if (last.isEmpty()) continue;
+                        readChart(c, last);
+                        break;
+                    }
+                } catch (Exception ignored) {}
+            }
+            if (!c.songs.isEmpty()) { chart = c; chartGl = gl; chartAt = System.currentTimeMillis(); }
+            Spotify.MAIN.post(() -> cb.accept(c));
+        });
+    }
+
+    private static void readChart(Chart c, String browseId) {
+        c.browseId = browseId;
+        for (Widgets.Item x : fetchBrowseListSync(browseId, 100)) if (x.track != null) c.songs.add(x);
     }
 
     private static String findContinuationToken(Object node) {

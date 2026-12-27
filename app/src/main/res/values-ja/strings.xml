@@ -12,6 +12,16 @@
     <string name="greet_morning">おはようございます</string>
     <string name="greet_afternoon">こんにちは</string>
     <string name="greet_evening">こんばんは</string>
+    <string name="greet_night">夜更かし中ですね</string>
+    <string name="home_listen_again">もう一度聴く</string>
+    <string name="home_albums_for_you">おすすめのアルバム</string>
+    <string name="upl_title">マイプレイリスト</string>
+    <string name="upl_subtitle">自分で選んだ曲</string>
+    <string name="upl_create">新しいプレイリスト</string>
+    <string name="upl_add_track">マイプレイリストに追加</string>
+    <string name="upl_added">マイプレイリストに追加しました</string>
+    <string name="upl_delete">プレイリストを削除</string>
+    <string name="upl_empty">好きな曲を集めて、自分だけのプレイリストを作りましょう。</string>
     <string name="home_playlists">マイプレイリスト</string>
     <string name="home_for_you">あなたへのおすすめ</string>
     <string name="home_artists">よく聴くアーティスト</string>

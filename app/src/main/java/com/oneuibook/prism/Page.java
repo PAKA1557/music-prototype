@@ -1,5 +1,6 @@
 package com.oneuibook.prism;
 
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -12,13 +13,15 @@ abstract class Page extends FrameLayout {
     final Scroll scroll;
     final LinearLayout content;
     TextView bigTitle;
+    /** Large title together with what stands beside it ({@link #titleSide()}); null when the title stands alone. */
+    private LinearLayout titleRow;
     String title;
     int[] headerIcons = {Icons.QUEUE, Icons.PROFILE};
     boolean back;
     boolean grouped;
     /** Opened from search results: going back returns to the search screen instead of the tab. */
     boolean returnToSearch;
-    private boolean started;
+    boolean started;
     Runnable onPullRefresh;
     private TextView pullBadge;
 
@@ -155,7 +158,7 @@ abstract class Page extends FrameLayout {
     }
 
     void applyInsets() {
-        int top = Ui.statusInset + Ui.dp(largeTop() ? 64 : 60);
+        int top = Ui.statusInset + Ui.dp(raisedTitle() ? 0 : (largeTop() ? 64 : 60));
         content.setPadding(0, top, main.sideInset(), main.bottomPadding());
     }
 
@@ -164,9 +167,37 @@ abstract class Page extends FrameLayout {
     /** Root pages on a wide foldable's unfolded screen: small title at the top instead of the large one. */
     boolean compactRoot() { return !back && Dock.wideRailFor(Ui.screenW, Ui.screenH); }
 
+    /**
+     * The four tabs on a phone: the large title shares its line with the account button instead of starting below it.
+     * Only known once the page is shown, because sub-pages set {@link #back} after this constructor has run.
+     */
+    private boolean raisedTitle() {
+        return started && bigTitle != null && !back && largeTop() && !compactRoot() && main.sideInset() == 0 && !main.tabletUi();
+    }
+
+    /** Something small to show beside the large title, or null. */
+    View titleSide() { return null; }
+
+    /** The large title as it lies in {@link #content}. */
+    View titleView() { return titleRow != null ? titleRow : bigTitle; }
+
+    private void placeTitle(LinearLayout.LayoutParams lp) {
+        View side = titleSide();
+        if (side == null) { content.addView(bigTitle, lp); return; }
+        titleRow = new LinearLayout(getContext());
+        titleRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        titleRow.addView(bigTitle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        sl.leftMargin = Ui.dp(14);
+        titleRow.addView(side, sl);
+        content.addView(titleRow, lp);
+    }
+
     void addBigTitle() {
+        titleRow = null;
+        boolean raised = raisedTitle();
         // G style sub-pages (except long-title detail lists like LocalListPage) show their title cleanly in the top bar
-        boolean gRoot = Ui.gStyle && !back;
+        boolean gRoot = Ui.gStyle && !back && !raised;
         // wide foldable unfolded (Apple Music-like): root pages keep their title small at the top
         boolean gSubClean = (Ui.gStyle && back && !(this instanceof Pages.LocalListPage)) || compactRoot();
         bigTitle = Ui.text(getContext(), title, gRoot ? 34 : 36, Ui.bold, Ui.text());
@@ -178,7 +209,8 @@ abstract class Page extends FrameLayout {
             return;
         }
         // long names (album titles…) shrink and wrap instead of being cut off: up to 3 lines, 36sp down to 24sp
-        int avail = Ui.screenW - main.sideInset() - main.contentInsetPx() - Ui.dp(Ui.gStyle ? 44 : 34);
+        // (a raised title also leaves the account button its place)
+        int avail = Ui.screenW - main.sideInset() - main.contentInsetPx() - Ui.dp(raised ? 18 + 70 : (Ui.gStyle ? 44 : 34));
         float size = Math.min(gRoot ? 34f : 36f, fitTitleSize(title, avail));
         bigTitle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, size);
         bigTitle.setSingleLine(false);
@@ -192,15 +224,20 @@ abstract class Page extends FrameLayout {
             int topM = Ui.dp(wideScreen ? 14 : (Ui.cover() ? 20 : 34));
             int botM = Ui.dp(wideScreen ? 10 : (Ui.cover() ? 14 : 20));
             lp.setMargins(Ui.dp(24), topM, Ui.dp(24), botM);
-            content.addView(bigTitle, lp);
+            placeTitle(lp);
             return;
         }
         boolean oneLine = lines(title, avail, size) <= 1;
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 oneLine ? Ui.dp(50) : ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (raised) {
+            lp.setMargins(Ui.dp(18), Ui.dp(12), Ui.dp(70), Ui.dp(4));
+            placeTitle(lp);
+            return;
+        }
         // short 16:10 cover screens: tighter title spacing so more content fits
         lp.setMargins(Ui.dp(Ui.gStyle ? 24 : 18), Ui.dp(Ui.cover() ? 4 : 14), Ui.dp(Ui.gStyle ? 20 : 16), Ui.dp(Ui.cover() ? 0 : 6));
-        content.addView(bigTitle, lp);
+        placeTitle(lp);
     }
 
     /** How many lines {@code s} takes at {@code sp} in {@code width} px with the big-title font. */
@@ -229,6 +266,11 @@ abstract class Page extends FrameLayout {
     void show() {
         if (!started) {
             started = true;
+            if (raisedTitle()) {
+                content.removeView(titleView());
+                addBigTitle();
+                applyInsets();
+            }
             if (Ui.gStyle && back && !(this instanceof Pages.LocalListPage) && bigTitle != null && bigTitle.getVisibility() == VISIBLE) {
                 bigTitle.setVisibility(GONE);
                 bigTitle.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0));
@@ -258,8 +300,9 @@ abstract class Page extends FrameLayout {
         int y = scroll.getScrollY();
         if (Ui.gStyle && back && !(this instanceof Pages.LocalListPage)) return 1f;
         if (compactRoot()) return 1f;
+        if (raisedTitle()) return Ui.clamp((y - Ui.dp(4)) / (float) Ui.dp(24), 0f, 1f);
         if (bigTitle == null) return Ui.clamp((y - Ui.dp(140)) / (float) Ui.dp(24), 0f, 1f);
-        float start = bigTitle.getTop() - Ui.statusInset - Ui.dp(Ui.gStyle ? 24 : 40);
+        float start = titleView().getTop() - Ui.statusInset - Ui.dp(Ui.gStyle ? 24 : 40);
         return Ui.clamp((y - start) / (float) Ui.dp(22), 0f, 1f);
     }
 

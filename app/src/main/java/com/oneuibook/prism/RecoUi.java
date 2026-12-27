@@ -15,30 +15,23 @@ final class RecoUi {
         return m.getString(R.string.reco_mix_title, x.artists.isEmpty() ? "" : x.artists.get(0)).trim();
     }
 
-    /** Home: today's mixes and a first look at New, filled in when they are ready; {@code slot} stays empty otherwise. */
+    /** Home: the day's mixes. The "New" songs have their own page under Explore. */
     static void home(Page p, LinearLayout slot) {
         MainActivity m = p.main;
         Reco.daily(m, false, d -> {
             slot.removeAllViews();
-            if (d.isEmpty()) return;
-            if (!d.mixes.isEmpty()) {
-                slot.addView(Widgets.section(m, m.getString(R.string.reco_mixes)));
-                LinearLayout row = Widgets.rail(slot, 8);
-                int sz = Widgets.squareDp();
-                for (Reco.Mix x : d.mixes) {
-                    Widgets.Item it = new Widgets.Item();
-                    it.type = "playlist";
-                    it.title = mixTitle(m, x);
-                    it.subtitle = String.join(", ", x.artists);
-                    it.image = x.tracks.get(0).image;
-                    it.count = x.tracks.size();
-                    Widgets.addToRail(row, Widgets.squareCard(m, it, sz, v -> m.push(new MixPage(m, x))), Ui.dp(sz));
-                }
+            if (d.mixes.isEmpty()) return;
+            slot.addView(Widgets.sectionLabel(m, m.getString(R.string.reco_mixes), Icons.WAVE, null));
+            LinearLayout row = Widgets.rail(slot, 8);
+            int sz = Widgets.squareDp();
+            for (Reco.Mix x : d.mixes) {
+                Widgets.Item it = new Widgets.Item();
+                it.type = "playlist";
+                it.title = mixTitle(m, x);
+                it.subtitle = m.getString(R.string.n_tracks, x.tracks.size());
+                it.image = x.tracks.get(0).image;
+                Widgets.addToRail(row, Widgets.squareCard(m, it, sz, v -> m.push(new MixPage(m, x))), Ui.dp(sz));
             }
-            List<Widgets.Item> l = d.picks.isEmpty() ? d.fresh : d.picks;
-            if (l.isEmpty()) return;
-            slot.addView(Widgets.sectionMore(m, m.getString(R.string.reco_new), v -> m.push(new NewPage(m))));
-            Widgets.trackColumns(slot, l.subList(0, Math.min(12, l.size())), i -> play(m, l, i, m.getString(R.string.reco_picks)));
         });
     }
 
