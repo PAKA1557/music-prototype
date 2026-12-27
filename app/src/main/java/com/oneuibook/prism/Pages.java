@@ -1367,16 +1367,24 @@ final class Pages {
             setGrouped(true);
         }
 
-        /** Recap's name as last drawn; it changes with the season. */
-        private String shownRecap;
+        /** Set while the source is YouTube Music. */
+        private YtmLibrary ytm;
+
+        @Override void show() {
+            boolean back = started;
+            super.show();
+            if (back && ytm != null) ytm.refresh();
+        }
 
         @Override protected void onWindowVisibilityChanged(int visibility) {
             super.onWindowVisibilityChanged(visibility);
-            if (visibility == VISIBLE && started && shownRecap != null && !shownRecap.equals(RecapUi.name(main))) rebuild();
+            if (visibility == VISIBLE && started && ytm != null) ytm.refresh();
         }
 
         @Override void build() {
             MainActivity m = main;
+            ytm = m.isYtmSource() && !m.isLocalSource() ? new YtmLibrary(this) : null;
+            if (ytm != null) return;
             int uplCount = UnifiedPlaylist.list(m).size();
             String uplBadge = uplCount > 0 ? String.valueOf(uplCount) : null;
             if (m.isLocalSource()) {
@@ -1389,43 +1397,6 @@ final class Pages {
                 content.addView(lg, Widgets.MW);
                 LinearLayout s = slot();
                 if (!localBlocked(this, s)) s.addView(Widgets.caption(m, m.getString(R.string.n_tracks, LocalMusic.songs.size())));
-                return;
-            }
-            if (m.isYtmSource()) {
-                Widgets.Group yg = new Widgets.Group(m, m.getString(R.string.source_ytm), Icons.YTM);
-                yg.row(Icons.RECAP, Ui.ACCENT, shownRecap = RecapUi.name(m), null, true, v -> m.push(new RecapPage(m, 1)));
-                yg.row(Icons.LIST, Ui.ACCENT, m.getString(R.string.upl_title), uplBadge, true, v -> m.push(new UnifiedPlaylistsPage(m)));
-                yg.row(Icons.HEART, Ui.ACCENT, m.getString(R.string.lib_liked), null, true, v -> m.push(new YtmListPage(m, m.getString(R.string.lib_liked), "VLLM")));
-                yg.row(Icons.QUEUE, Ui.ACCENT, m.getString(R.string.lib_playlists), null, true, v -> m.push(new YtmListPage(m, m.getString(R.string.lib_playlists), "FEmusic_liked_playlists")));
-                yg.row(Icons.ALBUM, Ui.ACCENT, m.getString(R.string.lib_albums), null, true, v -> m.push(new YtmListPage(m, m.getString(R.string.lib_albums), "FEmusic_liked_albums")));
-                yg.row(Icons.ARTIST, Ui.ACCENT, m.getString(R.string.lib_artists), null, true, v -> m.push(new YtmListPage(m, m.getString(R.string.lib_artists), "FEmusic_library_corpus_track_artists")));
-                yg.row(Icons.CLOCK, Ui.ACCENT, m.getString(R.string.lib_recent), null, true, v -> m.push(new YtmListPage(m, m.getString(R.string.lib_recent), "FEmusic_history")));
-                String accVal = YouTubeMusic.signedIn(m) ? YouTubeMusic.accountLabel(m) : m.getString(R.string.not_connected);
-                yg.row(Icons.PROFILE, Ui.ACCENT, m.getString(R.string.ytm_account), accVal, true, v -> m.push(new Settings.YouTubeMusicAccountPage(m)));
-                content.addView(yg, Widgets.MW);
-
-                boolean authed = YouTubeMusic.signedIn(m);
-                content.addView(Widgets.sectionLabel(m, m.getString(authed ? R.string.lib_recently_saved : R.string.ytm_quick_picks), Icons.WAVE, null));
-                LinearLayout slot = slot();
-                slot.addView(Widgets.spinner(m, 140));
-                java.util.function.Consumer<List<Widgets.Item>> renderList = list -> {
-                    slot.removeAllViews();
-                    List<Widgets.Item> tracks = new ArrayList<>();
-                    if (list != null) for (Widgets.Item x : list) if (x.track != null) tracks.add(x);
-                    if (tracks.isEmpty()) {
-                        // Fallback to YTM Home quick picks so the library is never empty
-                        YouTubeMusic.fetchHome(secs -> {
-                            List<Widgets.Item> fb = new ArrayList<>();
-                            if (secs != null) for (List<Widgets.Item> v : secs.values()) for (Widgets.Item x : v) if (x.track != null) fb.add(x);
-                            if (fb.isEmpty()) { slot.addView(Widgets.caption(m, m.getString(R.string.empty))); return; }
-                            renderYtmTrackCard(m, slot, fb, m.getString(R.string.ytm_quick_picks));
-                        });
-                        return;
-                    }
-                    renderYtmTrackCard(m, slot, tracks, m.getString(R.string.source_ytm));
-                };
-                if (authed) YouTubeMusic.fetchBrowseList("FEmusic_history", renderList);
-                else YouTubeMusic.fetchExploreCharts(renderList);
                 return;
             }
             Widgets.Group g = new Widgets.Group(m, null);
@@ -1475,21 +1446,6 @@ final class Pages {
         private void open(int title, String kind) {
             if (!Spotify.loggedIn()) { Player.toast(R.string.login_needed); return; }
             main.push(new ListPage(main, main.getString(title), kind));
-        }
-
-        private static void renderYtmTrackCard(MainActivity m, LinearLayout into, List<Widgets.Item> list, String srcTitle) {
-            LinearLayout card = new LinearLayout(m);
-            card.setOrientation(LinearLayout.VERTICAL);
-            card.setBackground(Ui.round(Ui.card(), Ui.cardRadius()));
-            card.setClipToOutline(true);
-            for (int i = 0; i < Math.min(20, list.size()); i++) {
-                final int idx = i;
-                Widgets.Item it = list.get(i);
-                card.addView(Widgets.trackRow(m, it, 0, v -> m.playList(list, idx, srcTitle), v -> m.trackMenu(it, v)), Widgets.MW);
-            }
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.leftMargin = lp.rightMargin = Ui.dp(16);
-            into.addView(card, lp);
         }
     }
 
@@ -1562,10 +1518,15 @@ final class Pages {
         return badge;
     }
 
-    /** Cross-platform Unified Playlists list page (Spotify + YouTube Music + Local). */
+    /** The playlists made in this app and, for the library, the YouTube Music account's after them. */
     static final class UnifiedPlaylistsPage extends Page {
-        UnifiedPlaylistsPage(MainActivity m) {
-            super(m, m.getString(R.string.upl_title), true);
+        private final boolean account;
+
+        UnifiedPlaylistsPage(MainActivity m) { this(m, false); }
+
+        UnifiedPlaylistsPage(MainActivity m, boolean account) {
+            super(m, m.getString(account ? R.string.lib_playlists : R.string.upl_title), true);
+            this.account = account && YouTubeMusic.signedIn(m);
             back = true;
             headerIcons = new int[0];
         }
@@ -1580,23 +1541,24 @@ final class Pages {
             content.addView(createRow, Widgets.MW);
 
             List<UnifiedPlaylist.Playlist> pls = UnifiedPlaylist.list(m);
-            if (pls.isEmpty()) {
+            if (pls.isEmpty() && !account) {
                 content.addView(Widgets.messageCard(m, Icons.LIST, m.getString(R.string.upl_empty),
                         m.getString(R.string.upl_create), v -> m.createUnifiedPlaylistDialog(created -> rebuild())));
                 return;
             }
-            for (UnifiedPlaylist.Playlist pl : pls) {
-                Widgets.Item it = new Widgets.Item();
-                it.type = "playlist";
-                it.id = pl.id;
-                it.title = pl.name;
-                it.subtitle = pl.desc;
-                it.count = pl.tracks.size();
-                it.image = pl.coverArt();
-                View row = entityRow(m, it);
-                row.setOnClickListener(v -> m.push(new UnifiedPlaylistDetailPage(m, pl.id)));
-                content.addView(row, Widgets.MW);
-            }
+            for (Widgets.Item it : YtmLibrary.mine(m)) content.addView(entityRow(m, it), Widgets.MW);
+            if (!account) return;
+            LinearLayout list = slot();
+            list.addView(Widgets.spinner(m, 140));
+            YouTubeMusic.fetchBrowseList(YtmLibrary.LIST_PLAYLISTS, l -> {
+                list.removeAllViews();
+                if (l != null) for (Widgets.Item it : l) {
+                    if (!"ytm_playlist".equals(it.type) || YtmLibrary.builtIn(it)) continue;
+                    if (it.subtitle == null || !it.subtitle.contains("YouTube")) it.subtitle = "YouTube" + (it.subtitle == null || it.subtitle.isEmpty() ? "" : " • " + it.subtitle);
+                    list.addView(entityRow(m, it), Widgets.MW);
+                }
+                if (list.getChildCount() == 0 && pls.isEmpty()) list.addView(Widgets.caption(m, m.getString(R.string.empty)));
+            });
         }
     }
 

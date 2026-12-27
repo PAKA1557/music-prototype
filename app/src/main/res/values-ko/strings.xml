@@ -40,7 +40,7 @@
     <string name="connected_as">%s 계정으로 연결됐어요</string>
     <string name="login_failed">Spotify 로그인 실패: %s</string>
 
-    <string name="lib_liked">좋아요 표시한 곡</string>
+    <string name="lib_liked">좋아요한 곡</string>
     <string name="lib_playlists">플레이리스트</string>
     <string name="lib_albums">앨범</string>
     <string name="lib_artists">아티스트</string>
@@ -364,7 +364,6 @@
     <string name="ytm_sign_in">Google 계정으로 로그인</string>
     <string name="ytm_signed_in">Google 계정 연결됨</string>
     <string name="ytm_guest_note">로그인 없이도 YouTube Music 탐색·검색·재생이 가능해요. Google 로그인 시 내 보관함, 좋아요 목록, 공식 리캡이 동기화돼요.</string>
-    <string name="ytm_quick_picks">빠른 선곡</string>
     <string name="ytm_charts">인기 차트</string>
     <string name="ytm_videos">뮤직비디오</string>
     <string name="ytm_liked">좋아요 표시한 음악</string>
@@ -378,6 +377,7 @@
     <string name="recap_title">리캡</string>
     <string name="recap_spotify">Spotify 리캡</string>
     <string name="recap_named">%1$s 리캡</string>
+    <string name="recap_card_note">이번 계절에 들은 음악</string>
     <string name="recap_plays">%1$d회 재생</string>
     <string name="recap_hours">총 %1$.1f시간 감상</string>
     <string name="recap_mins">총 %1$d분 감상</string>

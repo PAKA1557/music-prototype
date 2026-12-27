@@ -369,7 +369,6 @@
     <string name="ytm_sign_in">Google でログイン</string>
     <string name="ytm_signed_in">Google アカウント連携済み</string>
     <string name="ytm_guest_note">ログインなしでも YouTube Music の探索・検索・再生が可能です。Google ログインでライブラリとリキャップを同期できます。</string>
-    <string name="ytm_quick_picks">クイックピック</string>
     <string name="ytm_charts">人気チャート</string>
     <string name="ytm_videos">ミュージックビデオ</string>
     <string name="ytm_liked">高く評価した音楽</string>
@@ -383,6 +382,7 @@
     <string name="recap_title">リキャップ</string>
     <string name="recap_spotify">Spotify リキャップ</string>
     <string name="recap_named">%1$s リキャップ</string>
+    <string name="recap_card_note">この季節に聴いた音楽</string>
     <string name="recap_plays">%1$d回再生</string>
     <string name="recap_hours">合計 %1$.1f時間再生</string>
     <string name="recap_mins">合計 %1$d分再生</string>

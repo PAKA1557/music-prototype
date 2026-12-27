@@ -41,7 +41,7 @@ public class HomeTest {
     private ActivityController<MainActivity> ctl;
 
     @Before public void setUp() {
-        MainActivity.prefs(RuntimeEnvironment.getApplication()).edit().putBoolean("ytm_only", true).putString("theme", "dark").commit();
+        MainActivity.prefs(RuntimeEnvironment.getApplication()).edit().putBoolean("ytm_only", true).putString("theme", "dark").remove("ytm_cookie").commit();
         for (UnifiedPlaylist.Playlist pl : new ArrayList<>(UnifiedPlaylist.list(RuntimeEnvironment.getApplication()))) UnifiedPlaylist.delete(RuntimeEnvironment.getApplication(), pl.id);
         Reco.Daily d = new Reco.Daily();
         d.seeds = 10;
@@ -230,8 +230,9 @@ public class HomeTest {
 
     /** Every heading on the four tabs is the small grey one with a red icon. */
     @Test public void tabsShareOneLook() throws Exception {
+        UnifiedPlaylist.create(RuntimeEnvironment.getApplication(), "출근길", "");
         MainActivity a = launch(PHONE, "prism");
-        String[][] heads = {{"나를 위한 믹스"}, {"오늘의 발견"}, {"YouTube Music", "빠른 선곡"}, {"계정", "애플리케이션"}};
+        String[][] heads = {{"나를 위한 믹스"}, {"오늘의 발견"}, {"플레이리스트"}, {"계정", "애플리케이션"}};
         for (int tab = 0; tab < 4; tab++) {
             a.onTab(tab, false);
             idle(900);
@@ -306,6 +307,127 @@ public class HomeTest {
         int n = v instanceof TextView && text.contentEquals(((TextView) v).getText()) ? 1 : 0;
         if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) n += count(((ViewGroup) v).getChildAt(i), text);
         return n;
+    }
+
+    private static Widgets.Item saved(String type, String id, String title) {
+        Widgets.Item it = album(title);
+        it.type = type;
+        it.id = id;
+        it.subtitle = "";
+        it.image = "file:///nowhere/" + id + ".png";
+        return it;
+    }
+
+    /** The account's library: names say which kind a cover belongs to, and nothing is listed twice. */
+    @Test public void libraryByKind() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        SecureVault.put(MainActivity.prefs(app), "ytm_cookie", "SAPISID=test");
+        UnifiedPlaylist.create(app, "출근길", "");
+        int[] albums = {8};
+        java.util.function.Function<String, List<Widgets.Item>> home = YouTubeMusic.testFixtures;
+        YouTubeMusic.testFixtures = k -> {
+            List<Widgets.Item> l = new ArrayList<>();
+            if (k.equals("browse:FEmusic_liked_playlists")) {
+                l.add(saved("ytm_playlist", "VLLM", "좋아요 표시한 음악"));
+                l.add(saved("ytm_playlist", "VLSE", "나중에 들을 에피소드"));
+                for (int i = 0; i < 4; i++) l.add(saved("ytm_playlist", "VLPL" + i, "유튜브 목록 " + i));
+            } else if (k.equals("browse:FEmusic_liked_albums")) for (int i = 0; i < albums[0]; i++) l.add(saved("ytm_album", "MPREb_" + i, "저장 앨범 " + i));
+            else if (k.equals("browse:FEmusic_library_corpus_track_artists")) for (int i = 0; i < 5; i++) l.add(saved("ytm_artist", "MPLAUC" + i, "저장 가수 " + i));
+            else return home.apply(k);
+            return l;
+        };
+        for (String style : new String[]{"prism", "oneui"}) {
+            MainActivity a = launch(PHONE, style);
+            a.onTab(2, false);
+            idle(900);
+            Page lib = a.currentPage();
+            ViewGroup c = lib.content;
+            int last = 0;
+            for (String t : new String[]{RecapUi.name(a), "좋아요한 곡", "플레이리스트", "출근길", "앨범", "저장 앨범 0", "저장 앨범 3", "아티스트", "저장 가수 0"}) {
+                assertNotNull(t, find(c, t));
+                int y = topOf(find(c, t), c);
+                assertTrue(t, y > last);
+                last = y;
+            }
+            assertEquals("side by side", topOf((View) find(c, "좋아요한 곡").getParent(), c), topOf((View) find(c, "최근 재생").getParent(), c));
+            assertEquals("the app's own and the account's share the row", topOf(find(c, "출근길"), c), topOf(find(c, "유튜브 목록 0"), c));
+            for (String t : new String[]{"유튜브 목록 2", "저장 앨범 6", "저장 가수 3", "좋아요 표시한 음악", "나중에 들을 에피소드", "내 플레이리스트", "빠른 선곡", "YouTube Music 계정"}) assertNull(t, find(c, t));
+            shot(a, "library_" + style);
+
+            ((View) find(c, "플레이리스트").getParent()).performClick();
+            idle(900);
+            Page all = a.currentPage();
+            assertEquals("플레이리스트", all.title);
+            for (String t : new String[]{"출근길", "유튜브 목록 0", "유튜브 목록 3", "YouTube"}) assertNotNull(t, find(all.content, t));
+            assertNull(find(all.content, "좋아요 표시한 음악"));
+            shot(a, "library_playlists_" + style);
+            // one made meanwhile is there on the way back, and the page has not been rebuilt
+            View label = find(c, "앨범");
+            UnifiedPlaylist.Playlist made = UnifiedPlaylist.create(app, "새로 만든 목록", "");
+            a.pop();
+            idle(900);
+            assertSame(lib, a.currentPage());
+            assertNotNull(find(c, "새로 만든 목록"));
+            assertSame(label, find(c, "앨범"));
+            UnifiedPlaylist.delete(app, made.id);
+
+            // what was saved elsewhere turns up after a while; an empty answer does not wipe the shelf
+            albums[0] = 2;
+            android.os.SystemClock.setCurrentTimeMillis(android.os.SystemClock.uptimeMillis() + 4 * 60_000L);
+            a.onTab(0, false); idle(300); a.onTab(2, false); idle(900);
+            assertNotNull(find(c, "저장 앨범 1"));
+            assertNull(find(c, "저장 앨범 3"));
+            albums[0] = 8;
+
+            ((View) find(c, "출근길").getParent()).performClick();
+            idle(900);
+            assertTrue(a.currentPage() instanceof Pages.UnifiedPlaylistDetailPage);
+            a.pop();
+            idle(900);
+            ((View) find(c, "좋아요한 곡").getParent()).performClick();
+            idle(900);
+            assertEquals("좋아요한 곡", a.currentPage().title);
+            ctl.pause().stop().destroy();
+            ctl = null;
+        }
+
+        // signed out while the tab was elsewhere: only the app's own things and the way back in
+        MainActivity a = launch(PHONE, "prism");
+        a.onTab(2, false);
+        idle(900);
+        MainActivity.prefs(app).edit().remove("ytm_cookie").commit();
+        a.onTab(0, false); idle(300); a.onTab(2, false); idle(900);
+        ViewGroup c = a.currentPage().content;
+        assertNotNull(find(c, "출근길"));
+        assertNotNull(find(c, a.getString(R.string.ytm_sign_in)));
+        for (String t : new String[]{"좋아요한 곡", "최근 재생", "앨범", "저장 앨범 0", "유튜브 목록 0"}) assertNull(t, find(c, t));
+        shot(a, "library_signed_out");
+    }
+
+    /** An unfolded foldable fits more covers in a row; an account with nothing in it says so. */
+    @Test public void libraryWideAndEmpty() throws Exception {
+        android.app.Application app = RuntimeEnvironment.getApplication();
+        SecureVault.put(MainActivity.prefs(app), "ytm_cookie", "SAPISID=test");
+        YouTubeMusic.testFixtures = k -> {
+            List<Widgets.Item> l = new ArrayList<>();
+            if (k.equals("browse:FEmusic_liked_albums")) for (int i = 0; i < 20; i++) l.add(saved("ytm_album", "MPREb_" + i, "저장 앨범 " + i));
+            return l;
+        };
+        MainActivity a = launch("ko-w700dp-h800dp-xhdpi", "prism");
+        a.onTab(2, false);
+        idle(900);
+        ViewGroup c = a.currentPage().content;
+        assertEquals("four in a row", topOf(find(c, "저장 앨범 0"), c), topOf(find(c, "저장 앨범 3"), c));
+        assertNull("kinds with nothing saved stay out", find(c, "아티스트"));
+        shot(a, "library_wide");
+        ctl.pause().stop().destroy();
+        fixtures(true);
+        a = launch(PHONE, "prism");
+        a.onTab(2, false);
+        idle(900);
+        c = a.currentPage().content;
+        assertNotNull(find(c, a.getString(R.string.load_failed_retry)));
+        shot(a, "library_empty");
     }
 
     @Test public void recapIsNamedAfterTheSeason() throws Exception {

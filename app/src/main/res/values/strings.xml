@@ -364,7 +364,6 @@
     <string name="ytm_sign_in">Sign in with Google</string>
     <string name="ytm_signed_in">Google account connected</string>
     <string name="ytm_guest_note">Browse, search, and play YouTube Music without signing in. Sign in with Google to sync your library and liked songs.</string>
-    <string name="ytm_quick_picks">Quick picks</string>
     <string name="ytm_charts">Charts &amp; trending</string>
     <string name="ytm_videos">Music videos</string>
     <string name="ytm_liked">YouTube Music Likes</string>
@@ -378,6 +377,7 @@
     <string name="recap_title">Recap</string>
     <string name="recap_spotify">Spotify Recap</string>
     <string name="recap_named">%1$s Recap</string>
+    <string name="recap_card_note">Music you played this season</string>
     <string name="recap_plays">%1$d plays</string>
     <string name="recap_hours">%1$.1f hrs listened</string>
     <string name="recap_mins">%1$d min listened</string>

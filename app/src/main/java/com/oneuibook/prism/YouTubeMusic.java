@@ -1364,36 +1364,6 @@ final class YouTubeMusic {
         });
     }
 
-    static void fetchExploreCharts(Consumer<List<Widgets.Item>> cb) {
-        if (testFixtures != null) {
-            List<Widgets.Item> list = testFixtures.apply("charts");
-            Spotify.MAIN.post(() -> cb.accept(list));
-            return;
-        }
-        IO.execute(() -> {
-            List<Widgets.Item> out = new ArrayList<>();
-            try {
-                // signed-in first (anonymous charts come back empty in Korea), then anonymous, then New releases
-                String[][] tries = signedIn(app)
-                        ? new String[][]{{"FEmusic_charts", "auth"}, {"FEmusic_charts", "anon"}, {"FEmusic_new_releases", "auth"}}
-                        : new String[][]{{"FEmusic_charts", "anon"}, {"FEmusic_new_releases", "anon"}};
-                for (String[] t : tries) {
-                    JSONObject req = new JSONObject()
-                            .put("context", webRemixContext())
-                            .put("browseId", t[0]);
-                    JSONObject res = null;
-                    try { res = postJson(API_BASE + "browse?prettyPrint=false", req, null, "auth".equals(t[1])); } catch (Exception ignored) {}
-                    if (res == null) continue;
-                    Map<String, List<Widgets.Item>> map = new LinkedHashMap<>();
-                    extractShelves(res, map);
-                    for (List<Widgets.Item> v : map.values()) for (Widgets.Item x : v) if (!containsId(out, x.id)) out.add(x);
-                    if (!out.isEmpty()) break;
-                }
-            } catch (Exception ignored) {}
-            Spotify.MAIN.post(() -> cb.accept(out));
-        });
-    }
-
     static void search(String query, String filterParams, Consumer<List<Widgets.Item>> cb) {
         if (query == null || query.trim().isEmpty()) {
             Spotify.MAIN.post(() -> cb.accept(Collections.emptyList()));
