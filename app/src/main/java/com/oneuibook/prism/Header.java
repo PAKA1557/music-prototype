@@ -77,6 +77,8 @@ final class Header extends View {
     private final Ui.Spring backP = new Ui.Spring(420f, 0.72f, 0.002f);
     private boolean configured;
 
+    void setTitle(String t) { title = t; invalidate(); }
+
     void configure(String t, int[] ic, boolean b) {
         title = t == null ? "" : t;
         int[] next = ic == null ? new int[0] : ic;

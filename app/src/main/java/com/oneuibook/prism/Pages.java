@@ -368,8 +368,7 @@ final class Pages {
         LinearLayout col = new LinearLayout(m);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(Ui.dp(13), 0, Ui.dp(8), 0);
-        int titleRes = sourceMode == 1 ? R.string.recap_ytm : (sourceMode == 2 ? R.string.recap_local : R.string.recap_spotify);
-        col.addView(Ui.text(m, m.getString(titleRes), 15.5f, Ui.bold, Ui.text()), Widgets.MW);
+        col.addView(Ui.text(m, sourceMode == 0 ? m.getString(R.string.recap_spotify) : RecapUi.name(m), 15.5f, Ui.bold, Ui.text()), Widgets.MW);
         TextView sub = Ui.text(m, m.getString(R.string.recap_card_sub), 12.5f, Ui.regular, Ui.text2());
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sl.topMargin = Ui.dp(2);
@@ -393,18 +392,12 @@ final class Pages {
         return new int[]{R.string.greet_morning, R.string.greet_afternoon, R.string.greet_evening, R.string.greet_night}[part];
     }
 
-    /** Greeting colour, readable on the dark / light background. */
-    private static int greetColor(int part) {
-        return (Ui.dark ? new int[]{0xFFFFD873, 0xFFFFC777, 0xFFA9BBFF, 0xFFC0B2FF} : new int[]{0xFF8F6400, 0xFF9C5200, 0xFF3F55B5, 0xFF6249B8})[part];
-    }
-
     /** Sun or moon and the greeting, beside the Home title. */
     static View greetingView(MainActivity m, int part) {
         LinearLayout row = new LinearLayout(m);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        int col = greetColor(part);
-        row.addView(new DayIcon(m, part, col), new LinearLayout.LayoutParams(Ui.dp(19), Ui.dp(19)));
-        TextView t = Ui.text(m, m.getString(greeting(part)), 15, Ui.medium, col);
+        row.addView(new DayIcon(m, part, Ui.ACCENT), new LinearLayout.LayoutParams(Ui.dp(19), Ui.dp(19)));
+        TextView t = Ui.text(m, m.getString(greeting(part)), 15, Ui.medium, Ui.text2());
         t.setPadding(Ui.dp(6), 0, 0, 0);
         row.addView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return row;
@@ -463,26 +456,6 @@ final class Pages {
         }
     }
 
-    /** Soft light at the top of Home in the colour of the time of day; it scrolls away with the page. */
-    static final class DayGlow extends android.graphics.drawable.Drawable {
-        private final Paint p = new Paint();
-        private final int color;
-
-        DayGlow(int part) {
-            color = Ui.alpha(new int[]{0xFFFFC83D, 0xFFFF9A3C, 0xFF4C6FFF, 0xFF7A5CFF}[part], Ui.dark ? 0.24f : 0.20f);
-        }
-
-        @Override protected void onBoundsChange(android.graphics.Rect b) {
-            p.setShader(new LinearGradient(0, 0, b.width() * 0.25f, Ui.dpf(330), new int[]{color, Ui.alpha(color, 0.35f), Ui.alpha(color, 0f)},
-                    new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-        }
-
-        @Override public void draw(Canvas c) { c.drawRect(getBounds(), p); }
-        @Override public void setAlpha(int a) {}
-        @Override public void setColorFilter(android.graphics.ColorFilter f) {}
-        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
-    }
-
     /**
      * YouTube Music Home: the day's mixes, Listen again, the user's own playlists, recommended albums and the song chart.
      * Each block keeps its place while the others load and stays out of sight when it has nothing to show.
@@ -532,7 +505,7 @@ final class Pages {
             List<Widgets.Item> al = YouTubeMusic.albumsForYou(sections);
             if (!al.isEmpty()) {
                 albums.addView(Widgets.sectionLabel(m, m.getString(R.string.home_albums_for_you), Icons.ALBUM, null));
-                homeCards(m, albums, al);
+                homeAlbums(m, albums, al);
             }
         });
     }
@@ -541,6 +514,24 @@ final class Pages {
         LinearLayout row = Widgets.rail(slot, 8);
         int sz = Widgets.squareDp();
         for (Widgets.Item it : l.subList(0, Math.min(20, l.size()))) Widgets.addToRail(row, Widgets.squareCard(m, it, sz, v -> m.openItem(it)), Ui.dp(sz));
+    }
+
+    /** Recommended albums on large covers, with the artist on each. */
+    private static void homeAlbums(MainActivity m, LinearLayout slot, List<Widgets.Item> l) {
+        LinearLayout row = Widgets.rail(slot, 8);
+        for (Widgets.Item it : l.subList(0, Math.min(20, l.size()))) {
+            it.caption = albumArtist(it.subtitle);
+            it.icon = Icons.ARTIST;
+            Widgets.addToRail(row, Widgets.posterCard(m, it, v -> m.openItem(it)), Widgets.posterW());
+        }
+    }
+
+    /** The artist in an album's "Album • Artist • 2024" line, or null. */
+    static String albumArtist(String subtitle) {
+        String[] parts = subtitle == null ? new String[0] : subtitle.split("\\s*[•·]\\s*");
+        for (int i = parts.length - 1; i >= 0; i--)
+            if (!parts[i].trim().isEmpty() && !parts[i].trim().matches("\\d{4}년?|(?i:앨범|싱글|EP|Album|Single|アルバム|シングル)")) return parts[i].trim();
+        return null;
     }
 
     /** Listen again: columns of songs, or cards when the shelf is mostly albums and playlists. */
@@ -685,7 +676,7 @@ final class Pages {
             return greetingView(main, shownPart);
         }
 
-        /** Back in the app hours later: the greeting and its colours follow the clock. */
+        /** Back in the app hours later: the greeting follows the clock. */
         @Override protected void onWindowVisibilityChanged(int visibility) {
             super.onWindowVisibilityChanged(visibility);
             if (visibility != VISIBLE || !started || shownPart < 0 || shownPart == dayPartNow() || !(titleView() instanceof LinearLayout)) return;
@@ -693,12 +684,10 @@ final class Pages {
             View old = row.getChildAt(1);
             row.removeView(old);
             row.addView(titleSide(), old.getLayoutParams());
-            content.setBackground(new DayGlow(shownPart));
         }
 
         @Override void build() {
             MainActivity m = main;
-            content.setBackground(m.isYtmSource() ? new DayGlow(dayPartNow()) : null);
             if (m.isLocalSource()) { localHome(this); return; }
             if (m.isYtmSource()) { ytmHome(this); return; }
             if (!Spotify.loggedIn()) { connectPrompt(this, content); return; }
@@ -913,11 +902,11 @@ final class Pages {
                     Widgets.Item heroItem = !albums.isEmpty() ? albums.get(0) : list.get(0);
                     body.addView(hero(heroItem));
                     if (!tracks.isEmpty()) {
-                        body.addView(Widgets.section(m, m.getString(R.string.ytm_charts)));
+                        body.addView(Widgets.sectionLabel(m, m.getString(R.string.ytm_charts), Icons.RECAP, null));
                         addTrackCard(body, tracks, Math.min(12, tracks.size()));
                     }
                     if (albums.size() > 1) {
-                        body.addView(Widgets.section(m, m.getString(R.string.exp_discover_albums)));
+                        body.addView(Widgets.sectionLabel(m, m.getString(R.string.exp_discover_albums), Icons.ALBUM, null));
                         addGrid(body, albums, 1);
                     }
                     animateBodyIn();
@@ -937,11 +926,11 @@ final class Pages {
                         : (!bundle.tracks.isEmpty() ? bundle.tracks.get(0) : null);
                 if (heroItem != null) body.addView(hero(heroItem));
                 if (!bundle.tracks.isEmpty()) {
-                    body.addView(Widgets.section(m, m.getString(R.string.exp_fresh_tracks)));
+                    body.addView(Widgets.sectionLabel(m, m.getString(R.string.exp_fresh_tracks), Icons.NOTE, null));
                     addTrackCard(body, bundle.tracks, Math.min(10, bundle.tracks.size()));
                 }
                 if (collections.size() > 1) {
-                    body.addView(Widgets.section(m, m.getString(R.string.exp_discover_albums)));
+                    body.addView(Widgets.sectionLabel(m, m.getString(R.string.exp_discover_albums), Icons.ALBUM, null));
                     addGrid(body, collections, 1);
                 }
                 animateBodyIn();
@@ -1427,13 +1416,21 @@ final class Pages {
             setGrouped(true);
         }
 
+        /** Recap's name as last drawn; it changes with the season. */
+        private String shownRecap;
+
+        @Override protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(visibility);
+            if (visibility == VISIBLE && started && shownRecap != null && !shownRecap.equals(RecapUi.name(main))) rebuild();
+        }
+
         @Override void build() {
             MainActivity m = main;
             int uplCount = UnifiedPlaylist.list(m).size();
             String uplBadge = uplCount > 0 ? String.valueOf(uplCount) : null;
             if (m.isLocalSource()) {
                 Widgets.Group lg = new Widgets.Group(m, null);
-                lg.row(Icons.RECAP, Ui.ACCENT, m.getString(R.string.recap_local), null, true, v -> m.push(new RecapPage(m, true)));
+                lg.row(Icons.RECAP, Ui.ACCENT, RecapUi.name(m), null, true, v -> m.push(new RecapPage(m, true)));
                 lg.row(Icons.LIST, Ui.ACCENT, m.getString(R.string.upl_title), uplBadge, true, v -> m.push(new UnifiedPlaylistsPage(m)));
                 lg.row(Icons.NOTE, Ui.ACCENT, m.getString(R.string.all_songs), null, true, v -> { Widgets.Item all = new Widgets.Item(); all.title = m.getString(R.string.all_songs); m.push(new LocalListPage(m, all)); });
                 lg.row(Icons.ALBUM, Ui.ACCENT, m.getString(R.string.lib_albums), null, true, v -> m.push(new LocalGroupsPage(m, true)));
@@ -1444,8 +1441,8 @@ final class Pages {
                 return;
             }
             if (m.isYtmSource()) {
-                Widgets.Group yg = new Widgets.Group(m, m.getString(R.string.source_ytm));
-                yg.row(Icons.RECAP, Ui.ACCENT, m.getString(R.string.recap_ytm), null, true, v -> m.push(new RecapPage(m, 1)));
+                Widgets.Group yg = new Widgets.Group(m, m.getString(R.string.source_ytm), Icons.YTM);
+                yg.row(Icons.RECAP, Ui.ACCENT, shownRecap = RecapUi.name(m), null, true, v -> m.push(new RecapPage(m, 1)));
                 yg.row(Icons.LIST, Ui.ACCENT, m.getString(R.string.upl_title), uplBadge, true, v -> m.push(new UnifiedPlaylistsPage(m)));
                 yg.row(Icons.HEART, Ui.ACCENT, m.getString(R.string.lib_liked), null, true, v -> m.push(new YtmListPage(m, m.getString(R.string.lib_liked), "VLLM")));
                 yg.row(Icons.QUEUE, Ui.ACCENT, m.getString(R.string.lib_playlists), null, true, v -> m.push(new YtmListPage(m, m.getString(R.string.lib_playlists), "FEmusic_liked_playlists")));
@@ -1457,7 +1454,7 @@ final class Pages {
                 content.addView(yg, Widgets.MW);
 
                 boolean authed = YouTubeMusic.signedIn(m);
-                content.addView(Widgets.section(m, m.getString(authed ? R.string.lib_recently_saved : R.string.ytm_quick_picks)));
+                content.addView(Widgets.sectionLabel(m, m.getString(authed ? R.string.lib_recently_saved : R.string.ytm_quick_picks), Icons.WAVE, null));
                 LinearLayout slot = slot();
                 slot.addView(Widgets.spinner(m, 140));
                 java.util.function.Consumer<List<Widgets.Item>> renderList = list -> {
@@ -3300,7 +3297,7 @@ final class Pages {
         }
 
         RecapPage(MainActivity m, int initialMode) {
-            super(m, m.getString(R.string.recap_title), true);
+            super(m, initialMode == 0 && !MainActivity.ytmOnly(m) ? m.getString(R.string.recap_title) : RecapUi.name(m), true);
             this.sourceMode = initialMode == 0 && !MainActivity.ytmOnly(m) ? 0 : 1;
             back = true;
             headerIcons = new int[0];
@@ -3406,6 +3403,7 @@ final class Pages {
                     Spotify.MAIN.post(() -> {
                         if (my != req) return;
                         sel = shown;
+                        setTitle(RecapUi.name(m, shown));
                         if (periodRow != null) periodRow.removeAllViews();
                         if (periodRow != null && list.size() > 1) {
                             String[] labels = new String[list.size()];
@@ -3436,6 +3434,7 @@ final class Pages {
             }
 
             // Spotify Recap mode
+            setTitle(m.getString(R.string.recap_title));
             if (!Spotify.loggedIn()) {
                 connectPrompt(this, body);
                 return;

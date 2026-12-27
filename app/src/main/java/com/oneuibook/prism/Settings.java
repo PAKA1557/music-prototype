@@ -62,7 +62,7 @@ final class Settings {
 
         @Override void build() {
             MainActivity m = main;
-            Widgets.Group acc = new Widgets.Group(m, m.getString(R.string.set_account));
+            Widgets.Group acc = new Widgets.Group(m, m.getString(R.string.set_account), Icons.PROFILE);
             String who = Spotify.loggedIn() ? Widgets.nonEmpty(Spotify.userName, m.getString(R.string.connected)) : m.getString(R.string.not_connected);
             if (!MainActivity.ytmOnly(m))
                 acc.row(Icons.PROFILE, Ui.ACCENT, "Spotify", who, true, v -> m.push(new AccountPage(m)));
@@ -70,7 +70,7 @@ final class Settings {
             acc.row(Icons.YTM, 0xFFFF2D55, m.getString(R.string.source_ytm), ytmWho, true, v -> m.push(new YouTubeMusicAccountPage(m)));
             content.addView(acc, Widgets.MW);
 
-            Widgets.Group app = new Widgets.Group(m, m.getString(R.string.set_application));
+            Widgets.Group app = new Widgets.Group(m, m.getString(R.string.set_application), Icons.SLIDERS);
             app.row(Icons.SETTINGS, Ui.ACCENT, m.getString(R.string.set_general), null, true, v -> m.push(new GeneralPage(m)));
             app.row(Icons.APPEARANCE, Ui.ACCENT, m.getString(R.string.set_appearance), null, true, v -> m.push(new AppearancePage(m)));
             app.row(Icons.CONTENT, Ui.ACCENT, m.getString(R.string.set_content), null, true, v -> m.push(new ContentPage(m)));

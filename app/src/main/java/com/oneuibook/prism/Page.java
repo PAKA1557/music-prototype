@@ -240,6 +240,21 @@ abstract class Page extends FrameLayout {
         placeTitle(lp);
     }
 
+    /** Renames a page that is already on screen, in its large title and in the header. */
+    void setTitle(String t) {
+        if (t.equals(title)) return;
+        title = t;
+        if (bigTitle != null) {
+            int at = content.indexOfChild(titleView());
+            content.removeViewAt(at);
+            addBigTitle();
+            View v = titleView();
+            content.removeView(v);
+            content.addView(v, at, v.getLayoutParams());
+        }
+        if (main.currentPage() == this) main.header.setTitle(title);
+    }
+
     /** How many lines {@code s} takes at {@code sp} in {@code width} px with the big-title font. */
     private static int lines(String s, int width, float sp) {
         if (s == null || s.isEmpty() || width <= 0) return 1;

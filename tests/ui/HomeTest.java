@@ -83,6 +83,7 @@ public class HomeTest {
         it.type = "ytm_album";
         it.id = "MPREb_" + title.hashCode();
         it.title = title;
+        it.subtitle = "앨범 • 가수 이름";
         return it;
     }
 
@@ -126,7 +127,10 @@ public class HomeTest {
         MainActivity a = launch(PHONE, "prism");
         assertOrder(a, "나를 위한 믹스", "다시 듣기", "내 플레이리스트", "맞춤 추천 앨범", "인기 차트");
         ViewGroup c = a.currentPage().content;
-        assertNull("no recap banner", find(c, a.getString(R.string.recap_title)));
+        assertNull("no recap banner", find(c, RecapUi.name(a)));
+        assertNotNull("artist on the album cover", find(c, "가수 이름"));
+        View mix = (View) find(c, "검정치마 믹스").getParent(), album = (View) find(c, "앨범 0").getParent().getParent();
+        assertTrue("albums are larger than mixes", album.getWidth() > mix.getWidth() * 1.3f);
         assertNull("no New shelf", find(c, a.getString(R.string.reco_new)));
         assertNull("other shelves stay out", find(c, "charts"));
         assertNotNull(find(c, "차트 곡 1"));
@@ -161,7 +165,8 @@ public class HomeTest {
         MainActivity a = launch(PHONE, "prism");
         TextView g = find(a.currentPage().titleView(), a.getString(Pages.greeting(Pages.dayPartNow())));
         assertNotNull("greeting beside the title", g);
-        assertTrue("coloured", g.getCurrentTextColor() != Ui.text());
+        assertEquals("grey like the labels", Ui.text2(), g.getCurrentTextColor());
+        assertNull("plain background on every tab", a.currentPage().content.getBackground());
     }
 
     @Test public void titlesShareTheButtonsLine() throws Exception {
@@ -222,6 +227,67 @@ public class HomeTest {
         }
         MainActivity.prefs(RuntimeEnvironment.getApplication()).edit().putString("theme", "light").commit();
         shot(launch(PHONE, "prism"), "home_light");
+    }
+
+    /** Every heading on the four tabs is the small grey one with a red icon. */
+    @Test public void tabsShareOneLook() throws Exception {
+        MainActivity a = launch(PHONE, "prism");
+        String[][] heads = {{"나를 위한 믹스"}, {"인기 차트"}, {"YouTube Music", "빠른 선곡"}, {"계정", "애플리케이션"}};
+        for (int tab = 0; tab < 4; tab++) {
+            a.onTab(tab, false);
+            idle(900);
+            ViewGroup c = a.currentPage().content;
+            for (String h : heads[tab]) {
+                TextView t = find(c, h);
+                assertNotNull(h, t);
+                assertEquals(h, Ui.text2(), t.getCurrentTextColor());
+                Rect r = new Rect();
+                c.offsetDescendantRectToMyCoords(t, r);
+                assertEquals(h, Ui.dp(37), r.left);
+            }
+            shot(a, "tone_" + tab);
+        }
+        a.onTab(1, false);
+        idle(500);
+        find(a.currentPage().content, a.getString(R.string.reco_new)).performClick();
+        idle(900);
+        TextView picks = find(a.currentPage().content, a.getString(R.string.reco_picks));
+        assertNotNull(picks);
+        assertEquals(Ui.text2(), picks.getCurrentTextColor());
+        shot(a, "tone_new");
+    }
+
+    @Test public void recapIsNamedAfterTheSeason() throws Exception {
+        MainActivity a = launch(PHONE, "prism");
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        String[][] want = {{"2026-12-27", "2026 겨울 리캡"}, {"2027-02-28", "2026 겨울 리캡"}, {"2027-03-01", "2027 봄 리캡"}, {"2027-07-15", "2027 여름 리캡"}, {"2027-11-30", "2027 가을 리캡"}};
+        for (String[] w : want) {
+            String[] d = w[0].split("-");
+            c.clear();
+            c.set(Integer.parseInt(d[0]), Integer.parseInt(d[1]) - 1, Integer.parseInt(d[2]), 12, 0);
+            assertEquals(w[0], w[1], RecapUi.name(a, RecapStats.current(RecapStats.SEASON, c.getTimeInMillis())));
+        }
+        a.onTab(2, false);
+        idle(700);
+        String now = RecapUi.name(a);
+        assertNotNull("entry in the library", find(a.currentPage().content, now));
+        assertNull(find(a.currentPage().content, "YouTube Music 리캡"));
+        a.push(new Pages.RecapPage(a, 1));
+        for (int i = 0; i < 6; i++) { Thread.sleep(60); idle(200); }
+        Page p = a.currentPage();
+        assertEquals(now, p.title);
+        assertNotNull(find(p.titleView(), now));
+        shot(a, "recap_named");
+        p.setTitle("2026 가을 리캡");
+        idle(200);
+        assertNotNull(find(p.titleView(), "2026 가을 리캡"));
+        assertNull(find(p.content, now));
+        assertEquals("still above everything else", 0, p.content.indexOfChild(p.titleView()));
+    }
+
+    @Test public void albumArtistFromSubtitle() {
+        String[][] want = {{"앨범 • 가수", "가수"}, {"싱글 • 가수 • 2024", "가수"}, {"가수", "가수"}, {"앨범 • 2024", null}, {"앨범", null}, {"", null}, {null, null}, {"EP • A, B & C", "A, B & C"}, {"앨범 • 싱글벙글", "싱글벙글"}};
+        for (String[] w : want) assertEquals(String.valueOf(w[0]), w[1], Pages.albumArtist(w[0]));
     }
 
     @Test public void homeShelvesByTitle() {

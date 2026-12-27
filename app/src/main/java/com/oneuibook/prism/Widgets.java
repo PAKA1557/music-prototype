@@ -509,10 +509,15 @@ final class Widgets {
         final LinearLayout card;
         int rows;
 
-        Group(Context c, String header) {
+        Group(Context c, String header) { this(c, header, 0); }
+
+        /** With an icon the header looks like the headings on the four tabs. */
+        Group(Context c, String header, int icon) {
             super(c);
             setOrientation(VERTICAL);
-            if (header != null) {
+            if (header != null && icon != 0) {
+                addView(sectionLabel(c, header, icon, null));
+            } else if (header != null) {
                 TextView h = Ui.text(c, header, Ui.gStyle ? 13.5f : 14f, Ui.gStyle ? Ui.semibold : Ui.regular, Ui.text2());
                 h.setPadding(Ui.dp(Ui.gStyle ? 28 : 33), Ui.dp(Ui.gStyle ? 26 : 24), Ui.dp(28), Ui.dp(Ui.gStyle ? 10 : 8));
                 addView(h, MW);

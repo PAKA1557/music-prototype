@@ -104,25 +104,25 @@ final class RecoUi {
 
             if (!d.picks.isEmpty()) {
                 String t = m.getString(R.string.reco_picks);
-                into.addView(Widgets.section(m, t));
+                into.addView(Widgets.sectionLabel(m, t, Icons.STAR, null));
                 into.addView(playRow(m, d.picks, t), Widgets.MW);
                 Widgets.trackColumns(into, d.picks, i -> play(m, d.picks, i, t));
             }
-            shelf(m, into, m.getString(R.string.reco_fresh), d.fresh);
-            shelf(m, into, m.getString(R.string.reco_new_artists), d.newArtists);
+            shelf(m, into, m.getString(R.string.reco_fresh), Icons.CLOCK, d.fresh);
+            shelf(m, into, m.getString(R.string.reco_new_artists), Icons.ARTIST, d.newArtists);
             if (!d.albums.isEmpty()) {
-                into.addView(Widgets.section(m, m.getString(R.string.reco_albums)));
+                into.addView(Widgets.sectionLabel(m, m.getString(R.string.reco_albums), Icons.ALBUM, null));
                 LinearLayout row = Widgets.rail(into, 8);
                 int sz = Widgets.squareDp();
                 for (Widgets.Item x : d.albums) Widgets.addToRail(row, Widgets.squareCard(m, x, sz, v -> m.openItem(x)), Ui.dp(sz));
             }
-            for (Reco.Mix x : d.because) shelf(m, into, m.getString(R.string.reco_because, x.title), x.tracks);
+            for (Reco.Mix x : d.because) shelf(m, into, m.getString(R.string.reco_because, x.title), Icons.WAVE, x.tracks);
         });
     }
 
-    private static void shelf(MainActivity m, LinearLayout into, String title, List<Widgets.Item> l) {
+    private static void shelf(MainActivity m, LinearLayout into, String title, int icon, List<Widgets.Item> l) {
         if (l.isEmpty()) return;
-        into.addView(Widgets.section(m, title));
+        into.addView(Widgets.sectionLabel(m, title, icon, null));
         Widgets.trackColumns(into, new ArrayList<>(l), i -> play(m, l, i, title));
     }
 }

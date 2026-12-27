@@ -107,14 +107,14 @@ final class Sidebar extends FrameLayout {
     void buildLibrary() {
         libBox.removeAllViews();
         if (m.isLocalSource()) {
-            libBox.addView(row(Icons.RECAP, m.getString(R.string.recap_local), v -> m.push(new Pages.RecapPage(m, true))), rowLp());
+            libBox.addView(row(Icons.RECAP, RecapUi.name(m), v -> m.push(new Pages.RecapPage(m, true))), rowLp());
             libBox.addView(row(Icons.NOTE, m.getString(R.string.all_songs), v -> m.openLibrarySection("all")), rowLp());
             libBox.addView(row(Icons.ALBUM, m.getString(R.string.lib_albums), v -> m.openLibrarySection("lalbums")), rowLp());
             libBox.addView(row(Icons.ARTIST, m.getString(R.string.lib_artists), v -> m.openLibrarySection("lartists")), rowLp());
             return;
         }
         if (m.isYtmSource()) {
-            libBox.addView(row(Icons.RECAP, m.getString(R.string.recap_ytm), v -> m.push(new Pages.RecapPage(m, 1))), rowLp());
+            libBox.addView(row(Icons.RECAP, RecapUi.name(m), v -> m.push(new Pages.RecapPage(m, 1))), rowLp());
             libBox.addView(row(Icons.HEART, m.getString(R.string.lib_liked), v -> m.push(new Pages.YtmListPage(m, m.getString(R.string.lib_liked), "VLLM"))), rowLp());
             libBox.addView(row(Icons.QUEUE, m.getString(R.string.lib_playlists), v -> m.push(new Pages.YtmListPage(m, m.getString(R.string.lib_playlists), "FEmusic_liked_playlists"))), rowLp());
             libBox.addView(row(Icons.ALBUM, m.getString(R.string.lib_albums), v -> m.push(new Pages.YtmListPage(m, m.getString(R.string.lib_albums), "FEmusic_liked_albums"))), rowLp());

@@ -45,6 +45,12 @@ final class RecapUi {
         }
     }
 
+    /** "2026 Winter Recap": what a period's Recap is called. */
+    static String name(Context c, RecapStats.Period p) { return c.getString(R.string.recap_named, period(c, p)); }
+
+    /** The name on the ways into Recap: the season we are in. */
+    static String name(Context c) { return name(c, RecapStats.current(RecapStats.SEASON, System.currentTimeMillis())); }
+
     /** "Mar – May" style range under a season. */
     static String range(RecapStats.Period p) {
         if (p.kind != RecapStats.SEASON) return "";
