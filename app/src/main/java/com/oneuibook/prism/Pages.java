@@ -844,6 +844,11 @@ final class Pages {
             return b;
         }
 
+        /** On trial: tapping the title steps through these; 0 is the screen as it was up to v328. */
+        private static final String[] LOOKS = {"지금까지의 화면", "1안: 큰 커버와 커버 격자", "2안: 커버 한 장을 배경으로", "3안: 여러 커버를 배경으로"};
+
+        static int look(Context c) { return Math.floorMod(MainActivity.prefs(c).getInt("explore_look", 3), LOOKS.length); }
+
         private void buildYtm() {
             MainActivity m = main;
             if (onlyGenre >= 0) {
@@ -851,6 +856,21 @@ final class Pages {
                 body.setOrientation(LinearLayout.VERTICAL);
                 content.addView(body, Widgets.MW);
                 loadYtmGenre(onlyGenre);
+                return;
+            }
+            int look = look(m);
+            content.setBackground(null);
+            titleView().setOnClickListener(v -> {
+                int next = (look + 1) % LOOKS.length;
+                MainActivity.prefs(m).edit().putInt("explore_look", next).apply();
+                android.widget.Toast.makeText(m, LOOKS[next], android.widget.Toast.LENGTH_SHORT).show();
+                rebuild();
+            });
+            if (look > 0) {
+                body = new LinearLayout(m);
+                body.setOrientation(LinearLayout.VERTICAL);
+                content.addView(body, Widgets.MW);
+                RecoUi.explore(this, body, look, false);
                 return;
             }
             String[] genres = m.getResources().getStringArray(R.array.genres);
@@ -1309,7 +1329,7 @@ final class Pages {
         }
 
         /** Cards after the hero: 2 columns on a phone, more on unfolded / tablet screens (never stretched huge). */
-        private void addGrid(LinearLayout parent, List<Widgets.Item> l, int startIdx) {
+        void addGrid(LinearLayout parent, List<Widgets.Item> l, int startIdx) {
             int avail = Widgets.contentW(main) - Ui.dp(32);
             int cols = Math.max(2, Math.min(5, avail / Ui.dp(210)));
             int gap = Ui.dp(12), colW = (avail - gap * (cols - 1)) / cols;
@@ -1328,7 +1348,7 @@ final class Pages {
             }
         }
 
-        private View hero(Widgets.Item it) {
+        View hero(Widgets.Item it) {
             MainActivity m = main;
             // phone: tall 1:0.89 card; unfolded / tablet: a wide banner that leaves room for the grid below
             int w = Widgets.contentW(m) - Ui.dp(32);

@@ -41,7 +41,7 @@ public class HomeTest {
     private ActivityController<MainActivity> ctl;
 
     @Before public void setUp() {
-        MainActivity.prefs(RuntimeEnvironment.getApplication()).edit().putBoolean("ytm_only", true).putString("theme", "dark").commit();
+        MainActivity.prefs(RuntimeEnvironment.getApplication()).edit().putBoolean("ytm_only", true).putString("theme", "dark").remove("explore_look").commit();
         for (UnifiedPlaylist.Playlist pl : new ArrayList<>(UnifiedPlaylist.list(RuntimeEnvironment.getApplication()))) UnifiedPlaylist.delete(RuntimeEnvironment.getApplication(), pl.id);
         Reco.Daily d = new Reco.Daily();
         d.seeds = 10;
@@ -232,6 +232,7 @@ public class HomeTest {
     /** Every heading on the four tabs is the small grey one with a red icon. */
     @Test public void tabsShareOneLook() throws Exception {
         MainActivity a = launch(PHONE, "prism");
+        MainActivity.prefs(a).edit().putInt("explore_look", 0).commit();
         String[][] heads = {{"나를 위한 믹스"}, {"인기 차트"}, {"YouTube Music", "빠른 선곡"}, {"계정", "애플리케이션"}};
         for (int tab = 0; tab < 4; tab++) {
             a.onTab(tab, false);
@@ -255,6 +256,48 @@ public class HomeTest {
         assertNotNull(picks);
         assertEquals(Ui.text2(), picks.getCurrentTextColor());
         shot(a, "tone_new");
+    }
+
+    /** Explore's looks: tapping the title steps through them, and the covers behind the title are not buttons. */
+    @Test public void exploreLooks() throws Exception {
+        for (int i = 0; i < 5; i++) Reco.testDaily.albums.add(album("새 앨범 " + i));
+        for (Widgets.Item x : Reco.testDaily.picks) x.image = "file:///nowhere/" + x.title + ".png";
+        for (String style : new String[]{"prism", "oneui"}) {
+            MainActivity.prefs(RuntimeEnvironment.getApplication()).edit().remove("explore_look").commit();
+            MainActivity a = launch(PHONE, style);
+            a.onTab(1, false);
+            idle(900);
+            for (int look : new int[]{3, 0, 1, 2, 3}) {
+                Page p = a.currentPage();
+                ViewGroup c = p.content;
+                assertEquals(look, Pages.ExplorePage.look(a));
+                assertEquals(look == 0, find(c, "K-POP").getParent().getParent() instanceof android.widget.HorizontalScrollView);
+                assertEquals("covers behind the title", look >= 2, c.getBackground() instanceof CoverBackdrop);
+                if (look > 0) {
+                    assertNull("the chart is Home's", find(c, "인기 차트"));
+                    int last = -1;
+                    for (String t : new String[]{"오늘의 발견", "새 앨범", "일렉트로닉"}) {
+                        assertNotNull(t, find(c, t));
+                        int y = topOf(find(c, t), c);
+                        assertTrue(t, y > last);
+                        last = y;
+                    }
+                    if (look >= 2) assertTrue("room for the covers", topOf(find(c, "오늘의 발견"), c) > Ui.statusInset + Ui.dp(220));
+                }
+                shot(a, "explore_" + style + "_" + look);
+                p.titleView().performClick();
+                idle(900);
+            }
+            MainActivity.prefs(a).edit().putInt("explore_look", 3).commit();
+            a.currentPage().rebuild();
+            idle(900);
+            find(a.currentPage().content, "인디").performClick();
+            idle(900);
+            assertEquals("인디", a.currentPage().title);
+            assertNull(a.currentPage().content.getBackground());
+            ctl.pause().stop().destroy();
+            ctl = null;
+        }
     }
 
     @Test public void recapIsNamedAfterTheSeason() throws Exception {

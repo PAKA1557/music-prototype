@@ -2214,6 +2214,7 @@ public class PrismUiTest {
             third.performClick(); idle(300);
             assertEquals("처음 듣는 노래 3", Player.track.name);
             assertEquals("처음 듣는 노래 4", YouTubeMusic.queue.get(YouTubeMusic.index + 1).name);
+            MainActivity.prefs(a).edit().putInt("explore_look", 0).commit();
             a.onTab(1, false); idle(900);
             View chip = findChip(a.getWindow().getDecorView(), "New");
             assertNotNull(chip);
