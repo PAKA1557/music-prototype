@@ -642,6 +642,76 @@ public class HomeTest {
         assertEquals("sky", Ui.themeKey);
     }
 
+    private static void lyrics(MainActivity a, String lrc, long at, boolean playing) {
+        Lyrics.Result r = Lyrics.parse(lrc, "");
+        Lyrics.finalizeEndTimes(r, 180_000L);
+        a.np.lyrics.set(r, "");
+        a.np.lyrics.trackId = Player.track.id;
+        Player.playing = playing;
+        Player.progress = at;
+        Player.stamp = android.os.SystemClock.elapsedRealtime();
+        a.np.lyrics.invalidate();
+    }
+
+    /** However bright the cover, nothing behind the lyrics gets brighter than white text can stand on. */
+    @Test public void lyricsStayReadable() throws Exception {
+        for (String size : new String[]{PHONE, "ko-w841dp-h690dp-xhdpi"}) {
+            MainActivity a = launch(size, "prism");
+            int[][] covers = {{0xFFFFFFFF, 0xFFFFFFFF}, {0xFFFFE030, 0xFF101010}, {0xFFF5C0D0, 0xFF60D0F0}, {0xFF181C28, 0xFF202020}};
+            for (int n = 0; n < covers.length; n++) {
+                Bitmap b = Bitmap.createBitmap(160, 160, Bitmap.Config.ARGB_8888);
+                for (int y = 0; y < 160; y++) for (int x = 0; x < 160; x++) b.setPixel(x, y, covers[n][x < 80 ? 0 : 1]);
+                File f = new File(RuntimeEnvironment.getApplication().getCacheDir(), "ly" + n + ".png");
+                try (FileOutputStream o = new FileOutputStream(f)) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
+                play("lyric" + n + size.length(), f);
+                for (Runnable r : new ArrayList<>(Player.trackListeners)) r.run();
+                a.np.open();
+                settle();
+                a.np.setPanel(1);
+                settle();
+                a.np.lyrics.set(null, "");
+                float top = 0;
+                int[] at = new int[2];
+                a.np.lyrics.getLocationInWindow(at);
+                for (int turn = 0; turn < 8; turn++) {   // the cover goes all the way round
+                    idle(7000);
+                    View d = a.getWindow().getDecorView();
+                    Bitmap s = Bitmap.createBitmap(d.getWidth(), d.getHeight(), Bitmap.Config.ARGB_8888);
+                    d.draw(new Canvas(s));
+                    for (int y = at[1] + Ui.dp(60); y < at[1] + a.np.lyrics.getHeight(); y += Ui.dp(12)) for (int x = at[0] + Ui.dp(8); x < at[0] + a.np.lyrics.getWidth(); x += Ui.dp(12))
+                        top = Math.max(top, android.graphics.Color.luminance(s.getPixel(x, y)));
+                }
+                System.out.println("LYRICS " + size + " cover " + n + " brightest " + top + " white text " + (1.05f / (top + 0.05f)));
+                assertTrue("cover " + n + " white text contrast " + 1.05f / (top + 0.05f), 1.05f / (top + 0.05f) >= 5.5f);
+                a.np.setPanel(0);
+            }
+            a.np.close();
+            idle(900);
+            ctl.pause().stop().destroy();
+            ctl = null;
+        }
+    }
+
+    /** The dots of an interlude have a row of their own, which opens and closes again. */
+    @Test public void interludeMakesRoom() throws Exception {
+        MainActivity a = launch(PHONE, "prism");
+        play("interlude", cover("interlude", 0xFF3050A0));
+        for (Runnable r : new ArrayList<>(Player.trackListeners)) r.run();
+        a.np.open();
+        settle();
+        a.np.setPanel(1);
+        settle();
+        String lrc = "[00:10.00] 첫 번째 줄\n[00:14.00] \n[00:24.00] 두 번째 줄\n[00:28.00] 세 번째 줄";
+        long[][] want = {{12_000, 0}, {14_000, 0}, {14_225, 20}, {19_000, 40}, {23_775, 20}, {24_500, 0}};
+        for (long[] w : want) {
+            lyrics(a, lrc, w[0], false);
+            idle(400);
+            assertEquals("room at " + w[0], Ui.dpf(w[1]), a.np.lyrics.dotsRow(0, w[0]), Ui.dpf(0.6f));
+        }
+        a.np.close();
+        idle(900);
+    }
+
     /** No text or card may keep a colour of another theme. */
     private static void onlyThisTheme(View v, String key) {
         java.util.Set<Integer> mine = new java.util.HashSet<>(), others = new java.util.HashSet<>();

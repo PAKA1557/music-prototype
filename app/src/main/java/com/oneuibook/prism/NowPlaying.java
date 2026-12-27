@@ -8,6 +8,7 @@ import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
@@ -99,7 +100,7 @@ final class NowPlaying extends FrameLayout {
     /** Player style setting: false = Prism (default), true = One UI (media player card look). */
     private boolean oneui;
     private final FrameLayout panelHost;
-    private final LyricsView lyrics;
+    final LyricsView lyrics;
     /** Translate button centred under the lyrics, just above the seek bar (mod). */
     private final LinearLayout transBtn;
     private final Icons.IconView transIcon;
@@ -950,7 +951,48 @@ final class NowPlaying extends FrameLayout {
         float k = 1.12f, b = -0.06f * 255f;
         cm.postConcat(new android.graphics.ColorMatrix(new float[]{k, 0, 0, 0, b, 0, k, 0, 0, b, 0, 0, k, 0, b, 0, 0, 0, 1, 0}));
         artBgPaint.setColorFilter(new android.graphics.ColorMatrixColorFilter(cm));
+        softPeak = peak(softArt, cm.getArray());
         return softArt;
+    }
+
+    /** How bright the brightest part of the background gets (0..1, as a grey), before the light on top of it. */
+    private float softPeak;
+    /** The brightest grey white lyrics are laid on. */
+    static final float LYRICS_BG_MAX = 0.38f;
+
+    /** The grey as bright to the eye as the brightest few percent of the blurred cover. */
+    private static float peak(Bitmap b, float[] m) {
+        final int n = 32;
+        int[] px = new int[n * n];
+        Bitmap.createScaledBitmap(b, n, n, true).getPixels(px, 0, n, 0, 0, n, n);
+        float[] lum = new float[px.length];
+        for (int i = 0; i < px.length; i++) {
+            float cr = Color.red(px[i]), cg = Color.green(px[i]), cb = Color.blue(px[i]);
+            float[] o = new float[3];
+            for (int k = 0; k < 3; k++) o[k] = Ui.clamp((m[k * 5] * cr + m[k * 5 + 1] * cg + m[k * 5 + 2] * cb + m[k * 5 + 4]) / 255f, 0f, 1f);
+            lum[i] = Color.luminance(Color.rgb(o[0], o[1], o[2]));
+        }
+        java.util.Arrays.sort(lum);
+        return grey(lum[(int) (lum.length * 0.97f)]);
+    }
+
+    private static float grey(float luminance) {
+        return luminance <= 0.0031308f ? luminance * 12.92f : 1.055f * (float) Math.pow(luminance, 1 / 2.4) - 0.055f;
+    }
+
+    /**
+     * With lyrics or the queue open, white text lies on the moving cover: darken it just enough for the brightest part
+     * that can drift behind the text. A dark cover needs little or nothing.
+     */
+    private void drawTextVeil(Canvas c, float peak) {
+        float k = wide ? panelHost.getAlpha() : mode;
+        if (panelHost.getVisibility() != VISIBLE || k <= 0.01f) return;
+        float light = (lightArt ? 0.24f : 0.32f) + 0.3f * Ui.clamp(masterBgP, 0f, 1f);   // see drawPrismLight
+        float v = (peak + (1f - peak) * light) * (lightArt ? 0.72f : 0.87f);
+        float a = Ui.clamp(1f - LYRICS_BG_MAX / Math.max(0.01f, v), 0f, 0.85f) * k;
+        bgPaint.setShader(null);
+        bgPaint.setColor(Ui.alpha(0xFF000000, a));
+        c.drawRect(rect, bgPaint);
     }
 
     /**
@@ -990,6 +1032,7 @@ final class NowPlaying extends FrameLayout {
         bgPaint.setShader(null);
         bgPaint.setColor(lightArt ? 0x40000000 : 0x1F000000);
         c.drawRect(rect, bgPaint);
+        drawTextVeil(c, softPeak);
         c.restoreToCount(sc);
         return true;
     }
@@ -1018,6 +1061,9 @@ final class NowPlaying extends FrameLayout {
         drawPrismLight(c, time);
         bgPaint.setColor(lightArt ? 0x4D000000 : 0x29000000);
         c.drawRect(rect, bgPaint);
+        float peak = 0f;
+        for (int col : p) peak = Math.max(peak, grey(Color.luminance(col)));
+        drawTextVeil(c, peak);
         c.restoreToCount(sc);
         if (palMix < 1f) palMix = Math.min(1f, palMix + 0.03f);
     }
@@ -1586,7 +1632,7 @@ final class NowPlaying extends FrameLayout {
     }
 
     // ---------------------------------------------------------------- panels
-    private void setPanel(int p) {
+    void setPanel(int p) {
         int old = panel;
         panel = p;
         syncActionButtons(getVisibility() == VISIBLE && openP > 0.5f);
@@ -2921,7 +2967,7 @@ final class NowPlaying extends FrameLayout {
     }
 
     // ================================================================ lyrics
-    private final class LyricsView extends View {
+    final class LyricsView extends View {
         private Lyrics.Result res;
         private String message = "";
         private final TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
@@ -2966,13 +3012,32 @@ final class NowPlaying extends FrameLayout {
                     android.widget.Toast.LENGTH_SHORT).show();
         };
 
+        /** Between two sung lines, long enough for the three dots. */
+        private boolean interlude(int i, long pos) {
+            if (res == null || !res.synced || i < 0 || i != current || i + 1 >= res.lines.size()) return false;
+            Lyrics.Line l = res.lines.get(i);
+            long next = res.lines.get(i + 1).time;
+            return l.endTime > l.time && pos >= l.endTime && pos < next && next - l.endTime >= 1800L;
+        }
+
+        /** 0..1: the lines part when the music goes on alone, and are back together when the next one starts. */
+        private float dotsOpen(int i, long pos) {
+            if (!interlude(i, pos)) return 0f;
+            float k = Ui.clamp(Math.min(pos - res.lines.get(i).endTime, res.lines.get(i + 1).time - pos) / 450f, 0f, 1f);
+            return k * k * (3f - 2f * k);
+        }
+
+        /** Extra room under line {@code i} for the dots. */
+        float dotsRow(int i, long pos) { return Ui.dpf(40) * dotsOpen(i, pos); }
+
         private int lineAtY(float touchY) {
             if (res == null || layouts.isEmpty()) return -1;
+            long pos = effectivePos(Player.position());
             float y = -offset.value - manual + Ui.dpf(16);
             for (int i = 0; i < layouts.size(); i++) {
                 float h = blockHeight(i);
                 if (touchY >= y && touchY <= y + h) return i;
-                y += h + gap;
+                y += h + gap + dotsRow(i, pos);
             }
             return -1;
         }
@@ -3007,7 +3072,11 @@ final class NowPlaying extends FrameLayout {
                 if (following) anchor = Math.min(current, layouts.size() - 1);
                 else {   // the first line on screen
                     float y = -offset.value - manual + Ui.dpf(16);
-                    while (anchor < layouts.size() - 1 && y + blockHeight(anchor) <= 0) y += blockHeight(anchor++) + gap;
+                    long pos = effectivePos(Player.position());
+                    while (anchor < layouts.size() - 1 && y + blockHeight(anchor) <= 0) {
+                        y += blockHeight(anchor) + gap + dotsRow(anchor, pos);
+                        anchor++;
+                    }
                 }
             }
             float before = laid ? topOf(anchor) : 0;
@@ -3071,7 +3140,7 @@ final class NowPlaying extends FrameLayout {
         private void drawFillingLine(Canvas c, StaticLayout l, float chars) {
             // Base unfilled layer
             tp.setShader(null);
-            tp.setColor(0x54FFFFFF);
+            tp.setColor(0x80FFFFFF);
             l.draw(c);
             int len = l.getText().length();
             if (chars <= 0.001f || len == 0) return;
@@ -3177,7 +3246,7 @@ final class NowPlaying extends FrameLayout {
                         if (inInterlude) {
                             // Vocal line already finished on tempo; settle to soft past tint while showing interlude dots below!
                             tp.setShader(null);
-                            tp.setColor(0x78FFFFFF);
+                            tp.setColor(0x80FFFFFF);
                             l.draw(c);
                         } else {
                             c.scale(1.03f, 1.03f, 0f, l.getHeight() * 0.5f);
@@ -3186,36 +3255,33 @@ final class NowPlaying extends FrameLayout {
                         }
                     } else {
                         tp.setShader(null);
-                        tp.setColor(i < current ? 0x45FFFFFF : 0x5CFFFFFF);
+                        tp.setColor(i < current ? 0x73FFFFFF : 0x9EFFFFFF);
                         l.draw(c);
                     }
                     if (tl != null) {
                         c.translate(0, l.getHeight() + transGap);
-                        transTp.setColor(!res.synced ? 0x99FFFFFF : (i == current ? 0xCCFFFFFF : (i < current ? 0x36FFFFFF : 0x4AFFFFFF)));
+                        transTp.setColor(!res.synced ? 0x99FFFFFF : (i == current ? 0xCCFFFFFF : (i < current ? 0x66FFFFFF : 0x8CFFFFFF)));
                         tl.draw(c);
                     }
                     c.restore();
                 }
                 y += bh + gap;
-                // Animated 3-dot instrumental interlude indicator (• • •) between sung line and next line
-                if (res.synced && i == current && i + 1 < res.lines.size()) {
+                // Animated 3-dot instrumental interlude indicator (• • •) in a row of its own between two lines
+                if (interlude(i, pos)) {
+                    float open = dotsOpen(i, pos), row = dotsRow(i, pos);
                     Lyrics.Line curLine = res.lines.get(i);
-                    long nextTime = res.lines.get(i + 1).time;
-                    long gapLen = nextTime - curLine.endTime;
-                    if (curLine.endTime > curLine.time && pos >= curLine.endTime && pos < nextTime && gapLen >= 1800L) {
-                        float interP = Ui.clamp((pos - curLine.endTime) / (float) gapLen, 0f, 1f);
-                        float dotY = y - gap * 0.45f;
-                        double tSec = SystemClock.uptimeMillis() / 1000.0;
-                        tp.setShader(null);
-                        for (int d = 0; d < 3; d++) {
-                            float seg = Ui.clamp((interP * 3f) - d, 0f, 1f);
-                            float breathe = 0.85f + 0.15f * (float) Math.sin(tSec * 3.2 - d * 0.9);
-                            float rad = Ui.dpf(3.6f + 1.6f * seg) * breathe;
-                            int alpha = Math.round(Ui.lerp(72f, 240f, seg));
-                            tp.setColor((alpha << 24) | 0xFFFFFF);
-                            c.drawCircle(Ui.dpf(34 + d * 15), dotY, rad, tp);
-                        }
+                    float interP = Ui.clamp((pos - curLine.endTime) / (float) (res.lines.get(i + 1).time - curLine.endTime), 0f, 1f);
+                    float dotY = y - gap + (gap + row) / 2f;
+                    double tSec = SystemClock.uptimeMillis() / 1000.0;
+                    tp.setShader(null);
+                    for (int d = 0; d < 3; d++) {
+                        float seg = Ui.clamp((interP * 3f) - d, 0f, 1f);
+                        float breathe = 0.85f + 0.15f * (float) Math.sin(tSec * 3.2 - d * 0.9);
+                        float rad = Ui.dpf(3.6f + 1.6f * seg) * breathe * open;
+                        tp.setColor(Ui.alpha(0xFFFFFFFF, Ui.lerp(0.36f, 0.94f, seg) * open));
+                        c.drawCircle(Ui.dpf(34 + d * 17), dotY, rad, tp);
                     }
+                    y += row;
                 }
             }
             if (fadeShader == null || fadeH != getHeight()) {
