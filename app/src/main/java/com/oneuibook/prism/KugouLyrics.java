@@ -78,7 +78,7 @@ final class KugouLyrics {
         for (JSONObject o : found.subList(0, Math.min(3, found.size()))) got.add(IO.submit(() -> {
             String s = Lyrics.webText("https://lyrics.kugou.com/download?ver=1&client=pc&id=" + Spotify.enc(o.optString("id"))
                     + "&accesskey=" + Spotify.enc(o.optString("accesskey")) + "&fmt=krc&charset=utf8", 5000);
-            Lyrics.Result r = s == null ? null : parse(open(Base64.decode(new JSONObject(s).optString("content"), Base64.DEFAULT)), fullTitle);
+            Lyrics.Result r = s == null ? null : parse(open(Base64.decode(new JSONObject(s).optString("content"), Base64.DEFAULT)), fullTitle, o);
             if (r != null) r.off = off(o, durMs);
             return r;
         }));
@@ -136,6 +136,10 @@ final class KugouLyrics {
 
     /** "[start,length]&lt;offset,length,0&gt;word…" lines; null for another version than {@code fullTitle}, or without words. */
     static Lyrics.Result parse(String krc, String fullTitle) {
+        return parse(krc, fullTitle, null);
+    }
+
+    private static Lyrics.Result parse(String krc, String fullTitle, JSONObject candidate) {
         if (krc == null) return null;
         krc = krc.replace("\r", "").replace("\uFEFF", "");
         Matcher ti = TITLE.matcher(krc);
@@ -160,13 +164,16 @@ final class KugouLyrics {
             Lyrics.Word z = words.get(words.size() - 1);
             r.lines.add(new Lyrics.Line(Math.max(0, start), Math.max(1, z.start + z.duration), text.toString().trim(), words));
         }
-        // the first line is always "title - singer", often in another language, and "sung" until the first real one
-        if (!r.lines.isEmpty() && r.lines.get(0).time < 8_000L && r.lines.get(0).text.matches(".*\\S\\s+[-–—]\\s+\\S.*")) r.lines.remove(0);
-        r = Lyrics.stripCredits(r, fullTitle, "");
-        if (r == null || r.lines.size() < 3) return null;
         r.lines.sort((a, b) -> Long.compare(a.time, b.time));
         r.synced = true;
         r.source = "Kugou";
-        return r;
+        LyricHeader header = new LyricHeader(fullTitle, "", r.source);
+        header.addTags(krc);
+        if (candidate != null) {
+            header.addArtist(candidate.optString("singer"));
+            header.addTitle(candidate.optString("song"));
+        }
+        r = Lyrics.stripCredits(r, fullTitle, "", header);
+        return r == null || r.lines.size() < 3 ? null : r;
     }
 }

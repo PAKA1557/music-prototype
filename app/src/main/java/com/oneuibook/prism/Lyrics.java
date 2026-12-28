@@ -1346,8 +1346,7 @@ final class Lyrics {
             clean = neteaseTitle(clean);
             JSONArray songs = neteaseSongs(artist, clean);
             if (songs == null || songs.length() == 0) return null;
-            java.util.TreeMap<Long, Long> byScore = new java.util.TreeMap<>();
-            Map<Long, Long> offs = new HashMap<>();
+            java.util.TreeMap<Long, JSONObject> byScore = new java.util.TreeMap<>();
             String nTitle = norm(clean);
             boolean verified = false;
             for (int i = 0; i < songs.length(); i++) {
@@ -1364,27 +1363,30 @@ final class Lyrics {
                 if (match < 0 || (verified && match == 0) || item.optLong("id", -1) <= 0) continue;
                 if (!verified && match > 0) { byScore.clear(); verified = true; }
                 long score = diff + i * 150L + (title.equals(nTitle) ? 0L : 1000L);
-                byScore.putIfAbsent(score, item.optLong("id"));
-                offs.put(item.optLong("id"), diff);
+                byScore.putIfAbsent(score, item);
             }
             // one song is often listed several times, and only some of the listings are timed word by word
-            JSONObject lyr = null;
+            JSONObject lyr = null, selected = null;
             Result out = null;
             int asked = 0;
-            for (Map.Entry<Long, Long> cand : byScore.entrySet()) {
+            for (Map.Entry<Long, JSONObject> cand : byScore.entrySet()) {
                 if (asked++ >= 3 || (asked > 1 && cand.getKey() >= 3000)) break;
-                JSONObject l = getObj("https://music.163.com/api/song/lyric/v1?id=" + cand.getValue() + "&cp=false&tv=0&lv=0&rv=0&kv=0&yv=0&ytv=0&yrv=0", 5500);
+                JSONObject l = getObj("https://music.163.com/api/song/lyric/v1?id=" + cand.getValue().optLong("id") + "&cp=false&tv=0&lv=0&rv=0&kv=0&yv=0&ytv=0&yrv=0", 5500);
                 if (l == null) continue;
                 JSONObject yrc = l.optJSONObject("yrc");
                 Result r = yrc == null ? null : parseYrc(yrc.optString("lyric", ""));
-                if (r != null && r.synced) { r.source = "NetEase"; r.off = offs.get(cand.getValue()); out = r; lyr = l; break; }
+                if (r != null && r.synced) { out = r; lyr = l; selected = cand.getValue(); break; }
                 if (out == null) {
                     JSONObject lrc = l.optJSONObject("lrc");
                     r = lrc == null ? null : parse(lrc.optString("lyric", ""), "");
-                    if (r != null) { r.source = "NetEase"; r.off = offs.get(cand.getValue()); out = r; lyr = l; }
+                    if (r != null) { out = r; lyr = l; selected = cand.getValue(); }
                 }
             }
-            if (out != null && wordCoverage(out) > 0 && LyricsUncensor.count(out) > 0) {
+            if (out == null) return null;
+            out.source = "NetEase";
+            long duration = selected.optLong("duration");
+            out.off = durMs > 0 && duration > 0 ? Math.abs(duration - durMs) : 0;
+            if (wordCoverage(out) > 0 && LyricsUncensor.count(out) > 0) {
                 JSONObject lrc = lyr.optJSONObject("lrc");
                 if (lrc != null) {
                     Result plain = parse(lrc.optString("lyric", ""), "");
@@ -1395,7 +1397,7 @@ final class Lyrics {
                     }
                 }
             }
-            if (out != null && wantKoSub) {
+            if (wantKoSub) {
                 JSONObject tlyr = lyr.optJSONObject("tlyric");
                 String tStr = tlyr == null ? "" : tlyr.optString("lyric", "");
                 if (hasHangul(tStr)) {
@@ -1403,9 +1405,23 @@ final class Lyrics {
                     if (tr != null && tr.synced) mergeTranslationByTime(out, tr);
                 }
             }
-            return stripCredits(out, origTitle, artist);
+            LyricHeader header = new LyricHeader(origTitle, artist, out.source);
+            JSONObject lrc = lyr.optJSONObject("lrc");
+            if (lrc != null) header.addTags(lrc.optString("lyric", ""));
+            header.addTitle(selected.optString("name"));
+            addArtists(header, selected.optJSONArray("artists"));
+            addArtists(header, selected.optJSONArray("ar"));
+            return stripCredits(out, origTitle, artist, header);
         } catch (Exception ignored) {}
         return null;
+    }
+
+    private static void addArtists(LyricHeader header, JSONArray singers) {
+        if (singers == null) return;
+        for (int i = 0; i < singers.length(); i++) {
+            JSONObject a = singers.optJSONObject(i);
+            if (a != null) header.addArtist(a.optString("name"));
+        }
     }
 
     // ---- Provider 3: QQ Music (LRC + native Korean trans track) ----
@@ -1418,7 +1434,7 @@ final class Lyrics {
             JSONObject songObj = data == null ? null : data.optJSONObject("song");
             JSONArray list = songObj == null ? null : songObj.optJSONArray("list");
             if (list == null || list.length() == 0) return null;
-            String bestMid = null;
+            JSONObject selected = null;
             long bestScore = Long.MAX_VALUE;
             String nTitle = norm(clean);
             for (int i = 0; i < list.length(); i++) {
@@ -1431,9 +1447,11 @@ final class Lyrics {
                 if (durMs > 0 && dMs > 0 && diff > 3000) continue;
                 long score = diff + i * 150L;
                 if (!nTitle.isEmpty() && !norm(cleanTitle(cname)).contains(nTitle) && !nTitle.contains(norm(cleanTitle(cname)))) score += 3000;
-                if (score < bestScore) { bestScore = score; bestMid = item.optString("songmid", null); }
+                if (score < bestScore) { bestScore = score; selected = item; }
             }
-            if (bestMid == null || bestMid.isEmpty()) return null;
+            if (selected == null) return null;
+            String bestMid = selected.optString("songmid", "");
+            if (bestMid.isEmpty()) return null;
             String lyrUrl = "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=" + Spotify.enc(bestMid) + "&format=json&nobase64=0";
             JSONObject lyr = getObjWithHeader(lyrUrl, "Referer", "https://y.qq.com/", 5500);
             if (lyr == null) return null;
@@ -1453,7 +1471,11 @@ final class Lyrics {
                     }
                 }
             }
-            return out;
+            LyricHeader header = new LyricHeader(origTitle, artist, out.source);
+            header.addTitle(selected.optString("songname"));
+            addArtists(header, selected.optJSONArray("singer"));
+            header.addTags(lrcStr);
+            return stripCredits(out, origTitle, artist, header);
         } catch (Exception ignored) {}
         return null;
     }
@@ -2388,10 +2410,13 @@ final class Lyrics {
      * under any other role. Only up there, as further down "그가 말했다: …" is a lyric.
      */
     static Result stripCredits(Result r, String title, String artist) {
+        if (r == null) return null;
+        return stripCredits(r, title, artist, new LyricHeader(title, artist, r.source));
+    }
+
+    static Result stripCredits(Result r, String title, String artist, LyricHeader header) {
         r = stripCredits(r);
         if (r == null) return null;
-        stripParts(r, artist);
-        if (r.lines.isEmpty()) return null;
         List<Line> keep = new ArrayList<>(r.lines);
         String name = norm(cleanTitle(title == null ? "" : title));
         for (int i = 0, seen = 0; i < keep.size() && seen < 40; seen++) {
@@ -2399,8 +2424,11 @@ final class Lyrics {
             String s = l.text.trim();
             if (s.isEmpty() || s.equals("♪")) { i++; continue; }
             boolean info = ROLE.matcher(s).matches() || ROLE_KO.matcher(s).matches() || SINGER.matcher(s).matches() || s.matches("[-=_*~·.—–\\s]{3,}");
-            // "서른 즈음에 - 金光石 (김광석)"
-            if (!info && l.time < 8_000L && s.matches(".*\\S\\s+[-–—]\\s+\\S.*")) info = namesSong(s, name, artist);
+            int rows = header.rows(keep, i);
+            if (rows > 0) {
+                keep.subList(i, i + rows).clear();
+                continue;
+            }
             // the title alone, long before anyone sings
             if (!info && !name.isEmpty() && norm(cleanTitle(s)).equals(name)) {
                 long next = -1;
@@ -2411,20 +2439,13 @@ final class Lyrics {
             keep.remove(i);
         }
         for (int i = keep.size() - 1; i >= 0; i--) if (SINGER.matcher(keep.get(i).text.trim()).matches()) keep.remove(i);
-        if (keep.size() == r.lines.size()) return r;
-        boolean any = false;
-        for (Line l : keep) any |= !l.text.trim().isEmpty();
-        if (!any) return null;
-        r.lines.clear();
-        r.lines.addAll(keep);
-        return r;
-    }
-
-    private static boolean namesSong(String s, String name, String artist) {
-        String n = norm(s);
-        if (!name.isEmpty() && n.contains(name)) return true;
-        for (String a : YouTubeMusic.splitArtists(artist)) if (norm(a).length() >= 2 && n.contains(norm(a))) return true;
-        return false;
+        if (keep.size() != r.lines.size()) {
+            r.lines.clear();
+            r.lines.addAll(keep);
+        }
+        stripParts(r, artist);
+        for (Line l : r.lines) if (!l.text.trim().isEmpty()) return r;
+        return null;
     }
 
     /** {@code r} without its credit lines; null when nothing else was in it. */

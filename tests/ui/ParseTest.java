@@ -404,6 +404,82 @@ public class ParseTest {
         assertEquals(2, r.lines.size());
     }
 
+    @Test public void localizedTitleCardsAreRemovedBeforePartLabels() {
+        for (String header : new String[]{"예시제목-金小明", "金小明－예시제목", "예시제목（原声带）—金小明 (김소명)",
+                "金小明｜《예시제목》", "예시제목 金小明", "金小明 예시제목", "예시제목（金小明）", "김소명 - 예시제목", "歌曲名：예시제목\n[00:00.22]演唱者：金小明",
+                "예시제목\n[00:00.22]金小明", "金小明\n[00:00.22]예시제목"}) {
+            Lyrics.Result r = named(Lyrics.parse("[00:00.00]" + header + "\n[00:00.50]作词：测试\n"
+                    + "[00:02.00]첫 번째 문장입니다\n[00:05.00]예시제목\n[00:07.00]金小明", ""), "Kugou · NetEase");
+            r = Lyrics.stripCredits(r, "예시제목 (영화 OST)", "김소명");
+            assertEquals(header, 3, r.lines.size());
+            assertEquals("첫 번째 문장입니다", r.lines.get(0).text);
+            assertEquals(2000L, r.lines.get(0).time);
+            assertEquals("金小明", r.lines.get(2).text);
+        }
+    }
+
+    @Test public void kugouUsesLocalTagsAndKeepsTheFirstSungWords() {
+        String body = "[1000,2100]<0,1000,0>첫 줄 - <1000,1100,0>예시\n"
+                + "[4000,900]<0,900,0>두 번째\n[5000,900]<0,900,0>세 번째";
+        for (String start : new String[]{"", "[ti:本地标题]\n[ar:王小明]\n[0,900]<0,900,0>王小明-本地标题\n"}) {
+            Lyrics.Result r = KugouLyrics.parse(start + body, "Example");
+            assertNotNull(r);
+            assertEquals(3, r.lines.size());
+            Lyrics.Line first = r.lines.get(0);
+            assertEquals("첫 줄 - 예시", first.text);
+            assertEquals(1000, first.time);
+            assertEquals(2000, first.words.get(1).start);
+            assertEquals(3100, first.endTime);
+        }
+    }
+
+    @Test public void qqHeaderRemovedBeforeItCanBecomeTheFirstLinesTranslation() throws Exception {
+        String lrc = "[00:00.00]示例歌名／王小明\n[00:00.05]시작 문장입니다\n[00:02.40]두 번째 문장";
+        String response = new JSONObject().put("lyric", android.util.Base64.encodeToString(
+                lrc.getBytes("UTF-8"), android.util.Base64.NO_WRAP)).toString();
+        String page = new JSONObject().put("data", new JSONObject().put("song", new JSONObject().put("list",
+                new JSONArray().put(new JSONObject().put("songname", "示例歌名").put("songmid", "test")
+                        .put("singer", new JSONArray().put(new JSONObject().put("name", "王小明"))))))).toString();
+        Lyrics.testHttp = url -> url.contains("client_search") ? page : response;
+        try {
+            java.lang.reflect.Method lookup = Lyrics.class.getDeclaredMethod("lookupQqMusic", String.class, String.class,
+                    String.class, long.class, boolean.class);
+            lookup.setAccessible(true);
+            Lyrics.Result r = (Lyrics.Result) lookup.invoke(null, "가수예시", "Example", "Example", 180000L, true);
+            Lyrics.extractDualKoreanLines(r);
+            assertEquals("시작 문장입니다", r.lines.get(0).text);
+            assertNull(r.lines.get(0).trans);
+            assertEquals(50, r.lines.get(0).time);
+        } finally { Lyrics.testHttp = null; }
+    }
+
+    @Test public void neteaseUsesTheSelectedRecordingsArtistName() throws Exception {
+        String search = new JSONObject().put("result", new JSONObject().put("songs", new JSONArray()
+                .put(new JSONObject().put("name", "Example").put("id", 42).put("duration", 181000)
+                        .put("artists", new JSONArray().put(new JSONObject().put("name", "王小明")))))).toString();
+        String lyrics = new JSONObject().put("lrc", new JSONObject().put("lyric",
+                "[00:09.00]王小明－Example\n[00:10.25]첫 문장입니다\n[00:12.00]다음 문장입니다")).toString();
+        Lyrics.testHttp = url -> url.contains("/search/") ? search : lyrics;
+        try {
+            java.lang.reflect.Method lookup = Lyrics.class.getDeclaredMethod("lookupNetEase", String.class, String.class,
+                    String.class, long.class, boolean.class);
+            lookup.setAccessible(true);
+            Lyrics.Result r = (Lyrics.Result) lookup.invoke(null, "왕소명", "Example", "Example", 180000L, false);
+            assertEquals("첫 문장입니다", r.lines.get(0).text);
+            assertEquals(10250, r.lines.get(0).time);
+            assertEquals(1000, r.off);
+        } finally { Lyrics.testHttp = null; }
+    }
+
+    @Test public void genuineOpeningLyricsAreNotCredits() {
+        for (String opening : new String[]{"晴天", "두 글자", "첫 줄 - 둘째 말", "비-가 내려", "노래하는 사람"}) {
+            Lyrics.Result r = Lyrics.stripCredits(named(Lyrics.parse("[00:00.00]" + opening
+                    + "\n[00:01.00]오늘의 문장\n[00:04.00]비-金小明", ""), "NetEase"), "비", "김소명");
+            assertEquals(opening, r.lines.get(0).text);
+            assertEquals(3, r.lines.size());
+        }
+    }
+
     @Test public void farApartButOnOneSideGoesWithTheWordTimed() {
         java.util.function.LongFunction<Lyrics.Result> song = at -> {
             Lyrics.Result r = new Lyrics.Result();
