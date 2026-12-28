@@ -97,8 +97,13 @@ final class Player {
 
     static void setFast(boolean f) { fast = f; }
 
+    /** The web player is loading or buffering: nothing sounds, so the clock stands still. */
+    static boolean waiting;
+    /** Counts the jumps the listener asked for: the lyrics follow those at once, and smooth out everything else. */
+    static int seeks;
+
     static long position() {
-        long p = playing ? progress + (SystemClock.elapsedRealtime() - stamp) : progress;
+        long p = playing && !(waiting && ytm()) ? progress + (SystemClock.elapsedRealtime() - stamp) : progress;
         if (track != null && track.duration > 0) p = Math.min(p, track.duration);
         return Math.max(0, p);
     }
@@ -242,6 +247,7 @@ final class Player {
     }
 
     static void seek(long ms) {
+        seeks++;
         if (local()) { LocalMusic.seek(ms); return; }
         if (ytm()) { YouTubeMusic.seek(ms); return; }
         progress = ms;

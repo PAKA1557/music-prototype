@@ -3055,6 +3055,7 @@ final class YouTubeMusic {
     static final List<Player.Track> original = new ArrayList<>();
     static int index;
     static int playGen;
+    private static long lastSeekMs, seekTargetMs;
     private static volatile boolean wantPlaying;
     private static volatile String activeVideoId = "";
     private static volatile double pendingSeekSec;
@@ -3269,6 +3270,8 @@ final class YouTubeMusic {
             + "  });"
             + "  v.addEventListener('stalled',function(){if(window.__prismWantPlay)logJs('video_stalled ct='+Math.round(v.currentTime||0)+' rs='+v.readyState);});"
             + "  v.addEventListener('waiting',function(){if(window.__prismWantPlay)logJs('video_waiting ct='+Math.round(v.currentTime||0)+' rs='+v.readyState);});"
+            // say so at once when the sound stops, starts or jumps, not up to half a second later
+            + "  ['waiting','playing','seeked'].forEach(function(n){v.addEventListener(n,function(){tick();});});"
             + "  v.addEventListener('error',function(){var ec=v.error?v.error.code:0;logJs('video_error code='+ec+' ct='+Math.round(v.currentTime||0));});"
             + "}"
             + "function tick(){"
@@ -3728,7 +3731,9 @@ final class YouTubeMusic {
             Spotify.MAIN.post(() -> {
                 // a busy main thread gets the position late: by then the song has moved on
                 long late = wall > 0 && isPlaying && !adShowing && pState != 3 ? Math.max(0L, Math.min(1500L, System.currentTimeMillis() - (long) wall)) : 0L;
-                handleWebState(gen, isPlaying, pState, posMs + late, durMs, adShowing, adRemainSec, adSkippable, docHidden);
+                // "playing" with nothing to play (wall 0) is buffering, whatever the player calls it
+                int state = wall <= 0 && isPlaying && !adShowing ? 3 : pState;
+                handleWebState(gen, isPlaying, state, posMs + late, durMs, adShowing, adRemainSec, adSkippable, docHidden);
             });
         }
 
@@ -3910,8 +3915,8 @@ final class YouTubeMusic {
             Player.track.durationGuessed = false;
             Lyrics.lengthKnown(Player.track);
         }
-        if (posMs < 0 && !adShowing && everStartedGen != gen) Player.stamp = now;   // the new song has not begun: its clock waits
         if (adShowing) {
+            Player.waiting = true;
             lastProgressWallMs = now;
             if (adChanged) {
                 Player.notifyAll0();
@@ -3919,6 +3924,12 @@ final class YouTubeMusic {
             }
             return;
         }
+        // a report from before a seek would throw the clock back to the old place for a moment
+        if (posMs >= 0 && lastSeekMs > 0 && now - lastSeekMs < 1500L && Math.abs(posMs - seekTargetMs) > 1500L + (now - lastSeekMs)) posMs = -1L;
+        // loading, buffering, or told to play and not playing yet: the clock stands where the player is
+        boolean waited = Player.waiting;
+        if (waited && posMs < 0) Player.stamp = now;      // the time it stood still does not count
+        Player.waiting = pState == 3 || (wantPlaying && (!isPlaying || (posMs < 0 && everStartedGen != gen)));
         if (posMs >= 0 && (lastObservedPosMs < 0 || Math.abs(posMs - lastObservedPosMs) >= 300L)) {
             lastObservedPosMs = posMs;
             lastProgressWallMs = now;
@@ -3956,7 +3967,7 @@ final class YouTubeMusic {
                 PlaybackLog.add("YTM", "buffering g=" + gen + " pos=" + (posMs / 1000L) + "s");
             }
             long prevPos = Player.position();
-            boolean changed = adChanged || !Player.playing || (posMs >= 0 && Math.abs(posMs - prevPos) > 1200L);
+            boolean changed = adChanged || waited != Player.waiting || !Player.playing || (posMs >= 0 && Math.abs(posMs - prevPos) > 1200L);
             Player.playing = true;
             if (posMs >= 0) {
                 Player.progress = posMs;
@@ -4015,7 +4026,7 @@ final class YouTubeMusic {
         }
 
         long prevPos = Player.position();
-        boolean changed = adChanged || (newPlaying != Player.playing) || (posMs >= 0 && Math.abs(posMs - prevPos) > 1200L);
+        boolean changed = adChanged || waited != Player.waiting || (newPlaying != Player.playing) || (posMs >= 0 && Math.abs(posMs - prevPos) > 1200L);
         // small differences are the reports' jitter: ease towards them instead of jumping back and forth twice a second
         // (the lyrics' fill showed every jump)
         boolean ease = newPlaying && Player.playing && posMs >= 0 && Math.abs(posMs - prevPos) < 200L;
@@ -4753,6 +4764,8 @@ final class YouTubeMusic {
         Player.playing = true;
         Player.progress = seekTo;
         Player.stamp = now;
+        Player.waiting = false;
+        lastSeekMs = 0L;
         Player.deviceName = app == null ? "YouTube Music" : app.getString(R.string.this_device);
         Boolean knownLike = Player.LIKED_CACHE.get(t.id);
         Player.liked = knownLike != null && knownLike;
@@ -4774,6 +4787,7 @@ final class YouTubeMusic {
             return;
         }
         if (testFixtures != null) return; // Robolectric UI tests do not hit live YouTube pages
+        Player.waiting = true;            // until the page says that it plays
 
         ensureWeb();
         if (web == null) {
@@ -4926,6 +4940,9 @@ final class YouTubeMusic {
         long now = SystemClock.elapsedRealtime();
         Player.progress = clamped;
         Player.stamp = now;
+        Player.seeks++;
+        lastSeekMs = now;
+        seekTargetMs = clamped;
         lastObservedPosMs = clamped;
         lastProgressWallMs = now;
         if (web != null) {

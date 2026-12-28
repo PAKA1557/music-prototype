@@ -655,6 +655,70 @@ public class HomeTest {
         a.np.lyrics.invalidate();
     }
 
+    /** Late, early and stuck position reports: the highlight only ever moves on, at an even pace, and never back to a line already sung. */
+    @Test public void highlightNeverGoesBack() throws Exception {
+        MainActivity a = launch(PHONE, "prism");
+        play("steady", cover("steady", 0xFF3060A0));
+        Player.track.duration = 180_000L;
+        Player.track.durationGuessed = false;
+        a.np.open();
+        a.np.setPanel(1);
+        settle();
+        StringBuilder lrc = new StringBuilder();
+        for (int i = 0; i < 60; i++) lrc.append(String.format(java.util.Locale.US, "[%02d:%05.2f]짧은 줄 %d\n", i / 60, (float) (i % 60), i + 1));
+        lyrics(a, lrc.toString(), 10_000L, true);
+        java.lang.reflect.Field current = a.np.lyrics.getClass().getDeclaredField("current");
+        current.setAccessible(true);
+        int[] jitter = {0, 260, -240, 90, -150, 230, -230, 40, -260, 180};
+        long real = 10_000L, before = a.np.lyrics.shownPos();
+        int back = 0, flips = 0, line = -1;
+        double pace = 0;
+        long worst = 0, off = 0, clock = android.os.SystemClock.elapsedRealtime();
+        for (int step = 0; step < 1200; step++) {                 // 20 s at 60 frames a second
+            boolean stuck = step >= 400 && step < 640;            // four seconds of buffering
+            if (step % 30 == 0) YouTubeMusic.handleWebState(YouTubeMusic.playGen, true, stuck ? 3 : 1, real + (stuck ? 0 : jitter[(step / 30) % 10]), 180_000L, false, 0, false, false);
+            idle(16);
+            long passed = android.os.SystemClock.elapsedRealtime() - clock;      // more than 16 when the lines scroll
+            clock += passed;
+            if (!stuck) real += passed;
+            a.np.lyrics.setPosition();
+            long now = a.np.lyrics.shownPos();
+            if (now < before) { back++; worst = Math.max(worst, before - now); }
+            if (passed > 0) pace = Math.max(pace, (now - before - 1) / (double) passed);
+            off = Math.max(off, Math.abs(now - real));
+            before = now;
+            int cur = current.getInt(a.np.lyrics);
+            if (cur < line) flips++;
+            line = cur;
+        }
+        System.out.println("STEADY back=" + back + " worst=" + worst + "ms flips=" + flips + " pace=" + pace + " off=" + off + "ms");
+        assertEquals("steps back", 0, back);
+        assertEquals("back to the line before", 0, flips);
+        assertTrue("fastest " + pace, pace <= 1.6);
+        assertTrue("off by " + off, off <= 500);      // a stop is told up to half a second late here
+        // a real jump is followed at once
+        YouTubeMusic.handleWebState(YouTubeMusic.playGen, true, 3_000L, 180_000L, false);
+        idle(16);
+        a.np.lyrics.setPosition();
+        assertTrue(Player.position() < 5_000L);
+        assertEquals(Player.position(), a.np.lyrics.shownPos(), 60);
+        // a seek too, however short, and a report still on its way from the old place does not undo it
+        Player.seek(4_000L);
+        assertEquals(4_000L, a.np.lyrics.shownPos(), 60);
+        Player.seek(50_000L);
+        YouTubeMusic.handleWebState(YouTubeMusic.playGen, true, 4_100L, 180_000L, false);
+        idle(16);
+        assertTrue("still at the new place", Player.position() >= 50_000L);
+        // buffering there, then playing, with only late reports: the time it stood still is not skipped
+        Player.seek(80_000L);
+        YouTubeMusic.handleWebState(YouTubeMusic.playGen, true, 3, 80_000L, 180_000L, false, 0, false, false);
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(900));
+        assertEquals(80_000L, Player.position());
+        YouTubeMusic.handleWebState(YouTubeMusic.playGen, true, 50_100L, 180_000L, false);
+        assertEquals(80_000L, Player.position());
+        assertEquals(Player.position(), a.np.lyrics.shownPos(), 60);
+    }
+
     /** The pane changes to the lyrics of the recording that plays once its length is known, also when it was closed meanwhile. */
     @Test public void openLyricsFollowTheRecording() throws Exception {
         StringBuilder b = new StringBuilder("[");

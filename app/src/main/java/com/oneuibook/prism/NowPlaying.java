@@ -1524,7 +1524,7 @@ final class NowPlaying extends FrameLayout {
                 remain.setText(showTotal ? Ui.time(t.duration) : "-" + Ui.time(remVal));
             }
         }
-        if (panel == 1) lyrics.setPosition(pos);
+        if (panel == 1) lyrics.setPosition();
         if ((SystemClock.uptimeMillis() / 100) % 20 == 0) refreshAudioBadge();
     }
 
@@ -3047,7 +3047,7 @@ final class NowPlaying extends FrameLayout {
 
         private int lineAtY(float touchY) {
             if (res == null || layouts.isEmpty()) return -1;
-            long pos = effectivePos(Player.position());
+            long pos = shownPos();
             float y = -offset.value - manual + Ui.dpf(16);
             for (int i = 0; i < layouts.size(); i++) {
                 float h = blockHeight(i);
@@ -3087,7 +3087,7 @@ final class NowPlaying extends FrameLayout {
                 if (following) anchor = Math.min(current, layouts.size() - 1);
                 else {   // the first line on screen
                     float y = -offset.value - manual + Ui.dpf(16);
-                    long pos = effectivePos(Player.position());
+                    long pos = shownPos();
                     while (anchor < layouts.size() - 1 && y + blockHeight(anchor) <= 0) {
                         y += blockHeight(anchor) + gap + dotsRow(anchor, pos);
                         anchor++;
@@ -3130,6 +3130,8 @@ final class NowPlaying extends FrameLayout {
             current = -1;
             manual = 0;
             offset.snap(0);
+            clockAt = 0;
+            placed = false;
             invalidate();
         }
 
@@ -3138,15 +3140,52 @@ final class NowPlaying extends FrameLayout {
             return Math.max(0L, rawPos + Lyrics.playbackOffsetMs(getContext(), Player.track));
         }
 
-        void setPosition(long rawPos) {
+        private double clock;
+        private long clockAt, clockOwn;
+        private int clockSeeks;
+        /** The first line on is put in its place, not scrolled to from the top. */
+        private boolean placed;
+
+        /**
+         * The position the lyrics are drawn for. The player's reports come twice a second, now a little early, now a
+         * little late, and following each one made the highlight tremble and flash back to the line before. This clock
+         * only runs on, slightly faster or slower until it agrees; it jumps for seeks and real gaps alone.
+         */
+        long shownPos() {
+            long target = effectivePos(Player.position()), now = SystemClock.elapsedRealtime();
+            long own = Player.track == null ? 0L : Lyrics.syncOffsetMs(getContext(), Player.track.id);
+            long dt = now - clockAt;
+            if (clockAt == 0 || dt > 1000L || own != clockOwn || clockSeeks != Player.seeks || Math.abs(target - clock) > 1500L + dt) {
+                clock = target;
+            } else if (!Player.playing) {
+                if (Math.abs(target - clock) > 600) clock = target;
+            } else if (Player.waiting && Player.ytm()) {
+                clock = Math.min(clock + dt, Math.max(clock, target));
+            } else {
+                clock += dt * Ui.clamp(1f + (float) (target - clock - dt) / 900f, 0f, 2f);
+            }
+            clockAt = now;
+            clockOwn = own;
+            clockSeeks = Player.seeks;
+            return (long) clock;
+        }
+
+        private void goToCurrent() {
+            if (SystemClock.uptimeMillis() <= manualUntil) return;
+            manual = 0;
+            if (placed || layouts.isEmpty()) offset.to(targetOffset());
+            else { placed = true; offset.snap(targetOffset()); }
+        }
+
+        void setPosition() {
             if (res == null || !res.synced) return;
-            long pos = effectivePos(rawPos);
+            long pos = shownPos();
             int idx = -1;
             for (int i = 0; i < res.lines.size(); i++) if (res.lines.get(i).time <= pos + 80) idx = i;
             if (idx != current) {
                 current = idx;
                 ensureLayouts();
-                if (SystemClock.uptimeMillis() > manualUntil) { manual = 0; offset.to(targetOffset()); }
+                goToCurrent();
             }
             invalidate();
         }
@@ -3224,13 +3263,13 @@ final class NowPlaying extends FrameLayout {
                 return;
             }
             ensureLayouts();
-            long pos = effectivePos(Player.position());
+            long pos = shownPos();
             if (res.synced) {
                 int idx = -1;
                 for (int i = 0; i < res.lines.size(); i++) if (res.lines.get(i).time <= pos + 80) idx = i;
-                if (idx != current) {
+                if (idx != current || !placed) {
                     current = idx;
-                    if (SystemClock.uptimeMillis() > manualUntil) { manual = 0; offset.to(targetOffset()); }
+                    goToCurrent();
                 }
             }
             boolean flinging = fling.computeScrollOffset();

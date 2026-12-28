@@ -1228,8 +1228,7 @@ public class PrismUiTest {
                     .put("type", "album").put("id", "al4").put("uri", "spotify:album:al4").put("name", "Completeness"));
             Pages.DetailPage albPage = new Pages.DetailPage(ia, albItem);
             ia.push(albPage);
-            Thread.sleep(100);
-            idle(700);
+            awaitTracks(albPage);
             java.lang.reflect.Field trField = Pages.DetailPage.class.getDeclaredField("tracks");
             trField.setAccessible(true);
             assertEquals("Album recovered tracks via search fallback", 1, ((java.util.List<?>) trField.get(albPage)).size());
@@ -1240,8 +1239,7 @@ public class PrismUiTest {
                     .put("type", "playlist").put("id", "pl9512").put("uri", "spotify:playlist:pl9512").put("name", "My Playlist"));
             Pages.DetailPage plPage = new Pages.DetailPage(ia, plItem);
             ia.push(plPage);
-            Thread.sleep(100);
-            idle(700);
+            awaitTracks(plPage);
             assertEquals("Playlist loaded via /items?limit=50", 1, ((java.util.List<?>) trField.get(plPage)).size());
             assertTrue("Playlist fallback used limit=50 not limit=100", seenReqs.contains("GET /playlists/pl9512/items?limit=50"));
             assertTrue("Playlist not blocked", !Spotify.isBlocked("pl9512"));
@@ -2227,5 +2225,16 @@ public class PrismUiTest {
             if (f != null) return f;
         }
         return null;
+    }
+
+    /** The songs come in on a worker thread, which takes longer on a busy machine: waits for them, up to 5 s. */
+    private static void awaitTracks(Pages.DetailPage p) throws Exception {
+        java.lang.reflect.Field f = Pages.DetailPage.class.getDeclaredField("tracks");
+        f.setAccessible(true);
+        for (int i = 0; i < 100; i++) {
+            Thread.sleep(50);
+            idle(i == 0 ? 700 : 50);
+            if (!((java.util.List<?>) f.get(p)).isEmpty()) return;
+        }
     }
 }
