@@ -1865,7 +1865,10 @@ final class NowPlaying extends FrameLayout {
         if (!Settings.pref(getContext(), "lyrics", true)) { lyrics.set(null, getContext().getString(R.string.lyrics_off)); return; }
         final Player.Track t = Player.track;
         // settings changes clear the lyrics cache: reload this pane right away instead of keeping stale lines
-        Lyrics.onCleared = () -> { if (panel == 1 && isAttachedToWindow()) loadLyrics(); };
+        Lyrics.onCleared = () -> {
+            if (panel == 1 && isAttachedToWindow()) loadLyrics();
+            else lyrics.trackId = null;   // hidden: loaded again when it is opened
+        };
         Lyrics.fetch(t, r -> {
             // compare by id: the player replaces the Track object for the same song (state pushes), which
             // dropped the result and left the pane on "loading" for good

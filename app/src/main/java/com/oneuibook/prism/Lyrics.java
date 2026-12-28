@@ -108,10 +108,10 @@ final class Lyrics {
     static Runnable onCleared;
 
     static void clearCache(Context c) {
-        synchronized (CACHE) { CACHE.clear(); MISSING.clear(); generation++; }
+        synchronized (CACHE) { CACHE.clear(); MISSING.clear(); LENGTH.clear(); AGAIN.clear(); generation++; }
         Context ctx = c != null ? c : Img.appContext;
         if (ctx != null) {
-            for (String dirName : new String[]{"lyrics_v4", "lyrics_v5", "lyrics_v6", "lyrics_v7", "lyrics_v8", "lyrics_v9", "lyrics_v10", "lyrics_v11"}) {
+            for (String dirName : new String[]{"lyrics_v4", "lyrics_v5", "lyrics_v6", "lyrics_v7", "lyrics_v8", "lyrics_v9", "lyrics_v10", "lyrics_v11", "lyrics_v12"}) {
                 File d = new File(ctx.getCacheDir(), dirName);
                 File[] fs = d.listFiles();
                 if (fs != null) for (File f : fs) f.delete();
@@ -164,6 +164,8 @@ final class Lyrics {
         String transEngine;
         /** Masked swear words were looked up already (or there were none to fill in). */
         boolean unmasked;
+        /** The song length these were chosen for (ms), 0 when it was not known. */
+        long length;
     }
 
     private static final Map<String, Result> CACHE = new HashMap<>();
@@ -226,15 +228,22 @@ final class Lyrics {
         return s.isEmpty() ? null : s;
     }
 
+    /** A source is off by a few tenths; more than this is one song's other recording and says nothing about the rest. */
+    private static final long SOURCE_BIAS_MAX_MS = 1000L;
+
     /** What a source's songs were set to (the median), once two or more songs from it have been adjusted. */
     static long sourceOffsetMs(Context c, String src) {
         if (c == null || src == null) return 0L;
         try {
             JSONObject all = new JSONObject(MainActivity.prefs(c).getString("lyr_off_src", "{}"));
             JSONObject o = all.optJSONObject(src);
-            if (o == null || o.length() < 2) return 0L;
+            if (o == null) return 0L;
             List<Long> v = new ArrayList<>();
-            for (java.util.Iterator<String> it = o.keys(); it.hasNext(); ) v.add(o.getLong(it.next()));
+            for (java.util.Iterator<String> it = o.keys(); it.hasNext(); ) {
+                long ms = o.getLong(it.next());
+                if (Math.abs(ms) <= SOURCE_BIAS_MAX_MS) v.add(ms);
+            }
+            if (v.size() < 2) return 0L;
             java.util.Collections.sort(v);
             int n = v.size();
             return n % 2 == 1 ? v.get(n / 2) : (v.get(n / 2 - 1) + v.get(n / 2)) / 2;
@@ -315,13 +324,28 @@ final class Lyrics {
         if (c == null || trackId == null) return;
         long v = Math.max(-10000L, Math.min(10000L, ms));
         MainActivity.prefs(c).edit().putLong("lyr_off_" + trackId, v).apply();
-        // Only learn systematic source bias (<= 2.5s); huge per-track MV intro offsets stay track-local.
-        if (Math.abs(v) <= 2500L) learnSourceOffset(c, trackId, v);
+        forgetSourceOffset(c, trackId);
+        if (Math.abs(v) <= SOURCE_BIAS_MAX_MS) learnSourceOffset(c, trackId, v);
     }
 
     static void clearSyncOffset(Context c, String trackId) {
         if (c == null || trackId == null) return;
         MainActivity.prefs(c).edit().remove("lyr_off_" + trackId).apply();
+        forgetSourceOffset(c, trackId);
+    }
+
+    /** Takes a song out of what its source is usually off by (its lyrics may come from another source by now). */
+    private static void forgetSourceOffset(Context c, String trackId) {
+        try {
+            android.content.SharedPreferences p = MainActivity.prefs(c);
+            JSONObject all = new JSONObject(p.getString("lyr_off_src", "{}"));
+            boolean any = false;
+            for (java.util.Iterator<String> it = all.keys(); it.hasNext(); ) {
+                JSONObject o = all.optJSONObject(it.next());
+                if (o != null && o.remove(trackId) != null) any = true;
+            }
+            if (any) p.edit().putString("lyr_off_src", all.toString()).apply();
+        } catch (Exception ignored) {}
     }
 
     private static boolean missingNow(String id) {
@@ -335,6 +359,56 @@ final class Lyrics {
         if (t == null || t.id == null) return;
         synchronized (CACHE) { if (CACHE.containsKey(t.id) || missingNow(t.id)) return; }
         fetch(t, null);
+    }
+
+    /** track id → the length its lyrics (or their absence) were looked up with; guarded by CACHE */
+    private static final Map<String, Long> LENGTH = new HashMap<>();
+    /** track id → times looked up again for another length (a player that keeps changing its mind must not loop) */
+    private static final Map<String, Integer> AGAIN = new HashMap<>();
+
+    /**
+     * Main thread: the player told the song's real length. Lyrics chosen without it, or with a wrong one, may belong to
+     * another recording (a longer intro, a live version), so they are looked up again; the old ones stay until then.
+     */
+    static void lengthKnown(Player.Track t) {
+        if (t == null || t.id == null || t.durationGuessed || t.duration <= 1000L) return;
+        final Result old;
+        synchronized (CACHE) {
+            Long used = LENGTH.get(t.id);
+            if (used == null || Math.abs(used - t.duration) <= 2000L || PENDING.containsKey(t.id)) return;
+            old = CACHE.get(t.id);
+            // YouTube Music's own lyrics are timed to this very video, whatever its length
+            if (old != null && old.synced && "youtube_music".equals(sourceKey(old.source))) return;
+            int n = AGAIN.getOrDefault(t.id, 0);
+            if (n >= 2) return;
+            AGAIN.put(t.id, n + 1);
+            CACHE.remove(t.id);
+            MISSING.remove(t.id);
+            LENGTH.remove(t.id);
+        }
+        File f = file(t.id);
+        if (f != null) f.delete();
+        fetch(t, r -> {
+            if (r == null && old != null) {
+                // nothing for this length (or no network): the words are still right, their times are not
+                Result plain = new Result();
+                plain.source = old.source;
+                plain.length = t.duration;
+                for (Line l : old.lines) if (!l.text.isEmpty()) plain.lines.add(new Line(-1, 0, l.text, l.trans, null));
+                synchronized (CACHE) { MISSING.remove(t.id); CACHE.put(t.id, plain); }
+            }
+            if (r != null) dropOffsetOfOtherTimes(Img.appContext, t.id, old, r);
+            settingsChanged();
+        });
+        // a pane still showing them asks again only when told to
+        synchronized (CACHE) { if (old != null && !CACHE.containsKey(t.id)) CACHE.put(t.id, old); }
+    }
+
+    /** An offset set by hand for lyrics with other times would now put the right ones off. */
+    private static void dropOffsetOfOtherTimes(Context c, String trackId, Result old, Result now) {
+        if (old == null || !old.synced || !now.synced || old.lines.isEmpty() || now.lines.isEmpty()) return;
+        if (Math.abs(old.lines.get(0).time - now.lines.get(0).time) > 300L
+                || Math.abs(old.lines.get(old.lines.size() - 1).time - now.lines.get(now.lines.size() - 1).time) > 300L) clearSyncOffset(c, trackId);
     }
 
     /** Main thread. Callbacks always run (on the main thread), even when a lookup throws. */
@@ -354,11 +428,13 @@ final class Lyrics {
         PENDING.put(t.id, waiting);
         final Context ctx = Img.appContext;
         final int gen = generation;
+        // a copy: the player writes the length into its own object while the lookup runs
+        final Player.Track asked = copy(t);
         POOL.execute(() -> {
             Result r = null;
             boolean failed = false;
             try {
-                r = resolve(ctx, t, gen);
+                r = resolve(ctx, asked, gen);
             } catch (Throwable e) {
                 failed = true;   // a broken provider response must not wedge this song's lyrics
             }
@@ -379,8 +455,12 @@ final class Lyrics {
                 synchronized (CACHE) {
                     if (res != null) CACHE.put(t.id, res);
                     else if (!err) MISSING.put(t.id, System.currentTimeMillis());
+                    LENGTH.put(t.id, res != null ? res.length : asked.durationGuessed ? 0L : asked.duration);
                 }
                 if (cbs != null) for (Consumer<Result> k : cbs) k.accept(res);
+                // the length may have come in, or changed, while this ran
+                Player.Track now = Player.track;
+                if (now != null && t.id.equals(now.id) && YouTubeMusic.isYtm(now)) lengthKnown(now);
             });
         });
     }
@@ -401,7 +481,7 @@ final class Lyrics {
             String ytmVid = ytmVideoId(t);
             boolean canFastVideoId = !ytmVid.isEmpty() && PRIORITY_AUTO.equals(prio)
                     && (isProviderEnabled(ctx, SRC_YTM) || isProviderEnabled(ctx, SRC_SIMPMUSIC));
-            if (!canFastVideoId) t = withKnownDuration(t);
+            if (!canFastVideoId) takeLength(t);
             if (SRC_NAMU.equals(prio)) {
                 // Namuwiki asked first: its lyrics / translations win when they belong to this song
                 NamuMatch nm = fetchNamuwiki(namuArtist, namuTitle, namuClean);
@@ -431,6 +511,14 @@ final class Lyrics {
                 if (nm != null && nm.hasLyrics()) r = r == null ? resolveWithNamuPriority(nm, null, wantKoSub) : resolveWithNamuPriority(nm, r, wantKoSub);
             }
             dirty = r != null;
+            if (r != null) {
+                r.length = t.durationGuessed ? 0L : t.duration;
+                File before = file(t.id, "lyrics_v11");
+                if (before != null && before.exists()) {
+                    dropOffsetOfOtherTimes(ctx, t.id, readDisk(t.id, before), r);
+                    before.delete();
+                }
+            }
         }
         // credit lines ("作词 : …", "Composer: …") and copyright notices are not lyrics (also in older cached copies)
         if (r != null) r = stripCredits(r);
@@ -451,6 +539,21 @@ final class Lyrics {
         return r;
     }
 
+    /** Puts the real length (0 when the player never tells it) into a lookup's own copy of the track. */
+    private static void takeLength(Player.Track t) {
+        Player.Track k = withKnownDuration(t);
+        t.duration = k.duration;
+        t.durationGuessed = k.durationGuessed;
+    }
+
+    private static Player.Track copy(Player.Track t) {
+        Player.Track c = new Player.Track();
+        c.id = t.id; c.uri = t.uri; c.name = t.name; c.artist = t.artist; c.album = t.album;
+        c.albumUri = t.albumUri; c.artistUri = t.artistUri; c.art = t.art; c.artSmall = t.artSmall;
+        c.duration = t.duration; c.durationGuessed = t.durationGuessed;
+        return c;
+    }
+
     /**
      * {@code t} with its real length: waits (up to 12 s, worker thread) for the player to report it. If it never
      * does, the length is left out (0) so providers don't filter by a made-up one.
@@ -466,9 +569,7 @@ final class Lyrics {
             if (now == null || !java.util.Objects.equals(now.id, t.id)) break;   // skipped to another song
             try { Thread.sleep(250); } catch (InterruptedException e) { break; }
         }
-        Player.Track c = new Player.Track();
-        c.id = t.id; c.uri = t.uri; c.name = t.name; c.artist = t.artist; c.album = t.album;
-        c.albumUri = t.albumUri; c.artistUri = t.artistUri; c.art = t.art; c.artSmall = t.artSmall;
+        Player.Track c = copy(t);
         c.duration = real;
         c.durationGuessed = real <= 0;
         return c;
@@ -779,7 +880,7 @@ final class Lyrics {
 
         // Duration-matched providers below need a real track duration if the listing only gave a guess
         if (t.durationGuessed) {
-            t = withKnownDuration(t);
+            takeLength(t);
             durSec = t.duration / 1000L;
         }
 
@@ -1972,7 +2073,11 @@ final class Lyrics {
         return getTextWithHeader(url, null, null, timeout);
     }
 
+    /** Tests: answers a request (null = nothing there) instead of the network. */
+    static java.util.function.Function<String, String> testHttp;
+
     private static String getTextWithHeader(String url, String hKey, String hVal, int timeout) throws Exception {
+        if (testHttp != null) return testHttp.apply(url);
         HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
         h.setInstanceFollowRedirects(true);
         h.setConnectTimeout(4500);
@@ -1995,23 +2100,27 @@ final class Lyrics {
         return s == null ? null : new JSONObject(s);
     }
 
-    // ---- disk cache (v11: YouTube Music native timedLyricsModel + anchor-aligned word-sync) ----
-    private static File file(String id) {
+    // ---- disk cache (v12: with the song length they were chosen for; v11: YouTube Music native timedLyricsModel + anchor-aligned word-sync) ----
+    private static File file(String id) { return file(id, "lyrics_v12"); }
+
+    private static File file(String id, String dir) {
         if (Img.appContext == null) return null;
-        File d = new File(Img.appContext.getCacheDir(), "lyrics_v11");
+        File d = new File(Img.appContext.getCacheDir(), dir);
         d.mkdirs();
         return new File(d, Integer.toHexString(id.hashCode()) + "_" + id.length() + ".json");
     }
 
-    private static Result readDisk(String id) {
+    private static Result readDisk(String id) { return readDisk(id, file(id)); }
+
+    private static Result readDisk(String id, File f) {
         try {
-            File f = file(id);
             if (f == null || !f.exists()) return null;
             JSONObject o = new JSONObject(new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
             if (!id.equals(o.optString("id"))) return null;
             Result r = new Result();
             r.synced = o.optBoolean("synced", false);
             r.source = o.optString("src", "");
+            r.length = o.optLong("d", 0L);
             r.unmasked = o.optBoolean("um", false);
             // Pre-v315 cache files could contain old ML Kit / cloud MT lines tagged with "te"; discard them so
             // permanent Groq translations come exclusively from LyricsTranslateDb.
@@ -2052,7 +2161,7 @@ final class Lyrics {
                 }
                 la.put(lo);
             }
-            JSONObject o = new JSONObject().put("id", id).put("synced", r.synced).put("src", r.source).put("lines", la);
+            JSONObject o = new JSONObject().put("id", id).put("synced", r.synced).put("src", r.source).put("d", r.length).put("lines", la);
             if (r.unmasked) o.put("um", true);
             if (r.transEngine != null) o.put("te", r.transEngine);
             java.nio.file.Files.write(f.toPath(), o.toString().getBytes(StandardCharsets.UTF_8));

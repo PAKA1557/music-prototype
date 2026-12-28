@@ -411,6 +411,89 @@ public class ParseTest {
         assertSame(line, Lyrics.preferWordTimed(line, null));
     }
 
+    private static String entry(int seconds, int firstLine) throws Exception {
+        StringBuilder lrc = new StringBuilder();
+        for (int i = 0; i < 8; i++) lrc.append(String.format(java.util.Locale.US, "[%02d:%02d.00]이 노래의 %d번째 줄이야\n", (firstLine + i * 5) / 60, (firstLine + i * 5) % 60, i + 1));
+        return new JSONObject().put("trackName", "같은 노래").put("artistName", "가수").put("duration", seconds).put("syncedLyrics", lrc.toString()).put("plainLyrics", "").toString();
+    }
+
+    private static Lyrics.Result lyricsOf(Player.Track t) throws Exception {
+        Lyrics.Result[] got = new Lyrics.Result[1];
+        boolean[] done = {false};
+        Lyrics.fetch(t, r -> { got[0] = r; done[0] = true; });
+        for (int i = 0; i < 400 && !done[0]; i++) { Thread.sleep(25); org.robolectric.shadows.ShadowLooper.idleMainLooper(); }
+        assertTrue("lyrics looked up", done[0]);
+        return got[0];
+    }
+
+    /**
+     * One song, two recordings: the one playing (200 s) and one with a minute of intro (260 s). Lyrics looked up before
+     * the length is known, or with a wrong one, are looked up again once the player tells it.
+     */
+    @Test public void lyricsOfTheRecordingThatPlays() throws Exception {
+        android.content.Context c = org.robolectric.RuntimeEnvironment.getApplication();
+        Img.appContext = c;
+        String both = "[" + entry(260, 70) + "," + entry(200, 10) + "]";
+        Lyrics.testHttp = url -> url.startsWith("https://lrclib.net/api/search") ? both : null;
+        YouTubeMusic.testFixtures = k -> new ArrayList<>();
+        try {
+            for (long wrong : new long[]{0L, 260_000L}) {      // not known in time / still the song before
+                Lyrics.clearCache(c);
+                Player.Track t = YouTubeMusic.buildItem("recording" + wrong, "같은 노래", "가수", "", "", wrong).track;
+                assertEquals(wrong == 0, t.durationGuessed);
+                Player.track = t;
+                assertEquals("the best guess meanwhile", 70_000L, lyricsOf(t).lines.get(0).time);
+                YouTubeMusic.handleWebState(YouTubeMusic.playGen, true, 12_000L, 200_000L, false);
+                for (int i = 0; i < 20; i++) { Thread.sleep(25); org.robolectric.shadows.ShadowLooper.idleMainLooper(); }
+                assertEquals("lyrics of the recording that plays", 10_000L, lyricsOf(t).lines.get(0).time);
+                // and that is what is kept
+                Lyrics.settingsChanged();
+                assertEquals(10_000L, lyricsOf(t).lines.get(0).time);
+            }
+        } finally { Lyrics.testHttp = null; YouTubeMusic.testFixtures = null; Player.track = null; Player.playing = false; Lyrics.clearCache(c); }
+    }
+
+    /** Until the new song sounds (position -1: the page still has the old one) its clock stays at the start. */
+    @Test public void clockWaitsForTheNewSong() throws Exception {
+        YouTubeMusic.testFixtures = k -> new ArrayList<>();
+        try {
+            List<Player.Track> q = new ArrayList<>();
+            q.add(YouTubeMusic.buildItem("waiting0001", "새 노래", "가수", "", "", 200_000L).track);
+            YouTubeMusic.play(q, 0, "");
+            for (int i = 0; i < 6; i++) {
+                org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(500));
+                YouTubeMusic.handleWebState(YouTubeMusic.playGen, true, -1L, 0L, false);
+                assertEquals(0L, Player.position());
+                assertEquals(200_000L, Player.track.duration);
+            }
+            YouTubeMusic.handleWebState(YouTubeMusic.playGen, true, 600L, 200_000L, false);
+            org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(400));
+            assertEquals(1_000L, Player.position(), 160);
+        } finally { YouTubeMusic.testFixtures = null; Player.track = null; Player.playing = false; }
+    }
+
+    /** A line held by mistake moves one song at most, and a reset really puts it back. */
+    @Test public void bigOffsetsStayWithTheirSong() throws Exception {
+        android.content.Context c = org.robolectric.RuntimeEnvironment.getApplication();
+        Img.appContext = c;
+        Lyrics.testHttp = url -> { try { return url.startsWith("https://lrclib.net/api/search") ? "[" + entry(200, 10) + "]" : null; } catch (Exception e) { return null; } };
+        YouTubeMusic.testFixtures = k -> new ArrayList<>();
+        try {
+            Player.Track[] t = new Player.Track[4];
+            for (int i = 0; i < 4; i++) { t[i] = YouTubeMusic.buildItem("offset" + i, "같은 노래", "가수", "", "", 200_000L).track; Player.track = t[i]; assertNotNull(lyricsOf(t[i])); }
+            Lyrics.setSyncOffsetMs(c, t[0].id, 2_300L);
+            Lyrics.setSyncOffsetMs(c, t[1].id, 2_100L);
+            assertEquals("another song", 0L, Lyrics.syncOffsetMs(c, t[2].id));
+            Lyrics.clearSyncOffset(c, t[0].id);
+            assertEquals("reset", 0L, Lyrics.syncOffsetMs(c, t[0].id));
+            Lyrics.setSyncOffsetMs(c, t[2].id, -400L);
+            Lyrics.setSyncOffsetMs(c, t[3].id, -300L);
+            assertEquals("what a source is usually off by", -350L, Lyrics.syncOffsetMs(c, t[0].id));
+            Lyrics.clearSyncOffset(c, t[2].id);
+            assertEquals("forgotten with the reset", 0L, Lyrics.syncOffsetMs(c, t[2].id));
+        } finally { Lyrics.testHttp = null; YouTubeMusic.testFixtures = null; Player.track = null; Lyrics.clearCache(c); }
+    }
+
     @Test public void lyricOffsetsLearnedPerSource() throws Exception {
         assertEquals("lrclib", Lyrics.sourceKey("LRCLIB"));
         assertEquals("lrclib", Lyrics.sourceKey("Namuwiki · LRCLIB"));

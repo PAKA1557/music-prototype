@@ -3311,7 +3311,9 @@ final class YouTubeMusic {
             + "      preferHighAudio(p);"
             + "    }"
             + "  }"
-            + "  if(!ad&&target&&curVid===target){"
+            // right after a song change the player still shows the old song: its position and length are not the new one's
+            + "  var stale=!ad&&!!target&&Date.now()<(window.__prismSwitchUntil||0)&&(curVid!==target||(!!p&&!!p.getDuration&&!(pDur>0)));"
+            + "  if(!ad&&!stale&&target&&curVid===target){"
             + "    if((v&&!v.paused&&vCt>0.05)||pState===1||pCt>0.2){"
             + "      var firstStart=!window.__prismSawTarget;"
             + "      window.__prismSawTarget=true;"
@@ -3345,9 +3347,10 @@ final class YouTubeMusic {
             + "  if(!ad&&window.__prismSawTarget&&(pState===0||(v&&v.ended&&dur>5)||(dur>10&&ct>=dur-0.35&&playing))){"
             + "    fireEnded();return;"
             + "  }"
+            + "  if(stale){ct=-0.001;dur=0;}"
             + "  try{if(window.__prismFx)window.__prismFx.tick(p,v,curVid,ad);}catch(e){}"
             + "  try{"
-            + "    if(PrismYtm.onStateAt)PrismYtm.onStateAt(window.__prismGen,playing,pState,Math.round(ct*1000),Math.round(dur*1000),ad,adRem,canSkip,!!document.hidden,(v&&v.readyState<3)?0:Date.now());"
+            + "    if(PrismYtm.onStateAt)PrismYtm.onStateAt(window.__prismGen,playing,pState,Math.round(ct*1000),Math.round(dur*1000),ad,adRem,canSkip,!!document.hidden,(stale||(v&&v.readyState<3))?0:Date.now());"
             + "    else if(PrismYtm.onStateEx)PrismYtm.onStateEx(window.__prismGen,playing,pState,Math.round(ct*1000),Math.round(dur*1000),ad,adRem,canSkip,!!document.hidden);"
             + "    else PrismYtm.onState(window.__prismGen,playing,Math.round(ct*1000),Math.round(dur*1000),ad,adRem,canSkip);"
             + "  }catch(e){}"
@@ -3905,7 +3908,9 @@ final class YouTubeMusic {
         if (!adShowing && durMs > 1000L && Player.track != null) {
             Player.track.duration = durMs;
             Player.track.durationGuessed = false;
+            Lyrics.lengthKnown(Player.track);
         }
+        if (posMs < 0 && !adShowing && everStartedGen != gen) Player.stamp = now;   // the new song has not begun: its clock waits
         if (adShowing) {
             lastProgressWallMs = now;
             if (adChanged) {

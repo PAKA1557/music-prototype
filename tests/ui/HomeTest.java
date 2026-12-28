@@ -655,6 +655,38 @@ public class HomeTest {
         a.np.lyrics.invalidate();
     }
 
+    /** The pane changes to the lyrics of the recording that plays once its length is known, also when it was closed meanwhile. */
+    @Test public void openLyricsFollowTheRecording() throws Exception {
+        StringBuilder b = new StringBuilder("[");
+        for (int[] v : new int[][]{{260, 70}, {200, 10}}) {       // the wrong one first: length, first line (s)
+            StringBuilder lrc = new StringBuilder();
+            for (int i = 0; i < 8; i++) lrc.append(String.format(java.util.Locale.US, "[%02d:%02d.00]노래의 %d번째 줄\n", (v[1] + i * 5) / 60, (v[1] + i * 5) % 60, i + 1));
+            b.append(b.length() > 1 ? "," : "").append(new org.json.JSONObject().put("trackName", "지금 듣는 곡").put("artistName", "")
+                    .put("duration", v[0]).put("syncedLyrics", lrc.toString()));
+        }
+        String both = b.append("]").toString();
+        MainActivity a = launch(PHONE, "prism");
+        Lyrics.testHttp = url -> url.startsWith("https://lrclib.net/api/search") ? both : null;
+        try {
+            for (boolean hidden : new boolean[]{false, true}) {
+                play("recording" + hidden, cover("recording", 0xFF3060A0));
+                Player.track.duration = 260_000L;                   // still the song before
+                Player.track.durationGuessed = false;
+                for (Runnable r : new ArrayList<>(Player.trackListeners)) r.run();
+                a.np.open();
+                a.np.setPanel(1);
+                settle();
+                assertEquals(70_000L, a.np.lyrics.result().lines.get(0).time);
+                if (hidden) { a.np.setPanel(0); settle(); }
+                YouTubeMusic.handleWebState(YouTubeMusic.playGen, true, 12_000L, 200_000L, false);
+                settle();
+                if (hidden) { a.np.setPanel(1); settle(); }
+                assertEquals("closed meanwhile: " + hidden, 10_000L, a.np.lyrics.result().lines.get(0).time);
+                assertTrue(a.np.lyrics.result().synced);
+            }
+        } finally { Lyrics.testHttp = null; Lyrics.clearCache(a); }
+    }
+
     /** However bright the cover, nothing behind the lyrics gets brighter than white text can stand on. */
     @Test public void lyricsStayReadable() throws Exception {
         for (String size : new String[]{PHONE, "ko-w841dp-h690dp-xhdpi"}) {
