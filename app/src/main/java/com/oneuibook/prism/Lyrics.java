@@ -164,6 +164,8 @@ final class Lyrics {
         String transEngine;
         /** Masked swear words were looked up already (or there were none to fill in). */
         boolean unmasked;
+        /** A v340 cache entry may already contain compressed word timings from another provider. */
+        boolean refreshGraft;
         /** The song length these were chosen for (ms), 0 when it was not known. */
         long length;
         /** Found by title: how far the length listed there is from this recording's (ms). −1: not known. Not stored. */
@@ -472,6 +474,8 @@ final class Lyrics {
     /** Worker thread: disk cache → providers (Namuwiki first when enabled), honouring the current settings. */
     private static Result resolve(Context ctx, Player.Track t, int gen) {
         Result r = readDisk(t.id);
+        Result fallback = r != null && r.refreshGraft ? r : null;
+        if (fallback != null) r = null;
         boolean wantKoSub = wantNativeKorean(ctx);
         boolean useNamu = namuwikiEnabled(ctx);
         String prio = priority(ctx);
@@ -524,6 +528,7 @@ final class Lyrics {
                 }
             }
         }
+        if (r == null && fallback != null) r = fallback;
         // credit lines ("作词 : …", "Composer: …") and copyright notices are not lyrics (also in older cached copies)
         if (r != null) r = stripCredits(r, t.name, t.artist);
         // "****" from NetEase and others: the words come from LRCLIB's text, the timing stays (also in older cached copies)
@@ -2453,6 +2458,8 @@ final class Lyrics {
             Result r = new Result();
             r.synced = o.optBoolean("synced", false);
             r.source = o.optString("src", "");
+            r.refreshGraft = !o.optBoolean("preservePace", false) &&
+                    (r.source.contains("Kugou · ") || r.source.contains("NetEase · "));
             r.length = o.optLong("d", 0L);
             r.unmasked = o.optBoolean("um", false);
             // Pre-v315 cache files could contain old ML Kit / cloud MT lines tagged with "te"; discard them so
@@ -2497,6 +2504,7 @@ final class Lyrics {
                 la.put(lo);
             }
             JSONObject o = new JSONObject().put("id", id).put("synced", r.synced).put("src", r.source).put("d", r.length).put("lines", la);
+            if (!r.refreshGraft) o.put("preservePace", true);
             if (r.unmasked) o.put("um", true);
             if (r.transEngine != null) o.put("te", r.transEngine);
             java.nio.file.Files.write(f.toPath(), o.toString().getBytes(StandardCharsets.UTF_8));

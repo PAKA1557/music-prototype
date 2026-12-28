@@ -2991,7 +2991,7 @@ final class NowPlaying extends FrameLayout {
         private final List<StaticLayout> layouts = new ArrayList<>();
         private final List<StaticLayout> transLayouts = new ArrayList<>();
         private int laidW = -1;
-        private int current = -1;
+        private int current = -1, preview = -1;
         private final Ui.Spring offset = new Ui.Spring(160f, 0.9f, 0.5f);
         private float manual;
         private float flingShift;   // lines that grew above the screen since the fling started
@@ -3021,7 +3021,7 @@ final class NowPlaying extends FrameLayout {
             performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
             manualUntil = 0;
             manual = 0;
-            current = -1;
+            current = preview = -1;
             invalidate();
             android.widget.Toast.makeText(getContext(),
                     getContext().getString(R.string.lyrics_sync_snapped, String.format(java.util.Locale.US, "%+.2fs", applied / 1000f)),
@@ -3128,7 +3128,7 @@ final class NowPlaying extends FrameLayout {
             partial = null;
             message = msg;
             laidW = -1;
-            current = -1;
+            current = preview = -1;
             manual = 0;
             offset.snap(0);
             clockAt = 0;
@@ -3178,16 +3178,19 @@ final class NowPlaying extends FrameLayout {
             else { placed = true; offset.snap(targetOffset()); }
         }
 
-        void setPosition() {
-            if (res == null || !res.synced) return;
-            long pos = shownPos();
-            int idx = -1;
-            for (int i = 0; i < res.lines.size(); i++) if (res.lines.get(i).time <= pos + 80) idx = i;
-            if (idx != current) {
-                current = idx;
+        private void followLyrics(long pos) {
+            int row = LyricSync.previewLine(res.lines, pos);
+            current = LyricSync.activeLine(res.lines, pos, row);
+            if (preview != row || !placed) {
+                preview = row;
                 ensureLayouts();
                 goToCurrent();
             }
+        }
+
+        void setPosition() {
+            if (res == null || !res.synced) return;
+            followLyrics(shownPos());
             invalidate();
         }
 
@@ -3250,7 +3253,7 @@ final class NowPlaying extends FrameLayout {
 
         private float targetOffset() {
             float y = 0;
-            for (int i = 0; i < Math.max(0, current) && i < layouts.size(); i++) y += blockHeight(i) + gap;
+            for (int i = 0; i < Math.max(0, preview) && i < layouts.size(); i++) y += blockHeight(i) + gap;
             return y - getHeight() * 0.22f;
         }
 
@@ -3265,14 +3268,7 @@ final class NowPlaying extends FrameLayout {
             }
             ensureLayouts();
             long pos = shownPos();
-            if (res.synced) {
-                int idx = -1;
-                for (int i = 0; i < res.lines.size(); i++) if (res.lines.get(i).time <= pos + 80) idx = i;
-                if (idx != current || !placed) {
-                    current = idx;
-                    goToCurrent();
-                }
-            }
+            if (res.synced) followLyrics(pos);
             boolean flinging = fling.computeScrollOffset();
             if (flinging) {
                 FrameStats.scrolled();

@@ -1124,6 +1124,32 @@ public class ParseTest {
         }
     }
 
+    @Test public void onlyOlderMergedTimingsNeedToBeFetchedAgain() throws Exception {
+        android.content.Context old = Img.appContext;
+        Img.appContext = org.robolectric.RuntimeEnvironment.getApplication();
+        String id = "v341-merged-cache";
+        try {
+            java.lang.reflect.Method write = Lyrics.class.getDeclaredMethod("writeDisk", String.class, Lyrics.Result.class);
+            java.lang.reflect.Method read = Lyrics.class.getDeclaredMethod("readDisk", String.class);
+            write.setAccessible(true);
+            read.setAccessible(true);
+            Lyrics.Result r = Lyrics.parse(LRC, "");
+            r.source = "Kugou · NetEase";
+            r.refreshGraft = true;
+            write.invoke(null, id, r);
+            assertTrue(((Lyrics.Result) read.invoke(null, id)).refreshGraft);
+            r.refreshGraft = false;
+            write.invoke(null, id, r);
+            assertFalse(((Lyrics.Result) read.invoke(null, id)).refreshGraft);
+            r.refreshGraft = true;
+            r.source = "NetEase";
+            write.invoke(null, id, r);
+            assertFalse(((Lyrics.Result) read.invoke(null, id)).refreshGraft);
+        } finally {
+            Img.appContext = old;
+        }
+    }
+
     @Test public void anIsolatedTimingDisagreementCannotMoveTheOnsetHalfASecond() {
         Lyrics.Result anchor = Lyrics.parse(LRC.replace("[00:20.00]", "[00:20.60]"), "");
         Lyrics.Result combined = LyricSync.graft(anchor, Lyrics.parseYrc(yrc(0, 0)));
@@ -1181,6 +1207,58 @@ public class ParseTest {
             last = duration;
         }
         assertEquals(2000, last);
+    }
+
+    @Test public void lineOnlyFillKeepsItsPaceUntilTheLastSyllable() {
+        for (long duration : new long[]{700, 1200, 2400, 4000}) {
+            Lyrics.Line l = new Lyrics.Line(1000, "가나다라마바");
+            l.endTime = l.time + duration;
+            float before = 0;
+            for (long t = l.time; t <= l.endTime; t += 5) {
+                float reference = LyricSync.charsSung(l, -1, t);
+                float shown = LyricSync.charsSung(l, l.endTime, t);
+                if (reference < 5f || t <= l.time + duration * 3 / 4)
+                    assertEquals("unchanged through the middle", reference, shown, 0.0001f);
+                assertTrue(shown >= before && shown <= 6f);
+                before = shown;
+            }
+            assertTrue(LyricSync.charsSung(l, l.endTime, l.endTime - 81) < 6f);
+            assertEquals(6f, LyricSync.charsSung(l, l.endTime, l.endTime - 5), 0f);
+            assertEquals(l.time + duration, l.endTime);
+        }
+    }
+
+    @Test public void middleWordsAndRestsStayOnTheirTimestamps() {
+        Lyrics.Line l = Lyrics.parseYrc("[1000,4000](1000,600,0)aa (2000,1600,0)bb (4000,1000,0)cc").lines.get(0);
+        for (int t = 1000; t <= 4520; t += 10)
+            assertEquals(LyricSync.charsSung(l, -1, t), LyricSync.charsSung(l, 5000, t), 0f);
+        assertEquals(4f, LyricSync.charsSung(l, 5000, 2800), 0f);
+        assertEquals(5f, LyricSync.charsSung(l, 5000, 3900), 0f);
+        assertEquals(8f, LyricSync.charsSung(l, 5000, 4920), 0f);
+        assertTrue("natural pause needs no lead", LyricSync.charsSung(l, 5400, 4920) < 8f);
+        assertEquals(1000, l.words.get(2).duration);
+    }
+
+    @Test public void shortRowsDoNotStealThePreviousEnding() {
+        Lyrics.Result r = Lyrics.finalizeEndTimes(Lyrics.parse("[00:01.00]가나다라\n[00:01.70]마바사아\n[00:02.40]다음", ""), 9000);
+        assertEquals(-1, LyricSync.activeLine(r.lines, 919, LyricSync.previewLine(r.lines, 919)));
+        assertEquals(0, LyricSync.activeLine(r.lines, 920, LyricSync.previewLine(r.lines, 920)));
+        assertEquals(1, LyricSync.previewLine(r.lines, 1620));
+        assertEquals(0, LyricSync.activeLine(r.lines, 1620, LyricSync.previewLine(r.lines, 1620)));
+        assertEquals(0, LyricSync.activeLine(r.lines, 1675, LyricSync.previewLine(r.lines, 1675)));
+        assertEquals(1, LyricSync.activeLine(r.lines, 1700, LyricSync.previewLine(r.lines, 1700)));
+        assertEquals(0f, LyricSync.charsSung(r.lines.get(1), 2400, 1699), 0f);
+        assertEquals(2, LyricSync.activeLine(r.lines, 2400, LyricSync.previewLine(r.lines, 2400)));
+        assertEquals(0, LyricSync.activeLine(r.lines, 1300, LyricSync.previewLine(r.lines, 1300)));
+    }
+
+    @Test public void incompatibleWordTrackNeverSpeedsUpTheWholeLine() {
+        Lyrics.Result a = Lyrics.parse("[00:01.00]one two three\n[00:04.00]four five\n[00:07.00]six seven", "");
+        Lyrics.Result w = Lyrics.parseYrc("[1000,4000](1000,1000,0)one (2000,1960,0)two (3960,1040,0)three\n"
+                + "[4000,1500](4000,1500,0)four five\n[7000,1200](7000,1200,0)six seven");
+        Lyrics.Result combined = LyricSync.graft(a, w);
+        assertSame(a.lines.get(0), combined.lines.get(0));
+        assertNotNull(combined.lines.get(1).words);
     }
 
     @Test public void anOverlappingLastNoteDoesNotCompressEarlierWords() {

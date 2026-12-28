@@ -13,6 +13,39 @@ final class LyricSync {
 
     // ------------------------------------------------------------------ how far a line has been sung
 
+    private static final long PREVIEW_MS = 80L;
+
+    /** Scrolling can anticipate a cue even while the previous word is still being sung. */
+    static int previewLine(List<Lyrics.Line> lines, long pos) {
+        int i = -1;
+        for (int k = 0; k < lines.size(); k++) if (lines.get(k).time <= pos + PREVIEW_MS) i = k;
+        return i;
+    }
+
+    /** Leave the completed line visible for a frame before dimming it. A real cue takes priority. */
+    static int activeLine(List<Lyrics.Line> lines, long pos, int preview) {
+        int i = preview;
+        while (i > 0 && lines.get(i).time > pos) {
+            Lyrics.Line prev = lines.get(i - 1);
+            if (prev.time <= pos && charsSung(prev, lines.get(i).time, pos - 16L) >= prev.text.length()) break;
+            i--;
+        }
+        return i;
+    }
+
+    /** The display clock follows the recording until the very end. Ease into a small
+     * lead inside the last syllable only, without changing stored timestamps. */
+    private static long finishTail(long pos, long start, long end, long next, long tailMs) {
+        if (next <= start || end > next || next - end >= PREVIEW_MS) return pos;
+        long tail = Math.min(tailMs, Math.min(480L, (end - start) / 4));
+        long lead = Math.min(PREVIEW_MS, (next - start) / 30) - (next - end);
+        lead = Math.min(lead, tail / 6);
+        if (lead <= 0 || pos <= end - tail) return pos;
+        if (pos >= end - lead) return end;
+        double t = (pos - (end - tail)) / (double) (tail - lead);
+        return pos + Math.round(lead * t * t);
+    }
+
     /**
      * Characters of {@code line.text} sung at {@code pos} (fractional). Uses the word timing when there is one,
      * otherwise a guess from the text: syllable by syllable, resting at commas, holding the last syllable, and done a
@@ -25,7 +58,8 @@ final class LyricSync {
         if (line.words != null && !line.words.isEmpty()) {
             float done = 0f;
             int from = 0;
-            for (Lyrics.Word w : line.words) {
+            for (int k = 0; k < line.words.size(); k++) {
+                Lyrics.Word w = line.words.get(k);
                 String t = w.text.trim();
                 if (t.isEmpty()) continue;
                 int at = text.indexOf(t, from);
@@ -36,27 +70,29 @@ final class LyricSync {
                 // leading space makes a short syllable light up late.
                 if (pos >= w.start) {
                     if (at > done && text.substring((int) done, at).trim().isEmpty()) done = at;
-                    done += (end - done) * (pos - w.start) / (float) w.duration;
+                    long shown = pos;
+                    if (k == line.words.size() - 1) {
+                        long tail = w.duration / Math.max(1, Lyrics.syllables(t));
+                        shown = finishTail(pos, line.time, w.start + w.duration, next, tail);
+                    }
+                    done += (end - done) * (shown - w.start) / (float) w.duration;
                 }
                 return Math.min(n, done);
             }
             return pos >= line.time ? n : 0f;
         }
         long end = line.endTime > line.time ? line.endTime : (next > line.time ? next : line.time + 4000L);
-        if (next > line.time && !line.explicitEnd) {
-            long gap = next - line.time;
-            // The view switches rows 80 ms before the next cue. Leave a small breath
-            // only on estimated, slower lines, never on an explicit end or a fast verse.
-            long breath = Math.max(gap / 100, Math.min(200L, (gap - 1400L) / 12));
-            end = Math.min(end, next - Math.min(200L, breath));
-        }
-        float p = (pos - line.time) / (float) Math.max(250L, end - line.time);
-        if (p <= 0) return 0f;
-        if (p >= 1) return n;
+        if (pos <= line.time) return 0f;
+        if (pos >= end) return n;
         float[] w = weights(text);
         float sum = 0;
         for (float x : w) sum += x;
-        float want = p * sum;
+        int last = n - 1;
+        while (last > 0 && w[last] == 0f) last--;
+        long duration = end - line.time;
+        long shown = finishTail(pos, line.time, end, next, (long) (duration * (w[last] / sum)));
+        if (shown >= end) return n;
+        float want = (shown - line.time) / (float) duration * sum;
         for (int i = 0; i < n; i++) {
             if (want < w[i]) return i + want / w[i];
             want -= w[i];
@@ -311,18 +347,12 @@ final class LyricSync {
             prev = to;
             k = e - 1;
         }
-        // the next line begins: whatever is left of this one is squeezed in before it
-        long end = g[n - 1];
-        if (end > next && next - f[0] >= 200L) {
-            double r = (next - f[0]) / (double) (end - f[0]);
-            if (r < 0.6) return null;           // not the same phrasing after all
-            // A held last note spilling into the next line should not move earlier words.
-            if (next - f[n - 1] >= 80L) {
-                g[n - 1] = next;
-            } else {
-                long f0 = f[0];
-                for (int k = 0; k < n; k++) { f[k] = f0 + Math.round((f[k] - f0) * r); g[k] = f0 + Math.round((g[k] - f0) * r); }
-            }
+        // Never move the middle words to squeeze in an incompatible ending.
+        // A held last note may spill over; if the last word itself cannot fit,
+        // keep the recording's own line instead of speeding up the whole phrase.
+        if (g[n - 1] > next) {
+            if (next - f[n - 1] < 80L || next - f[0] < 0.6 * (g[n - 1] - f[0])) return null;
+            g[n - 1] = next;
         }
         List<Lyrics.Word> out = new ArrayList<>(n);
         for (int k = 0; k < n; k++) out.add(new Lyrics.Word(f[k], g[k] - f[k], s.substring(cut.get(k)[0], cut.get(k)[1])));

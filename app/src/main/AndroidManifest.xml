@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.oneuibook.prism"
-    android:versionCode="340"
-    android:versionName="v340">
+    android:versionCode="341"
+    android:versionName="v341">
 
     <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="35" />
 
