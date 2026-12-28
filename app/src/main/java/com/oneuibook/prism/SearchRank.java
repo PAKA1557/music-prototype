@@ -27,7 +27,7 @@ final class SearchRank {
             "piano", "lofi", "lo-fi", "music box", "orchestra", "tribute", "originally performed", "in the style of",
             "made famous", "live", "라이브", "반주", "노래방", "커버", "피아노", "오르골", "메들리", "medley", "リミックス",
             "インスト", "カラオケ", "カバー", "choreography", "dance practice", "lyric video", "1 hour", "1hr", "2 hour", "3 hour",
-            "edited", "clean version", "clean edit", "re-recorded", "rerecorded", "클린버전", "클린 버전", "1시간", "2시간", "3시간", "남자키", "여자키", "study music", "sleep music", "compilation"};
+            "edited", "clean version", "clean edit", "re-recorded", "rerecorded", "클린버전", "클린 버전", "japanese version", "japanese ver", "일본어 버전", "1시간", "2시간", "3시간", "남자키", "여자키", "study music", "sleep music", "compilation"};
 
     static boolean hasWord(String low, String w) {
         int i = low.indexOf(w);
@@ -242,6 +242,200 @@ final class SearchRank {
         return false;
     }
 
+    // ------------------------------------------------------------------ Korean searches: the words typed must be there
+
+    static final int NOTHING = 0, SINGER = 1, TITLE_PART = 2, TITLE = 3;
+
+    /**
+     * What of a Korean {@code query} the song has: its {@link #TITLE} (also one written in Latin letters or kana that is
+     * said the same: "하입보이", "Hype Boy"), the typed words within a longer title, only its singer, or nothing.
+     */
+    static int answers(String query, String title, String artist) { return answers(query, title, artist, new HashSet<>()); }
+
+    /** {@code singers}: names (as compared) known to be singers', so not taken for a title ("데이브레이크" and a song "Daybreak"). */
+    static int answers(String query, String title, String artist, Set<String> singers) {
+        String nq = YouTubeMusic.normName(query);
+        if (nq.isEmpty()) return NOTHING;
+        String rest = withoutArtist(nq, artist);
+        if (unwantedVariant(title, artist, query.toLowerCase(Locale.ROOT))) return rest != null ? SINGER : NOTHING;
+        Set<String> forms = titleForms(title);
+        if (forms.contains(nq) || (rest != null && forms.contains(rest))) return TITLE;
+        String[] words = query.trim().split("\\s+");
+        int n = words.length;
+        String whole = rest != null ? rest : nq;
+        for (String f : forms) if (!RadioDigging.hasHangul(f) && sameSound(whole, f)) return TITLE;
+        for (String f : forms) if (whole.length() >= 2 && f.contains(whole) && f.length() <= 12 + 3 * whole.length()) return TITLE_PART;
+        // one end of the query is a name: the singer's in the other script ("에스파 슈퍼노바" by aespa), or somebody else's
+        boolean part = false;
+        if (rest == null) for (int cut = 1; cut < n; cut++) for (int side = 0; side < 2; side++) {
+            String name = side == 0 ? join(words, 0, cut) : join(words, cut, n), said = side == 0 ? join(words, cut, n) : join(words, 0, cut);
+            if (said.length() < 2 || isSinger(said, artist)) continue;
+            boolean here = false;
+            for (String f : forms) here |= f.equals(said) || (!singers.contains(said) && !RadioDigging.hasHangul(f) && sameSound(said, f));
+            if (!here) continue;
+            if (isSinger(name, artist)) return TITLE;
+            // (one word over is a name; more of them, and this is a line of a song)
+            part |= side == 0 ? cut == 1 : n - cut == 1;
+        }
+        if (part) return TITLE_PART;
+        // every typed word but the singer's name, in any order
+        String all = YouTubeMusic.normName(title), who = YouTubeMusic.normName(artist);
+        int in = 0, other = 0;
+        for (String w : words) {
+            String k = YouTubeMusic.normName(w);
+            if (k.isEmpty()) continue;
+            if (all.contains(k)) in++;
+            else if (!who.contains(k)) other++;
+        }
+        if (in > 0 && other == 0) return TITLE_PART;
+        return rest != null || nq.equals(who) ? SINGER : NOTHING;
+    }
+
+    private static boolean isSinger(String name, String artist) {
+        for (String p : YouTubeMusic.splitArtists(artist)) if (YouTubeMusic.normName(p).equals(name) || sameSound(name, YouTubeMusic.normName(p))) return true;
+        return false;
+    }
+
+    private static String join(String[] w, int from, int to) {
+        StringBuilder b = new StringBuilder();
+        for (int i = from; i < to; i++) b.append(YouTubeMusic.normName(w[i]));
+        return b.toString();
+    }
+
+    /** The search is a singer's name and nothing else: then every song of theirs is an answer. */
+    static boolean singerOnly(String query, List<Widgets.Item> list, Widgets.Item top) {
+        String nq = YouTubeMusic.normName(query);
+        if (top != null && "ytm_artist".equals(top.type) && named(top.title, nq)) return true;
+        // an unknown who shares the word ("살랑") is not what is meant when the search itself puts another's song on top
+        if (top != null && top.track != null && !named(top.track.artist, nq)) return false;
+        int by = 0;
+        for (Widgets.Item it : list) if (it.track != null && named(it.track.artist, nq)) by++;
+        return by >= 4;
+    }
+
+    private static boolean named(String artist, String nq) {
+        for (String p : YouTubeMusic.splitArtists(artist)) if (YouTubeMusic.normName(p).equals(nq)) return true;
+        return false;
+    }
+
+    static Set<String> singersOf(List<Widgets.Item> list) {
+        Set<String> out = new HashSet<>();
+        for (Widgets.Item it : list) if (it.track != null) for (String p : YouTubeMusic.splitArtists(it.track.artist)) out.add(YouTubeMusic.normName(p));
+        return out;
+    }
+
+    /** No song has the words of a Korean query, but a video does (데이브레이크 "살랑"): the best known such video leads the songs. */
+    static void videoInstead(String query, List<Widgets.Item> songs, List<Widgets.Item> videos, Widgets.Item top) {
+        if (!RadioDigging.hasHangul(query) || YouTubeMusic.normName(query).length() < 2 || singerOnly(query, songs, top)) return;
+        Set<String> singers = singersOf(songs);
+        for (Widgets.Item it : songs) if (it.track != null && answers(query, it.track.name, it.track.artist, singers) >= TITLE_PART) return;
+        Widgets.Item best = null;
+        for (Widgets.Item it : videos) if (it.track != null && answers(query, it.track.name, it.track.artist, singers) >= TITLE_PART && (best == null || it.plays > best.plays)) best = it;
+        if (best == null) return;
+        videos.remove(best);
+        songs.add(0, best);
+    }
+
+    /** Songs without a word of a Korean query go below those that have them, however famous they are (정인 "날 사랑해요"). */
+    private static void answersFirst(String query, List<Widgets.Item> list, Engine e) {
+        if (!RadioDigging.hasHangul(query) || YouTubeMusic.normName(query).length() < 2 || singerOnly(query, list, e.top)) return;
+        Set<String> singers = singersOf(list);
+        List<Widgets.Item> yes = new ArrayList<>(), singer = new ArrayList<>(), no = new ArrayList<>();
+        long plays = 0;
+        for (Widgets.Item it : list) {
+            int a = it.track == null ? NOTHING : answers(query, it.track.name, it.track.artist, singers);
+            (a >= TITLE_PART ? yes : a == SINGER ? singer : no).add(it);
+            if (a >= TITLE_PART) plays = Math.max(plays, it.plays);
+        }
+        if (yes.isEmpty() && singer.isEmpty()) return;
+        // a foreign song asked for by its Korean title is known to the search alone: its own first choice, and a far better known song
+        Widgets.Item first = list.get(0);
+        Integer place = e.songs.get(first.id);
+        boolean chosen = place != null && place == 0 || e.top != null && e.top.track != null && (first.id.equals(e.top.id) || sameName(first, e.top));
+        boolean foreign = first.track != null && !yes.contains(first) && !RadioDigging.hasHangul(first.track.name) && chosen && first.plays >= 30 * Math.max(plays, 10_000L);
+        list.clear();
+        if (foreign) { list.add(first); singer.remove(first); no.remove(first); }
+        // the very title before one that only shares words with it, unless hardly anybody knows it ("날 사랑해요", "사랑해요")
+        for (Widgets.Item it : yes) {
+            if (answers(query, it.track.name, it.track.artist, singers) != TITLE) continue;
+            if (it != yes.get(0) && answers(query, yes.get(0).track.name, yes.get(0).track.artist, singers) != TITLE
+                    && yes.get(0).plays < 30 * Math.max(it.plays, 1_000L)) { yes.remove(it); yes.add(0, it); }
+            break;
+        }
+        list.addAll(yes);
+        list.addAll(singer);
+        list.addAll(no);
+    }
+
+    /** The two are pronounced alike as far as their consonants tell: "슈퍼노바" and "supernova", "마리골드" and "マリーゴールド". */
+    static boolean sameSound(String ko, String other) {
+        if (!RadioDigging.hasHangul(ko)) return false;
+        String a = sound(ko), b = sound(other);
+        if (a.length() < 2 || b.length() < 2) return false;
+        int allowed = Math.min(a.length(), b.length()) / 5;
+        if (Math.abs(a.length() - b.length()) > allowed) return false;
+        int[] row = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) row[j] = j;
+        for (int i = 1; i <= a.length(); i++) {
+            int diag = row[0];
+            row[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                int up = row[j];
+                row[j] = Math.min(Math.min(row[j], row[j - 1]) + 1, diag + (a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1));
+                diag = up;
+            }
+        }
+        return row[b.length()] <= allowed;
+    }
+
+    /** The consonants of {@code s} as Korean hears them, one letter each; the vowels are spelled too differently to help. */
+    static String sound(String s) {
+        StringBuilder b = new StringBuilder();
+        String low = s.toLowerCase(Locale.ROOT);
+        for (int i = 0; i < low.length(); i++) {
+            char c = low.charAt(i), n = i + 1 < low.length() ? low.charAt(i + 1) : 0;
+            if (c >= 0xAC00 && c <= 0xD7A3) {
+                int x = c - 0xAC00;
+                add(b, "kknttlmppss-cccktph".charAt(x / 588));
+                add(b, "-kkknnnt" .concat("llllllll").concat("mppttn").concat("ccktph").charAt(x % 28));
+            } else if (c >= 0x3041 && c <= 0x30FA) {
+                add(b, kana(c >= 0x30A1 ? (char) (c - 0x60) : c));
+            } else if (c >= 'a' && c <= 'z') {
+                if (c == n) continue;
+                boolean soft = n == 'e' || n == 'i' || n == 'y';
+                if (low.startsWith("tion", i) || low.startsWith("sion", i)) { add(b, 's'); add(b, 'n'); i += 3; }
+                else if (low.startsWith("ghts", i)) { add(b, 'c'); i += 3; }
+                else if (low.startsWith("ght", i)) { add(b, 't'); i += 2; }
+                else if (c == 's' && n == 'h') { add(b, 's'); i++; }
+                else if (c == 'c' && n == 'h') { add(b, 'c'); i++; }
+                else if (c == 'p' && n == 'h') { add(b, 'p'); i++; }
+                else if (c == 't' && n == 'h') { add(b, 's'); i++; }
+                else if (c == 'c' && n == 'k') { add(b, 'k'); i++; }
+                else if ((c == 't' || c == 'd') && n == 's') { add(b, 'c'); i++; }
+                else if (c == 'x') { add(b, 'k'); add(b, 's'); }
+                else if (c == 'c') add(b, soft ? 's' : 'k');
+                else if (c == 'n' && n == 'g') { add(b, 'n'); i++; }
+                else if (c == 'r') { if (n != 0 && "aeiouy".indexOf(n) >= 0) add(b, 'l'); }
+                else {
+                    int k = "bdfghjklmnpqstvz".indexOf(c);
+                    if (k >= 0) add(b, "ptpkhcklmnpkstpc".charAt(k));
+                }
+            } else if (c == '4') add(b, 'p');       // "WAY 4 LUV": 포
+            else if (c == '2') add(b, 't');
+        }
+        return b.toString();
+    }
+
+    private static void add(StringBuilder b, char c) {
+        if (c != '-' && !(c == 'l' && b.length() > 0 && b.charAt(b.length() - 1) == 'l')) b.append(c);
+    }
+
+    private static char kana(char h) {
+        String[] rows = {"かきくけこがぎぐげご", "さしすせそ", "ざじずぜぞちつぢづ", "たてとだでど", "なにぬねのん", "はひへほ", "ふばびぶべぼぱぴぷぺぽ", "まみむめも", "らりるれろ"};
+        for (int i = 0; i < rows.length; i++) if (rows[i].indexOf(h) >= 0) return "ksctnhpml".charAt(i);
+        return '-';
+    }
+
     /** Sorts {@code list} best first and drops repeated listings of one recording (keeping the best placed). */
     static void rank(String query, List<Widgets.Item> list, Engine e, Affinity mine) {
         if (query == null || list == null || list.size() < 2) return;
@@ -268,6 +462,7 @@ final class SearchRank {
             if (withoutArtist(YouTubeMusic.normName(query), first.track.artist) == null && (famous == null || it.plays > famous.plays)) famous = it;
         }
         if (famous != null) { out.remove(famous); out.add(0, famous); }
+        if (!e.classical) answersFirst(query, out, e);
         list.clear();
         list.addAll(out);
     }
@@ -286,6 +481,15 @@ final class SearchRank {
     static Widgets.Item topResult(String query, Widgets.Item top, Widgets.Item best) {
         if (best == null || best.track == null) return top;
         if (top == null) return textMatch(query, best.track.name, best.track.artist) >= 2 ? best : null;
+        if (RadioDigging.hasHangul(query)) {
+            // a card for something the words typed don't name ("텔레파시": the band 도시아이들) gives way to the song that has them
+            int a = answers(query, best.track.name, best.track.artist);
+            boolean about = top.track != null ? answers(query, top.track.name, top.track.artist) >= TITLE_PART
+                    : named(top.title, YouTubeMusic.normName(query)) || withoutArtist(YouTubeMusic.normName(query), top.title) != null
+                    || YouTubeMusic.normName(top.title).contains(YouTubeMusic.normName(query));
+            if (!about && (top.track == null ? a == TITLE : a >= TITLE_PART && RadioDigging.hasHangul(top.track.name))) return best;
+            if (a == TITLE && "ytm_playlist".equals(top.type)) return best;
+        }
         if ("ytm_artist".equals(top.type)) return top;
         if (top.track != null) return top.id.equals(best.id) || (sharesArtist(top.track.artist, best.track.artist) && bare(top.track.name).equals(bare(best.track.name)))
                 || textMatch(query, best.track.name, best.track.artist) >= 1.3 ? best : top;

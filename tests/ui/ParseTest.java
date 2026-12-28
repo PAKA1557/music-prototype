@@ -1771,18 +1771,18 @@ public class ParseTest {
             JSONObject plain = new JSONObject("{\"musicDescriptionShelfRenderer\":{\"description\":{\"runs\":[{\"text\":\"가나다라\\n마바사아\"}]}}}");
             JSONObject timed = new JSONObject("{\"timedLyricsData\":[{\"lyricLine\":\"가나다라\",\"cueRange\":{\"startTimeMilliseconds\":\"1000\",\"endTimeMilliseconds\":\"2000\"}}]}");
             YouTubeMusic.lyricsFailed();
-            YouTubeMusic.testLyricsPost = (path, auth) -> path.equals("next") ? tab : auth ? plain : timed;
+            YouTubeMusic.testPost = (path, body, auth) -> path.equals("next") ? tab : auth ? plain : timed;
             assertTrue(YouTubeMusic.fetchTimedLyricsSync("EQzqq0LNlto").synced);
             assertFalse(YouTubeMusic.lyricsFailed());
-            YouTubeMusic.testLyricsPost = (path, auth) -> path.equals("next") ? tab : plain;
+            YouTubeMusic.testPost = (path, body, auth) -> path.equals("next") ? tab : plain;
             assertFalse(YouTubeMusic.fetchTimedLyricsSync("EQzqq0LNlto").synced);
             assertFalse("answered: there are no times", YouTubeMusic.lyricsFailed());
-            YouTubeMusic.testLyricsPost = (path, auth) -> null;
+            YouTubeMusic.testPost = (path, body, auth) -> null;
             assertNull(YouTubeMusic.fetchTimedLyricsSync("EQzqq0LNlto"));
             assertTrue(YouTubeMusic.lyricsFailed());
             assertFalse("said once", YouTubeMusic.lyricsFailed());
         } finally {
-            YouTubeMusic.testLyricsPost = null;
+            YouTubeMusic.testPost = null;
             SecureVault.put(MainActivity.prefs(c), "ytm_cookie", "");
             app.set(null, before);
         }
@@ -1794,5 +1794,66 @@ public class ParseTest {
         for (String s : new String[]{"오늘도비가내리네요", "우산없이걸어가다", "젖은어깨위로바람", "골목끝가로등아래", "너를기다리던날들"}) other.lines.add(new Lyrics.Line(0, s));
         assertTrue(LyricSync.sameText(mine, timed("Kugou", 0, true, i -> i * 4000 + 300)));
         assertFalse(LyricSync.sameText(mine, other));
+    }
+
+    private static Widgets.Item song(String title, String artist, long plays) {
+        Widgets.Item it = new Widgets.Item();
+        it.id = "ytm:" + title + artist;
+        it.title = title; it.subtitle = artist; it.plays = plays;
+        it.track = new Player.Track();
+        it.track.id = it.id; it.track.name = title; it.track.artist = artist; it.track.duration = 200_000 + title.hashCode() % 50_000;
+        return it;
+    }
+
+    private static List<String> ranked(String q, Widgets.Item top, Widgets.Item... songs) {
+        SearchRank.Engine e = new SearchRank.Engine();
+        e.top = top;
+        List<Widgets.Item> l = new ArrayList<>();
+        for (Widgets.Item it : songs) { e.songs.put(it.id, l.size()); l.add(it); }
+        SearchRank.rank(q, l, e, null);
+        List<String> out = new ArrayList<>();
+        for (Widgets.Item it : l) out.add(it.track.name);
+        return out;
+    }
+
+    /** A famous song without a word of what was typed used to lead: 한여름밤의 꿀 for "정인 날 사랑해요". */
+    @Test public void koreanSearchesOpenWithTheWordsTyped() {
+        assertEquals("날 사랑해요", ranked("정인 날 사랑해요", null, song("한여름밤의 꿀", "San E", 79_620_000), song("날 사랑해요", "정인", 110_000)).get(0));
+        assertEquals("횡단보도", ranked("이무진 횡단보도", null, song("신호등", "이무진", 160_000_000), song("횡단보도", "아기싱어", 100_000)).get(0));
+        assertEquals("said the same in Latin letters", "Hype Boy", ranked("뉴진스 하입보이", null, song("Hype Boy", "NewJeans", 600_000_000), song("하입보이", "아무개", 1_000)).get(0));
+        assertEquals("날 사랑해요", ranked("날 사랑해요", null, song("사랑해요,", "artist BM", 300_000), song("날 사랑해요", "정인", 110_000)).get(0));
+        assertEquals("a singer's name is no title", "SILLY", ranked("데이브레이크 살랑", null, song("Daybreak", "노형우", 9_500), song("SILLY", "데이브레이크", 1_440_000)).get(0));
+        assertEquals("Supernova", ranked("에스파 슈퍼노바", null, song("Supernova", "aespa", 300_000_000), song("슈퍼노바", "아무개", 500)).get(0));
+        Widgets.Item apt = song("Rain Drop", "아이유(IU)", 90_000_000);
+        assertEquals("a search for its words", "Rain Drop", ranked("소나기가 내려온다", apt, apt, song("소나기", "이클립스", 200_000_000)).get(0));
+        assertEquals("the singer alone", "좋은 날", ranked("아이유", null, song("좋은 날", "아이유", 9), song("밤편지", "아이유", 8), song("팔레트", "아이유", 7), song("Celebrity", "아이유", 6), song("아이유 메들리송", "아무개", 1)).get(0));
+    }
+
+    @Test public void aVideoStandsInForASongThatIsNotThere() {
+        List<Widgets.Item> songs = new ArrayList<>(), videos = new ArrayList<>();
+        songs.add(song("SILLY", "데이브레이크", 1_440_000)); songs.add(song("Daybreak", "노형우", 9_500));
+        videos.add(song("꽃길만 걷게 해줄게", "데이브레이크", 670_000)); videos.add(song("데이브레이크 (DAYBREAK) - 살랑 Official M/V", "GENIE MUSIC", 97_000));
+        SearchRank.videoInstead("데이브레이크 살랑", songs, videos, null);
+        assertEquals("GENIE MUSIC", songs.get(0).track.artist);
+        assertEquals(1, videos.size());
+        SearchRank.videoInstead("데이브레이크 실리", songs, videos, null);
+        assertEquals("a song that has the words keeps its place", 1, videos.size());
+    }
+
+    @Test public void koreanSpellingsOfForeignTitles() {
+        for (String[] p : new String[][]{{"하입보이", "hypeboy"}, {"슈퍼노바", "supernova"}, {"러브다이브", "lovedive"}, {"블라인딩라이츠", "blindinglights"}, {"어텐션", "attention"},
+                {"스테이", "stay"}, {"아파트", "apt"}, {"마리골드", "マリーゴールド"}, {"베텔기우스", "ベテルギウス"}, {"데스파시토", "despacito"}, {"쉐이프오브유", "shapeofyou"}, {"스트레이키즈", "straykids"}, {"웨이포럽", "way4luv"}, {"마그네틱", "magnetic"}})
+            assertTrue(p[0] + " " + SearchRank.sound(p[0]) + " " + SearchRank.sound(p[1]), SearchRank.sameSound(p[0], p[1]));
+        assertFalse(SearchRank.sameSound("신호등", "camouflage"));
+        assertFalse(SearchRank.sameSound("신메뉴", "ceremony"));
+        assertFalse(SearchRank.sameSound("횡단보도", "hypeboy"));
+        assertFalse(SearchRank.sameSound("텔레파시", "tellme"));
+    }
+
+    @Test public void missingKoreanSongsAreAskedForInOtherWords() {
+        YouTubeMusic.SearchBundle b = new YouTubeMusic.SearchBundle();
+        b.tracks.add(song("SILLY", "데이브레이크", 1));
+        assertEquals(java.util.Arrays.asList("살랑 데이브레이크", "데이브레이크", "\"살랑\""), YouTubeMusic.otherWords("데이브레이크 살랑", b));
+        assertEquals(java.util.Arrays.asList("\"오랜 버릇처럼\"", "버릇처럼 오랜"), YouTubeMusic.otherWords("오랜 버릇처럼", new YouTubeMusic.SearchBundle()));
     }
 }

@@ -670,9 +670,6 @@ final class YouTubeMusic {
         return plain;
     }
 
-    /** Tests: the answer to a path as the account (true) or as a visitor; null for no answer at all. */
-    static java.util.function.BiFunction<String, Boolean, JSONObject> testLyricsPost;
-
     private static final ThreadLocal<boolean[]> LYRICS_FAILED = ThreadLocal.withInitial(() -> new boolean[1]);
 
     /** Whether {@link #fetchTimedLyricsSync} went without an answer on this thread since this was last asked. */
@@ -688,7 +685,7 @@ final class YouTubeMusic {
             int code = 0;
             try {
                 LAST_HTTP.get()[0] = 0;
-                JSONObject r = testLyricsPost != null ? testLyricsPost.apply(path, auth) : postJsonOnce(API_BASE + path + "?prettyPrint=false", body, null, auth);
+                JSONObject r = postJsonOnce(API_BASE + path + "?prettyPrint=false", body, null, auth);
                 if (r != null) return r;
                 code = LAST_HTTP.get()[0];
             } catch (Exception ignored) {}
@@ -1067,8 +1064,14 @@ final class YouTubeMusic {
         return c;
     }
 
-    private static JSONObject postJsonOnce(String url, JSONObject body, String userAgent, boolean sendAuth) throws Exception {
+    interface TestPost { JSONObject of(String path, JSONObject body, boolean auth) throws Exception; }
+
+    /** Tests: answers requests in place of YouTube Music ({@code path}: "search", "next"…); null for no answer at all. */
+    static TestPost testPost;
+
+    static JSONObject postJsonOnce(String url, JSONObject body, String userAgent, boolean sendAuth) throws Exception {
         LAST_HTTP.get()[0] = 0;
+        if (testPost != null) return testPost.of(url.substring(API_BASE.length()).replaceAll("\\?.*", ""), body, sendAuth);
         HttpURLConnection c = openPost(url, userAgent, sendAuth, body);
         byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
         try (OutputStream os = c.getOutputStream()) { os.write(bytes); }
@@ -1539,6 +1542,62 @@ final class YouTubeMusic {
         return out;
     }
 
+    private static boolean listsSongs(JSONObject res) {
+        if (res == null) return false;
+        SearchBundle b = new SearchBundle();
+        parseSearchResponse(res, b, true);
+        return !b.tracks.isEmpty();
+    }
+
+    /**
+     * YouTube Music leaves out lesser known Korean songs, even typed exactly ("데이브레이크 살랑", "오랜 버릇처럼"): it has them
+     * under the title in quotes, the title before the singer, or among the singer's songs. Only songs of that title are added.
+     */
+    private static void addMissing(String q, SearchBundle b) {
+        if (!RadioDigging.hasHangul(q) || normName(q).length() < 2 || SearchRank.singerOnly(q, b.tracks, b.topResult)) return;
+        java.util.Set<String> singers = SearchRank.singersOf(b.tracks);
+        for (Widgets.Item it : b.tracks) if (it.track != null && SearchRank.answers(q, it.track.name, it.track.artist, singers) == SearchRank.TITLE) return;
+        List<java.util.concurrent.Future<List<Widgets.Item>>> asked = new ArrayList<>();
+        for (String s : otherWords(q, b)) asked.add(SEARCH_IO.submit(() -> songsSync(s)));
+        final long until = SystemClock.elapsedRealtime() + 3000L;
+        for (java.util.concurrent.Future<List<Widgets.Item>> f : asked) {
+            List<Widgets.Item> l = null;
+            try { l = f.get(Math.max(1L, until - SystemClock.elapsedRealtime()), java.util.concurrent.TimeUnit.MILLISECONDS); } catch (Exception ignored) {}
+            if (l != null) for (Widgets.Item it : l)
+                if (it.track != null && !containsId(b.tracks, it.id) && SearchRank.answers(q, it.track.name, it.track.artist, singers) == SearchRank.TITLE) b.tracks.add(it);
+        }
+    }
+
+    /** Other ways to ask for {@code q}, at most three. */
+    static List<String> otherWords(String q, SearchBundle b) {
+        String nq = normName(q), singer = null, title = null;
+        List<String> names = new ArrayList<>();
+        for (Widgets.Item it : b.artists) names.add(it.title);
+        for (Widgets.Item it : b.tracks) if (it.track != null) names.add(it.track.artist);
+        for (String n : names) for (String p : splitArtists(n)) {
+            String rest = SearchRank.withoutArtist(nq, p);
+            if (rest != null && !rest.isEmpty() && (singer == null || p.length() > singer.length())) { singer = p; title = rest; }
+        }
+        String[] w = q.trim().split("\\s+");
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        if (singer != null) {
+            // the title as typed, spaces and all
+            for (int i = 1; i < w.length; i++) {
+                String a = String.join(" ", java.util.Arrays.copyOfRange(w, 0, i)), z = String.join(" ", java.util.Arrays.copyOfRange(w, i, w.length));
+                if (normName(a).equals(title)) title = a;
+                else if (normName(z).equals(title)) title = z;
+            }
+            out.add(title + " " + singer);
+            out.add(singer);
+            out.add("\"" + title + "\"");
+        } else {
+            out.add("\"" + q.trim() + "\"");
+            if (w.length > 1) out.add(String.join(" ", java.util.Arrays.copyOfRange(w, 1, w.length)) + " " + w[0]);
+        }
+        out.remove(q.trim());
+        return new ArrayList<>(out);
+    }
+
     /** Offered searches that add something (mostly an artist) to {@code q}; at most six. */
     static List<String> suggestedTexts(JSONObject res, String q) {
         List<JSONObject> rows = new ArrayList<>();
@@ -1597,8 +1656,13 @@ final class YouTubeMusic {
                         .put("query", cleanQ)
                         .put("params", SEARCH_PARAMS_SONGS);
                 // Always send auth when signed in (unauthenticated YTM hides the entire ATV Songs catalog on Korea IPs!)
-                JSONObject r = postJson(API_BASE + "search?prettyPrint=false", req, null, useAuth);
-                if (r == null && useAuth) r = postJson(API_BASE + "search?prettyPrint=false", req, null, false);
+                JSONObject r = null;
+                try { r = postJson(API_BASE + "search?prettyPrint=false", req, null, useAuth); } catch (java.io.IOException e) { if (!useAuth) throw e; }
+                if (useAuth && !listsSongs(r)) {
+                    // an account whose sign-in has run out is answered all the same, but without a song
+                    JSONObject v = postJson(API_BASE + "search?prettyPrint=false", req, null, false);
+                    if (r == null || listsSongs(v)) r = v;
+                }
                 return r;
             } catch (Exception e) { return null; }
         });
@@ -1653,6 +1717,9 @@ final class YouTubeMusic {
             } catch (Exception ignored) {}
         }
 
+        // 2c) A Korean title typed right, and no song of that name among all these: asked for in other words
+        if (gl == null && !classicalQ) addMissing(cleanQ, b);
+
         List<RadioDigging.CanonicalHint> hints = Collections.emptyList();
         try { hints = fCanonical.get(1, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception ignored) {}
 
@@ -1692,6 +1759,7 @@ final class YouTubeMusic {
         engine.hints = hints;
         SearchRank.rank(cleanQ, b.tracks, engine, gl == null ? Taste.affinity(app, pool) : null);
         if (classicalQ) keepClassical(b.tracks);
+        if (!classicalQ) SearchRank.videoInstead(cleanQ, b.tracks, b.videos, b.topResult);
         b.topResult = SearchRank.topResult(cleanQ, b.topResult, b.tracks.isEmpty() ? null : b.tracks.get(0));
         if (classicalQ && b.topResult != null && b.topResult.track != null && !b.tracks.isEmpty()
                 && !RadioDigging.isClassicalTrack(b.topResult.track, null)) b.topResult = b.tracks.get(0);
