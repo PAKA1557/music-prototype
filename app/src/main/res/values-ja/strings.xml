@@ -713,6 +713,7 @@
         <item>ミラクルモーニング</item>
         <item>雑食</item>
         <item>ヘビーリスナー</item>
+        <item>ファストフォロワー</item>
         <item>トレンドセッター</item>
     </string-array>
     <string-array name="rc_persona_notes">
@@ -723,6 +724,7 @@
         <item>音楽で一日を始めました。</item>
         <item>たくさんのアーティストを幅広く聴きました。</item>
         <item>本当にたくさんの時間を音楽と過ごしました。</item>
+        <item>新しく見つけた曲を1週間以内にまた聴きました。</item>
         <item>出たばかりの新曲をいち早く聴きました。</item>
     </string-array>
     <string name="rc_genres_consent_short">ジャンルはMusicBrainzにアーティスト名で問い合わせます(アーティスト名のみ、1秒に1回)。リリース年はYouTube Musicのアルバムページから取得します。結果はこの端末に保存されます。</string>
@@ -793,4 +795,99 @@
     <string name="set_trans_short">韓国語訳</string>
     <string name="state_on">オン</string>
     <string name="state_off">オフ</string>
+    <!-- recap cards -->
+    <string name="rcs_time_season">音楽と過ごした時間</string>
+    <string name="rcs_time_year">この一年、音楽と過ごした時間</string>
+    <string name="rcs_first">%1$sの最初の曲 · %2$s</string>
+    <string name="rcs_first_log">記録に残る最初の曲 · %1$s</string>
+    <string name="rcs_last">%1$sの最後の曲 · %2$s</string>
+    <string name="rcs_last_yet">今のところ最後に聴いた曲 · %1$s</string>
+    <string name="rcs_age_joke1">身分証は</string>
+    <string name="rcs_age_joke2">しまってください。</string>
+    <string name="rcs_age_note">もう耳に聞きましたから。</string>
+    <string name="rcs_age_label">わたしのリスニング年齢</string>
+    <string name="rcs_age_value">%1$d歳</string>
+    <string name="rcs_age_detail">%1$d–%2$d年の曲をいちばん長く聴きました。</string>
+    <string name="rcs_age_detail_one">%1$d年の曲をいちばん長く聴きました。</string>
+    <string name="rcs_artist_label">いちばん長く聴いたアーティスト</string>
+    <string name="rcs_climb_joke1">ちょっと遅れて</string>
+    <string name="rcs_climb_joke2">ハマりました。</string>
+    <string name="rcs_climb_note">前の季節は%1$d位でした。</string>
+    <string name="rcs_climb_label">逆走した曲</string>
+    <string name="rcs_climb_detail">%1$d位から%2$d位に上がりました。</string>
+    <string name="rcs_times">%1$d回</string>
+    <string name="rcs_seasons_title">季節ごとの1位の曲</string>
+    <string name="rcs_history_label">今年の音楽の移り変わり</string>
+    <string name="rcs_history_from_to">%1$sから%2$sへ</string>
+    <string name="rcs_history_same">一年中%1$s</string>
+    <string name="rcs_history_back">めぐりめぐって%1$s</string>
+    <string name="rcs_other">その他</string>
+    <string name="rcs_no_data">記録なし</string>
+    <string name="rcs_find_joke1">1月から%1$sまで</string>
+    <string name="rcs_find_joke2">何してたんだろう?</string>
+    <string name="rcs_find_note">こんないいのに、出会ったのが%1$sなんて。</string>
+    <string name="rcs_find_plain1">やっと</string>
+    <string name="rcs_find_plain2">会えましたね。</string>
+    <string name="rcs_find_plain_note">どうして誰も教えてくれなかったの?</string>
+    <string name="rcs_find_label">今年の発見</string>
+    <string name="rcs_find_detail">%1$sに初めて聴いて、もう%2$s。</string>
+    <string name="rcs_find_detail_log">記録では%1$sが最初で、もう%2$s。</string>
+    <string name="rcs_day_label">いちばん早くハマった曲</string>
+    <string name="rcs_day_when">最初の24時間で</string>
+    <string name="rcs_day_unit">回再生</string>
+    <string name="rcs_rivals_title">今年のライバル</string>
+    <string name="rcs_rivals_lead">%1$s · %2$sが%3$sリード</string>
+    <string name="rcs_rivals_tie">%1$s · 同点</string>
+    <string name="rcs_clock_label">いちばん長く聴いた時間帯</string>
+    <string name="rcs_streak_label">一日も欠かさず</string>
+    <string name="rcs_streak_value">%1$d日連続</string>
+    <string name="rcs_again_label">久しぶりに聴いた曲</string>
+    <string name="rcs_again_value">%1$d日ぶり</string>
+    <string name="rcs_why_run">同じ曲を続けて%1$d回</string>
+    <string name="rcs_why_repeat">リピート再生の時間 %1$s</string>
+    <string name="rcs_why_new">初めて聴く曲の割合 %1$s</string>
+    <string name="rcs_why_few">上位10組の割合 %1$s</string>
+    <string name="rcs_why_night">夜10時から朝4時まで · %1$s</string>
+    <string name="rcs_why_morning">朝5時から10時まで · %1$s</string>
+    <string name="rcs_why_wide">好みの多様性 %1$d/100</string>
+    <string name="rcs_why_daily">一日平均 %1$s</string>
+    <string name="rcs_why_back">新しく見つけた%1$d曲のうち%2$d曲を1週間以内にもう一度</string>
+    <string name="rcr_summary">まとめ</string>
+    <string name="rcr_ranks">ランキング</string>
+    <string name="rcr_log">再生の記録</string>
+    <string name="rcr_taste">好み</string>
+    <string name="rcr_found">発見</string>
+    <string name="rcr_type">タイプ</string>
+    <string name="rcr_top_song">1位の曲</string>
+    <string name="rcr_top_artist">1位のアーティスト</string>
+    <string name="rcr_play_top">TOP %1$dを再生</string>
+    <string name="rcr_save_top">TOP %1$dを保存</string>
+    <string name="rcr_story_again">ストーリーをもう一度見る</string>
+    <string name="rcr_more">もっと見る</string>
+    <string name="rcr_genres">ジャンル</string>
+    <string name="rcr_prev_rank">前回%1$d位</string>
+    <string name="rcr_new">NEW</string>
+    <string name="rcr_out">前回は圏外</string>
+    <string name="rcr_count_rule">60秒を超える曲を一度に60秒以上聴くと1回と数えます。長さがわからない曲は回数に含めず、時間だけ加えます。曲は回数、アーティストは時間の順です。</string>
+    <string name="rcr_patterns_note">%1$s以降の正確な記録が基準です。30秒または曲の半分より前に次へ進むとスキップ、90%%以上聴くと完走です。</string>
+    <string name="rcr_years">リリース年別の再生時間</string>
+    <string name="rcr_age">リスニング年齢</string>
+    <string name="rcr_age_how">%1$d + (%2$d − %3$d) = %4$d歳。連続する%5$d年のリリース年のうちいちばん長く聴いた期間(%6$s)の真ん中の年に%1$d歳だったとして計算しました。実際の年齢とは関係ありません。</string>
+    <string name="rcr_age_none">リリース年がわかる曲がまだ少ないため、リスニング年齢は計算していません。</string>
+    <string name="rcr_monthly_songs">季節ごとの1位の曲</string>
+    <string name="rcr_history_note">割合の分母は、その月の再生時間のうちジャンルがわかる部分です(期間全体の%1$s)。上位%2$d以外はその他にまとめました。</string>
+    <string name="rcr_share_note">複数のアーティストの曲は時間を分けて計算します。順位の割合より低くなることがあります。</string>
+    <string name="rcr_rivals">1位と2位の累計時間</string>
+    <string name="rcr_rivals_turns">首位が入れ替わった回数 %1$d回</string>
+    <string name="rcr_first_day">最初の24時間でいちばん聴いた曲</string>
+    <string name="rcr_first_day_sub">%1$sが最初 · 24時間で%2$d回</string>
+    <string name="rcr_first_play">最初の曲</string>
+    <string name="rcr_last_play">最後の曲</string>
+    <string name="rcr_last_yet">今のところ最後の曲</string>
+    <string name="rcr_first_note">「初めて」は、このアプリの記録が始まってからという意味です。記録開始: %1$s。</string>
+    <string name="rcr_why">このタイプの理由</string>
+    <string name="rcr_mix">タイプ別の割合</string>
+    <string name="rcr_prev_type">前の期間のタイプ</string>
+    <string name="rcr_none">記録なし</string>
+    <!-- /recap cards -->
 </resources>

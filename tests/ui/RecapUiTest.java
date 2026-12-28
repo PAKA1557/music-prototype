@@ -177,7 +177,8 @@ public class RecapUiTest {
         java.lang.reflect.Field pagesF = RecapStory.class.getDeclaredField("pages");
         pagesF.setAccessible(true);
         int n = ((java.util.List<?>) pagesF.get(story)).size();
-        assertTrue(n >= 8);
+        // a season: its cards and the listener ID last, no more than seven (fewer with little behind them)
+        assertTrue("pages " + n, n >= 5 && n <= 7);
         for (int i = 0; i < n; i++) {
             go.invoke(story, i);
             settle(1200);

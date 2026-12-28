@@ -3217,6 +3217,27 @@ final class Pages {
             headerIcons = new int[0];
         }
 
+        /** This app's Recap of one period. */
+        RecapPage(MainActivity m, RecapStats.Period p) {
+            this(m, 1);
+            fixed = p;
+            kind = p.kind;
+            sel = p;
+            expanded = !p.key().equals(RecapStats.current(RecapStats.SEASON, System.currentTimeMillis()).key());
+        }
+
+        /** The period the page was opened for: the pickers start there. */
+        private RecapStats.Period fixed;
+
+        /** Shows the report of {@code p}: the one already open underneath when it is this period's, else a new page. */
+        static void openFor(MainActivity m, RecapStats.Period p) {
+            Page top = m.currentPage();
+            if (top instanceof RecapPage && ((RecapPage) top).showing(p)) { top.scrollToTop(); return; }
+            m.push(new RecapPage(m, p));
+        }
+
+        private boolean showing(RecapStats.Period p) { return sourceMode == 1 && sel != null && sel.key().equals(p.key()); }
+
         @Override void build() {
             MainActivity m = main;
             if (!MainActivity.ytmOnly(m)) {
@@ -3333,8 +3354,8 @@ final class Pages {
                             periodRow.addView(pc, l);
                         }
                         body.removeAllViews();
-                        body.addView(RecapIds.entryRow(m, idsGot));
                         if (rep.empty()) {
+                            body.addView(RecapIds.entryRow(m, idsGot));
                             body.addView(Widgets.messageCard(m, Icons.RECAP, m.getString(R.string.rc_empty), null, null));
                         } else {
                             RecapUi.render(m, body, rep, d, look, this::load);

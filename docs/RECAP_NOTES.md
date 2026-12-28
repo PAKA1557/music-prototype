@@ -69,3 +69,14 @@
   - Scrapbook은 보케/도트노트/페이퍼컷/35mm 필름스트립 배경 + 비교용 트윈 파스텔 카드 + 벤토 그리드 + 아치 포트레이트 + 폴라로이드.
   - Vinyl은 Intro(`VinylDisc`) / Top Artist(`SleeveDisc`) / Top Track(**`CassetteTape` 듀얼 릴 애니메이션**, LP 중복 제거) / Compare(`TugBar`) / Peak Hour(`PeakPillars`) / Streak(`StreakChain`) / 요약 영수증으로 오브젝트 중복 제거.
 
+
+## 계절 7장·연말 10장 스토리와 상세 리포트 (v348)
+- **흐름**: `RecapStats.compute` → `Report` 하나를 스토리(`RecapStory`)와 리포트(`RecapUi.render`)가 함께 쓴다. 월간·전체 기간은 예전 스토리 그대로.
+- **계절**: 시간(계절 풍경, 오로라는 겨울만) → 첫/마지막 곡 → 청취 나이(펜 낙서) → 1위 아티스트 → 역주행(컬러 낙서) → 1위 곡 → 리스너 ID.
+- **연말**: 시간 → 계절별 1위 → 장르 변천사 → 올해의 발견(컬러 낙서) → 첫 24시간 → 청취 나이(펜 낙서) → 라이벌 → 1위 아티스트 → 1위 곡 → 리스너 ID.
+- 자료가 모자란 장은 시간대 → 연속 청취 → 다시 들은 곡 순으로 바꿔 넣고, 그것도 없으면 뺀다(`RecapCards.deck`).
+- **파일**: `RecapRules`(바꿀 수 있는 기준값 전부), `RecapPersonal`(새 통계), `RecapCards`(순서와 문구), `RecapScenes`(장면), `RecapInk`(그리기 도구).
+- **60초 판정**은 `RecapRules.plays`에만 있다. `Listen.Event.counted()`(30초/절반)는 다른 화면과 유형 판정이 계속 쓴다.
+- **끝**: 마지막 장이 끝나거나 탭하면 `finish()`가 한 번만 같은 기간의 리포트를 연다(`Pages.RecapPage.openFor`, 이미 열려 있으면 쌓지 않음). X·뒤로는 아무것도 열지 않는다.
+- **그림 준비**는 `RecapScenes.WORK`(스레드 하나)에서 하고, 준비될 때까지 장의 시간은 최대 4초 기다린다. 앞뒤 한 장만 메모리에 둔다.
+- **테스트**: `RecapRulesTest`, `RecapCardsTest`(그림은 `out/card_*`, `long_*`, `tall_*`), `RecapFinishTest`(스토리와 리포트 전체).

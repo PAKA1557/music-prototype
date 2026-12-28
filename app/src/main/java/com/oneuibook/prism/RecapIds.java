@@ -111,6 +111,12 @@ final class RecapIds {
         return list;
     }
 
+    /** The type a period's ID was issued with, or -1. */
+    static int typeOf(Context c, RecapStats.Period p) {
+        for (Entry e : all(c)) if (e.key().equals(p.key())) return e.type;
+        return -1;
+    }
+
     static int collected(List<Entry> list) {
         boolean[] got = new boolean[RecapStory.TYPES];
         int n = 0;
