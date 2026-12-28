@@ -388,6 +388,43 @@ public class ParseTest {
         assertNull(Lyrics.stripCredits(Lyrics.parse("[00:00.00]作词 : A\n[00:01.00]作曲 : B", "")));
     }
 
+    @Test public void songInfoAboveTheLyricsIsDropped() {
+        Lyrics.Result r = Lyrics.stripCredits(Lyrics.parse("[00:00.60]\n[00:00.90]TAEYEON (태연) – 사계 (Four Seasons)\n[00:00.95]Single: 사계 (Four Seasons)\n"
+                + "[00:01.10]Composition: Josh Cumbee, Kenzie\n[00:01.20]Vocal Directed by：Kriz\n[00:01.30]Original Publisher：San Remo Music\n[00:01.40]작사 : 켄지\n"
+                + "[00:01.45]작곡/편곡 켄지\n[00:01.47]演唱&混音：阿米\n[00:01.48]----------\n[00:01.50]기타：서원진\n[00:01.60]사계절이 와, 그리고 또 떠나\n[00:07.60]그가 말했다: 노래: 안녕\n[00:12.00]태양：\n[00:12.10]내 겨울을 주고", ""), "사계 Four Seasons", "TAEYEON");
+        List<String> left = new ArrayList<>();
+        for (Lyrics.Line l : r.lines) if (!l.text.trim().isEmpty()) left.add(l.text);
+        assertEquals(java.util.Arrays.asList("사계절이 와, 그리고 또 떠나", "그가 말했다: 노래: 안녕", "내 겨울을 주고"), left);
+        // the title alone, long before the singing; a title that is sung stays
+        r = Lyrics.stripCredits(Lyrics.parse("[00:06.49]바람기억\n[00:32.50]바람 불어와\n[00:47.00]지나간 세월에", ""), "바람기억", "나얼");
+        assertEquals("바람 불어와", r.lines.get(0).text);
+        r = Lyrics.stripCredits(Lyrics.parse("[00:02.00]Supernova\n[00:05.00]Watch out\n[00:07.00]Look at me go - oh", ""), "Supernova", "aespa");
+        assertEquals(3, r.lines.size());
+        r = Lyrics.stripCredits(Lyrics.parse("[00:02.00]Oh - my - love\n[00:05.00]Watch out", ""), "Supernova", "aespa");
+        assertEquals(2, r.lines.size());
+    }
+
+    @Test public void farApartButOnOneSideGoesWithTheWordTimed() {
+        java.util.function.LongFunction<Lyrics.Result> song = at -> {
+            Lyrics.Result r = new Lyrics.Result();
+            r.synced = true;
+            for (int i = 0; i < 12; i++) {
+                long s = 10_000L + 5_000L * i + at + (at == 0 ? 0 : (i * (at + 37) % 11) * 12 - 60);
+                String x = "이건 " + (char) ('가' + i * 600) + "번째 줄이야";
+                r.lines.add(new Lyrics.Line(s, s + 2_000L, x, at == 1_400L ? new ArrayList<>(java.util.Arrays.asList(new Lyrics.Word(s, 2_000L, x))) : null));
+            }
+            return r;
+        };
+        Lyrics.Result y = song.apply(0);
+        LyricSync.settle(y, song.apply(600), song.apply(1_400L));
+        assertEquals(11_400L, y.lines.get(0).time, 150);
+        // what was word-timed moves with its line
+        Lyrics.Result w = song.apply(1_400L);
+        LyricSync.settle(w, song.apply(0), song.apply(5));
+        assertEquals(w.lines.get(3).time, w.lines.get(3).words.get(0).start);
+        assertEquals(25_000L, w.lines.get(3).time, 150);
+    }
+
     @Test public void lineOnlyLyricsSweepOverTheirSungLength() {
         // only line starts known: each line fills over an estimate of how long it is sung, then the dots show
         // until the next line when the gap is clearly longer than that

@@ -160,7 +160,9 @@ final class KugouLyrics {
             Lyrics.Word z = words.get(words.size() - 1);
             r.lines.add(new Lyrics.Line(Math.max(0, start), Math.max(1, z.start + z.duration), text.toString().trim(), words));
         }
-        r = Lyrics.stripCredits(r);
+        // the first line is always "title - singer", often in another language, and "sung" until the first real one
+        if (!r.lines.isEmpty() && r.lines.get(0).time < 8_000L && r.lines.get(0).text.matches(".*\\S\\s+[-–—]\\s+\\S.*")) r.lines.remove(0);
+        r = Lyrics.stripCredits(r, fullTitle, "");
         if (r == null || r.lines.size() < 3) return null;
         r.lines.sort((a, b) -> Long.compare(a.time, b.time));
         r.synced = true;

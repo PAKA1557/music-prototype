@@ -343,11 +343,11 @@ final class LyricSync {
         List<Lyrics.Result> heard = new ArrayList<>();
         List<Long> says = new ArrayList<>();
         long da = Lyrics.computeAlignmentDelta(anchor, a);
-        if (da != Long.MIN_VALUE) { heard.add(a); says.add(-da); }
+        if (da != Long.MIN_VALUE && !copied(anchor, a)) { heard.add(a); says.add(-da); }
         if (others != null) for (Lyrics.Result r : others) {
             long d = Lyrics.computeAlignmentDelta(anchor, r);
             if (d == Long.MIN_VALUE) continue;
-            boolean again = false;
+            boolean again = copied(anchor, r);         // the anchor's own file has nothing to add
             for (Lyrics.Result h : heard) again |= copied(h, r);
             if (!again) { heard.add(r); says.add(-d); }
         }
@@ -356,11 +356,22 @@ final class LyricSync {
         if (others != null) asked.addAll(Arrays.asList(others));
         if (retime(anchor, asked)) return;
         long shift = vote(says);
+        if (shift == 0 && says.size() > 1) {
+            // all to the same side but far apart (서른 즈음에: 0.6 and 1.5 s): the one timed word by word was made to the sound
+            long timed = 0;
+            boolean oneSide = true;
+            for (int i = 0; i < says.size(); i++) {
+                long d = says.get(i);
+                oneSide &= Math.abs(d) >= 220L && Long.signum(d) == Long.signum(says.get(0));
+                if (timed == 0 && Math.abs(d) <= 1500L && voice(heard.get(i), asked)) timed = d;
+            }
+            if (oneSide) shift = timed;
+        }
         if (da == Long.MIN_VALUE && shift == 0) return;
         for (int i = 0; i < anchor.lines.size(); i++) {
             Lyrics.Line l = anchor.lines.get(i);
             long next = i + 1 < anchor.lines.size() ? anchor.lines.get(i + 1).time : Long.MAX_VALUE;
-            Lyrics.Line n = new Lyrics.Line(l.time == 0 ? 0 : Math.max(0, l.time + shift), l.endTime > 0 ? Math.max(1, l.endTime + shift) : 0, l.text, l.trans, l.words);
+            Lyrics.Line n = new Lyrics.Line(l.time == 0 ? 0 : Math.max(0, l.time + shift), l.endTime > 0 ? Math.max(1, l.endTime + shift) : 0, l.text, l.trans, moved(l.words, shift, 0));
             n.explicitEnd = l.explicitEnd;
             if (!n.explicitEnd && da != Long.MIN_VALUE) for (int k = 0; k + 1 < a.lines.size(); k++) {
                 Lyrics.Line x = a.lines.get(k), mark = a.lines.get(k + 1);
@@ -371,6 +382,20 @@ final class LyricSync {
             }
             anchor.lines.set(i, n);
         }
+    }
+
+    /** {@code r}, or a source {@code r} is a copy of, is timed word by word. */
+    private static boolean voice(Lyrics.Result r, List<Lyrics.Result> asked) {
+        if (Lyrics.wordCoverage(r) >= 0.6f) return true;
+        for (Lyrics.Result x : asked) if (x != null && x != r && Lyrics.wordCoverage(x) >= 0.6f && copied(r, x)) return true;
+        return false;
+    }
+
+    private static List<Lyrics.Word> moved(List<Lyrics.Word> words, double a, double b) {
+        if (words == null) return null;
+        List<Lyrics.Word> out = new ArrayList<>();
+        for (Lyrics.Word w : words) out.add(new Lyrics.Word(Math.max(0, Math.round(w.start + a + b * w.start)), w.duration, w.text));
+        return out;
     }
 
     /**
@@ -401,7 +426,7 @@ final class LyricSync {
             for (int k = 0; k < anchor.lines.size(); k++) {
                 Lyrics.Line l = anchor.lines.get(k);
                 Lyrics.Line n = new Lyrics.Line(l.time == 0 ? 0 : Math.max(0, Math.round(l.time + a + b * l.time)),
-                        l.endTime > 0 ? Math.max(1, Math.round(l.endTime + a + b * l.endTime)) : 0, l.text, l.trans, l.words);
+                        l.endTime > 0 ? Math.max(1, Math.round(l.endTime + a + b * l.endTime)) : 0, l.text, l.trans, moved(l.words, a, b));
                 n.explicitEnd = l.explicitEnd;
                 anchor.lines.set(k, n);
             }

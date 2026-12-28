@@ -111,7 +111,7 @@ final class Lyrics {
         synchronized (CACHE) { CACHE.clear(); MISSING.clear(); LENGTH.clear(); AGAIN.clear(); generation++; }
         Context ctx = c != null ? c : Img.appContext;
         if (ctx != null) {
-            for (String dirName : new String[]{"lyrics_v4", "lyrics_v5", "lyrics_v6", "lyrics_v7", "lyrics_v8", "lyrics_v9", "lyrics_v10", "lyrics_v11", "lyrics_v12", "lyrics_v13", "lyrics_v14"}) {
+            for (String dirName : new String[]{"lyrics_v4", "lyrics_v5", "lyrics_v6", "lyrics_v7", "lyrics_v8", "lyrics_v9", "lyrics_v10", "lyrics_v11", "lyrics_v12", "lyrics_v13", "lyrics_v14", "lyrics_v15"}) {
                 File d = new File(ctx.getCacheDir(), dirName);
                 File[] fs = d.listFiles();
                 if (fs != null) for (File f : fs) f.delete();
@@ -500,7 +500,7 @@ final class Lyrics {
                     Result ne = lookupOne(ctx, t, SRC_NETEASE, wantKoSub);
                     first = preferWordTimed(first, ne);
                 }
-                if (first != null && first.synced) r = first;
+                if (first != null && first.synced) r = helped(ctx, t, first, prio);
                 else {
                     Result other = lookup(ctx, t, wantKoSub, prio);
                     r = preferPlain(first, other);
@@ -517,7 +517,7 @@ final class Lyrics {
             dirty = r != null;
             if (r != null) {
                 r.length = t.durationGuessed ? 0L : t.duration;
-                File before = file(t.id, "lyrics_v13");
+                File before = file(t.id, "lyrics_v14");
                 if (before != null && before.exists()) {
                     dropOffsetOfOtherTimes(ctx, t.id, readDisk(t.id, before), r);
                     before.delete();
@@ -525,7 +525,7 @@ final class Lyrics {
             }
         }
         // credit lines ("作词 : …", "Composer: …") and copyright notices are not lyrics (also in older cached copies)
-        if (r != null) r = stripCredits(r);
+        if (r != null) r = stripCredits(r, t.name, t.artist);
         // "****" from NetEase and others: the words come from LRCLIB's text, the timing stays (also in older cached copies)
         if (r != null && !r.unmasked && LyricsUncensor.count(r) > 0) {
             List<String> texts = isProviderEnabled(ctx, SRC_LRCLIB) ? lrclibTexts(namuArtist, namuClean) : new ArrayList<>();
@@ -868,6 +868,35 @@ final class Lyrics {
     }
 
     /**
+     * Lyrics from the provider chosen in Settings, which are used as they are: the others only say whether all its times
+     * are off ({@link LyricSync#settle}), and Kugou lends its word timing where the provider has whole lines only.
+     */
+    private static Result helped(Context c, Player.Track t, Result r, String id) {
+        if (t.durationGuessed || t.duration <= 0 || YouTubeMusic.isYtm(t) && YouTubeMusic.isVideoTrack(t)) return r;
+        r = stripCredits(r, t.name, t.artist);
+        if (r == null) return null;
+        java.util.Map<String, java.util.concurrent.FutureTask<Result>> asked = new java.util.LinkedHashMap<>();
+        for (String s : new String[]{SRC_LRCLIB, SRC_YTM, SRC_KUGOU}) {
+            if (s.equals(id) || !isProviderEnabled(c, s)) continue;
+            java.util.concurrent.FutureTask<Result> f = new java.util.concurrent.FutureTask<>(() -> lookupOne(c, t, s, false));
+            asked.put(s, f);
+            new Thread(f, "lyrics-check").start();
+        }
+        java.util.Map<String, Result> got = new HashMap<>();
+        long until = System.currentTimeMillis() + 8_000L;
+        for (Map.Entry<String, java.util.concurrent.FutureTask<Result>> e : asked.entrySet()) {
+            try { got.put(e.getKey(), e.getValue().get(Math.max(1, until - System.currentTimeMillis()), java.util.concurrent.TimeUnit.MILLISECONDS)); } catch (Exception ignored) {}
+        }
+        Result kg = got.get(SRC_KUGOU);
+        LyricSync.settle(r, got.get(SRC_LRCLIB), got.get(SRC_YTM), kg);
+        Result worded = wordCoverage(r) >= 0.6f || kg == null || wordCoverage(kg) < 0.6f ? null : LyricSync.graft(r, kg);
+        if (worded == null) return r;
+        worded.source = "Kugou · " + r.source;
+        worded.off = r.off; worded.exact = r.exact;
+        return worded;
+    }
+
+    /**
      * A music video is cut differently from the song (an intro, a pause in the story): lyrics found by title are timed to
      * the song and would run ahead or behind all the way. Unless they were made for this upload, or for a recording of
      * just this length, only their words are used.
@@ -959,7 +988,12 @@ final class Lyrics {
 
         // 2) NetEase Cloud Music (YRC word-sync + LRC + native Korean tlyric)
         if (isProviderEnabled(c, SRC_NETEASE) && !SRC_NETEASE.equals(skip)) {
-            Result r = forUpload(netEaseAsked ? netEase : lookupNetEase(artist, name, clean, t.duration, wantKoSub), video);
+            Result r = netEaseAsked ? netEase : lookupNetEase(artist, name, clean, t.duration, wantKoSub);
+            if (r != null && r.synced) {
+                Result worded = kugouWords(c, t, clean, r, skip);
+                if (worded != null) r = worded;
+            }
+            r = forUpload(r, video);
             if (r != null) {
                 if (wantKoSub) extractDualKoreanLines(r);
                 if (r.synced) {
@@ -2133,6 +2167,62 @@ final class Lyrics {
         return t.contains("纯音乐") && (t.contains("欣赏") || t.contains("请"));             // "instrumental, please enjoy"
     }
 
+    /** "Composition: …", "Vocal Directed by：…", "작사 : …", "기타：…": whoever is named before the colon had a hand in the record. */
+    private static final Pattern ROLE = Pattern.compile("(?i)^[^:：]{0,40}?(?:"
+            + "\\bby|composition|composer|arrangement|arranger|lyrics?|lyricist|writers?|publisher|publishing|producer|production|"
+            + "vocals?|chorus|guitars?|bass|drums?|piano|keyboards?|keybord|synth(?:esizer)?s?|strings?|programming|mix(?:ing|ed)?|master(?:ing|ed)?|"
+            + "record(?:ing|ed)?|engineer|studio|director|single|album|artist|title|label|copyright|released?|"
+            + "작사가?|작곡가?|편곡자?|작사\\s*[/,·&]\\s*작곡|노래|가수|아티스트|앨범|제목|곡명|발매일?|프로듀서|프로듀싱|제작|기획|코러스|보컬|기타|드럼|베이스|피아노|건반|"
+            + "스트링|신디사이저|프로그래밍|녹음|믹싱|마스터링|엔지니어|디렉팅|디렉터|연주|저작권|"
+            + "[词詞曲编編][曲作]?|制作.{0,3}|製作.{0,3}|翻译|翻譯|歌词|歌詞|专辑|專輯|混音|演唱|原唱|歌手|录音|錄音|母带|母帶"
+            + ")\\s*[)）\\]】]?\\s*[:：∶]\\s*\\S.*$");
+    /** "작사 김광석 작곡 김광석", without a colon. */
+    private static final Pattern ROLE_KO = Pattern.compile("^\\s*(?:작사|작곡|편곡)(?:\\s*[/,·&]\\s*(?:작사|작곡|편곡))*\\s+\\S.*$|^\\s*(?:작사|작곡|편곡)\\s*[/,·&]\\s*(?:작사|작곡|편곡).*$");
+    /** "태양：" alone on its line: who sings what follows. */
+    private static final Pattern SINGER = Pattern.compile("^[\\p{L}\\p{N} .&/,·()（）-]{1,24}\\s*[:：]\\s*$");
+
+    /**
+     * {@link #stripCredits(Result)}, and what stands above the first sung line: the song's title and singer, and names
+     * under any other role. Only up there, as further down "그가 말했다: …" is a lyric.
+     */
+    static Result stripCredits(Result r, String title, String artist) {
+        r = stripCredits(r);
+        if (r == null) return null;
+        List<Line> keep = new ArrayList<>(r.lines);
+        String name = norm(cleanTitle(title == null ? "" : title));
+        for (int i = 0, seen = 0; i < keep.size() && seen < 40; seen++) {
+            Line l = keep.get(i);
+            String s = l.text.trim();
+            if (s.isEmpty() || s.equals("♪")) { i++; continue; }
+            boolean info = ROLE.matcher(s).matches() || ROLE_KO.matcher(s).matches() || SINGER.matcher(s).matches() || s.matches("[-=_*~·.—–\\s]{3,}");
+            // "서른 즈음에 - 金光石 (김광석)"
+            if (!info && l.time < 8_000L && s.matches(".*\\S\\s+[-–—]\\s+\\S.*")) info = namesSong(s, name, artist);
+            // the title alone, long before anyone sings
+            if (!info && !name.isEmpty() && norm(cleanTitle(s)).equals(name)) {
+                long next = -1;
+                for (int k = i + 1; k < keep.size() && next < 0; k++) if (!keep.get(k).text.trim().isEmpty()) next = keep.get(k).time;
+                info = r.synced && next - l.time >= 8_000L;
+            }
+            if (!info) break;
+            keep.remove(i);
+        }
+        for (int i = keep.size() - 1; i >= 0; i--) if (SINGER.matcher(keep.get(i).text.trim()).matches()) keep.remove(i);
+        if (keep.size() == r.lines.size()) return r;
+        boolean any = false;
+        for (Line l : keep) any |= !l.text.trim().isEmpty();
+        if (!any) return null;
+        r.lines.clear();
+        r.lines.addAll(keep);
+        return r;
+    }
+
+    private static boolean namesSong(String s, String name, String artist) {
+        String n = norm(s);
+        if (!name.isEmpty() && n.contains(name)) return true;
+        for (String a : YouTubeMusic.splitArtists(artist)) if (norm(a).length() >= 2 && n.contains(norm(a))) return true;
+        return false;
+    }
+
     /** {@code r} without its credit lines; null when nothing else was in it. */
     static Result stripCredits(Result r) {
         if (r == null) return null;
@@ -2198,7 +2288,7 @@ final class Lyrics {
     }
 
     // ---- disk cache (v12: with the song length they were chosen for; v11: YouTube Music native timedLyricsModel + anchor-aligned word-sync) ----
-    private static File file(String id) { return file(id, "lyrics_v14"); }
+    private static File file(String id) { return file(id, "lyrics_v15"); }
 
     private static File file(String id, String dir) {
         if (Img.appContext == null) return null;
