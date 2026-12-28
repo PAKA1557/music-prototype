@@ -979,6 +979,85 @@ public class ParseTest {
         assertEquals(17_200L, Lyrics.finalizeEndTimes(y, 60_000).lines.get(1).endTime);
     }
 
+    @Test public void aCopiedFileIsOneVote() {
+        java.util.function.LongFunction<Lyrics.Result> song = at -> {
+            Lyrics.Result r = new Lyrics.Result();
+            r.synced = true;
+            for (int i = 0; i < 12; i++) r.lines.add(new Lyrics.Line(10_000L + 5_000L * i + at + (at == 0 ? 0 : (i * 37 % 11) * 12 - 60), "이건 " + (char) ('가' + i * 600) + "번째 줄이야"));
+            return r;
+        };
+        Lyrics.Result a = song.apply(700), b = song.apply(702), other = new Lyrics.Result();
+        other.synced = true;
+        for (int i = 0; i < a.lines.size(); i++) other.lines.add(new Lyrics.Line(a.lines.get(i).time + (i * 53 % 7) * 30 - 90, a.lines.get(i).text));
+        assertTrue(LyricSync.copied(a, b));
+        assertFalse(LyricSync.copied(a, other));
+        Lyrics.Result y = song.apply(0);
+        LyricSync.settle(y, null, a, b);
+        assertEquals("the same file twice", 10_000L, y.lines.get(0).time);
+        LyricSync.settle(y, null, a, other);
+        assertEquals("two of their own", 10_700L, y.lines.get(0).time, 60);
+        assertEquals(545, LyricSync.vote(java.util.Arrays.asList(530L, -240L, 560L)));
+        assertEquals("one is with YouTube Music", 0, LyricSync.vote(java.util.Arrays.asList(740L, 0L, 692L)));
+        assertEquals("the nearer of the two", 390, LyricSync.vote(java.util.Arrays.asList(390L, 655L)));
+        assertEquals(-390, LyricSync.vote(java.util.Arrays.asList(-390L, -655L)));
+        assertEquals(0, LyricSync.vote(java.util.Arrays.asList(700L)));
+    }
+
+    /** Come and Get Your Love: YouTube Music has the times of a pressing that runs 1 % slower. */
+    @Test public void slowerPressingIsPulledBack() {
+        java.util.function.BiFunction<Double, Long, Lyrics.Result> song = (speed, off) -> {
+            Lyrics.Result r = new Lyrics.Result();
+            r.synced = true;
+            r.off = off;
+            for (int i = 0; i < 30; i++) r.lines.add(new Lyrics.Line(Math.round((10_000L + 6_500L * i) * speed) + (off == 0 ? i * 37 % 90 : i * 53 % 110), "line " + (char) ('a' + i % 26) + (i * 7919) + " of the song"));
+            return r;
+        };
+        Lyrics.Result y = song.apply(1.011, -1L);
+        long last = y.lines.get(29).time;
+        LyricSync.settle(y, song.apply(1.0, 0L), song.apply(1.011, 2_250L), song.apply(1.0, 65L));
+        assertEquals(10_000L, y.lines.get(0).time, 200);
+        assertEquals(198_500L, y.lines.get(29).time, 200);
+        for (Lyrics.Result third : new Lyrics.Result[]{null, song.apply(1.011, 65L)}) {
+            y = song.apply(1.011, -1L);
+            LyricSync.settle(y, song.apply(1.0, 0L), third);
+            assertEquals("one source is not enough", last, y.lines.get(29).time);
+        }
+    }
+
+    /** A line held for a quarter of a minute keeps its word timing. */
+    @Test public void longHeldLineKeepsItsWords() {
+        Lyrics.Result a = Lyrics.parse("[00:10.00]바람 불어와\n[00:30.00]지나간 세월에\n[00:36.00]두 눈을 감아본다\n[00:42.00]나를 스치는", "");
+        Lyrics.Result w = KugouLyrics.parse("[10000,16000]<0,800,0>바람 <800,15200,0>불어와\n[30000,5000]<0,2000,0>지나간 <2000,3000,0>세월에\n[36000,5000]<0,400,0>두 <400,1100,0>눈을 <1500,3500,0>감아본다\n[42000,4000]<0,2000,0>나를 <2000,2000,0>스치는", "");
+        Lyrics.Result g = LyricSync.graft(a, w);
+        assertNotNull(g.lines.get(0).words);
+        assertEquals(26_000L, g.lines.get(0).endTime, 50);
+    }
+
+    @Test public void kugouWordTiming() throws Exception {
+        String krc = "[ti:사계]\r\n[offset:0]\r\n[0,900]<0,900,0>태연 - 사계\r\n[1000,2000]<0,400,0>사계절이 <400,1600,0>와\r\n[3500,1000]<0,300,0>그<300,700,0>리고 \r\n[5000,3000]<0,3000,0>또\r\n";
+        byte[] key = {64, 71, 97, 119, 94, 50, 116, 71, 81, 54, 49, 45, (byte) 206, (byte) 210, 110, 105};
+        java.io.ByteArrayOutputStream z = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.DeflaterOutputStream d = new java.util.zip.DeflaterOutputStream(z)) { d.write(krc.getBytes("UTF-8")); }
+        byte[] in = z.toByteArray(), file = new byte[in.length + 4];
+        System.arraycopy("krc1".getBytes("UTF-8"), 0, file, 0, 4);
+        for (int i = 0; i < in.length; i++) file[i + 4] = (byte) (in[i] ^ key[i % 16]);
+        assertEquals(krc, KugouLyrics.open(file));
+        assertNull(KugouLyrics.open("<html>".getBytes("UTF-8")));
+        Lyrics.Result r = KugouLyrics.parse(krc, "사계");
+        Lyrics.Line held = r.lines.get(r.lines.size() - 3);
+        assertEquals("사계절이 와", held.text);
+        assertEquals(1_400L, held.words.get(1).start);
+        assertEquals(1_600L, held.words.get(1).duration);
+        assertEquals("그리고", r.lines.get(r.lines.size() - 2).text);
+        assertNull("a live recording is not the song", KugouLyrics.parse(krc.replace("사계]", "사계 (Live)]"), "사계"));
+        assertNull("nor is its backing track", KugouLyrics.parse(krc.replace("사계]", "사계 (伴奏)]"), "사계"));
+
+        List<String> s = KugouLyrics.spellings(java.util.Arrays.asList("Don Toliver"), "Lose My Mind", "Lose My Mind [From F1® The Movie] (feat. Doja Cat)");
+        assertTrue(s.toString(), s.contains("Don Toliver、Doja Cat - Lose My Mind"));
+        s = KugouLyrics.spellings(java.util.Arrays.asList("JANNABI"), "사계 Four Seasons", "사계 Four Seasons");
+        assertTrue(s.toString(), s.contains("Jannabi - 사계") && s.contains("JANNABI - 사계 (Four Seasons)") && s.size() <= 16);
+    }
+
     @Test public void cutOffAndKoreanSwearingIsFilledIn() {
         Lyrics.Result r = Lyrics.parse("[00:01.00]They gon' tell the story, sh- was different with me\n[00:03.00]Su- su- sugar, b- baby\n[00:05.00]아 씨X 몰라 존X 좋아\n[00:07.00]TXT의 노래 X세대", "");
         assertEquals(4, LyricsUncensor.count(r));

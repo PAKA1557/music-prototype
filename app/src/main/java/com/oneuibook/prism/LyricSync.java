@@ -126,15 +126,17 @@ final class LyricSync {
         int[] letters = new int[n];
         for (int i = 0; i < n; i++) {
             String s = lines.lines.get(i).text;
-            for (int k = 0; k < s.length(); k++) if (Character.isLetterOrDigit(s.charAt(k))) { a.add(s.charAt(k), i, k, 0, 0); letters[i]++; }
+            boolean[] side = backing(s);
+            for (int k = 0; k < s.length(); k++) if (Character.isLetterOrDigit(s.charAt(k))) { a.add(s.charAt(k), i, k, 0, 0); if (!side[k]) letters[i]++; }
         }
-        for (Lyrics.Line l : words.lines) {
+        for (int q = 0; q < words.lines.size(); q++) {
+            Lyrics.Line l = words.lines.get(q);
             if (l.words == null) continue;
             for (Lyrics.Word w : l.words) {
                 int m = 0, j = 0;
                 for (int k = 0; k < w.text.length(); k++) if (Character.isLetterOrDigit(w.text.charAt(k))) m++;
                 for (int k = 0; k < w.text.length(); k++) if (Character.isLetterOrDigit(w.text.charAt(k))) {
-                    b.add(w.text.charAt(k), 0, k, w.start + w.duration * j / m, w.start + w.duration * (j + 1) / m);
+                    b.add(w.text.charAt(k), q, k, w.start + w.duration * j / m, w.start + w.duration * (j + 1) / m);
                     j++;
                 }
             }
@@ -151,18 +153,23 @@ final class LyricSync {
             long[] t = new long[l.text.length() * 2];
             Arrays.fill(t, -1);
             long lo = Long.MAX_VALUE, hi = -1;
+            int from = -1;
+            boolean oneLine = true;
+            boolean[] side = backing(l.text);
             while (y < a.n && a.line[y] == i) {
                 int m = match[y];
                 if (m >= 0) {
-                    hits++;
+                    if (!side[a.index[y]]) hits++;
+                    if (from < 0) from = b.line[m];
+                    oneLine &= from == b.line[m];
                     t[a.index[y] * 2] = b.from[m]; t[a.index[y] * 2 + 1] = b.to[m];
                     lo = Math.min(lo, b.from[m]); hi = Math.max(hi, b.to[m]);
                 }
                 y++;
             }
-            // letters picked up from all over the song are no match
+            // letters picked up from all over the song are no match; one line there may be held for as long as it likes
             long room = Math.max(9_000L, letters[i] * 900L);
-            if (hits >= 0.7f * letters[i] && hits > 0 && hi - lo <= room) {
+            if (hits >= 0.7f * letters[i] && hits > 0 && (oneLine || hi - lo <= room)) {
                 ok[i] = true;
                 at[i] = t;
                 // where the line would start were its first letters matched too
@@ -203,6 +210,17 @@ final class LyricSync {
         }
         out.lines.sort((p, q) -> Long.compare(p.time, q.time));
         return out;
+    }
+
+    private static final java.util.regex.Pattern BACKING = java.util.regex.Pattern.compile("\\([^)]*\\)|(?i)\\b(?:o+h+|a+h+|wo+a*h*|ye+a+h+|hey|uh+|mm+)\\b");
+
+    /** Which letters are the choir's: "(ooh)", "Yeah" — one source writes them, the next leaves them out. All-choir lines count in full. */
+    private static boolean[] backing(String s) {
+        boolean[] b = new boolean[s.length()];
+        java.util.regex.Matcher m = BACKING.matcher(s);
+        while (m.find()) Arrays.fill(b, m.start(), m.end(), true);
+        for (int k = 0; k < b.length; k++) if (!b[k] && Character.isLetterOrDigit(s.charAt(k))) return b;
+        return new boolean[s.length()];
     }
 
     /** Median of the deltas of the matched lines near {@code i} (itself included). */
@@ -316,23 +334,35 @@ final class LyricSync {
     }
 
     /**
-     * YouTube Music's own times ({@code anchor}) are now and then all early or late, by up to half a second or more. Two
-     * other sources that agree with each other, line after line, outvote them: the whole song is moved. Where the singing
-     * stops, which YouTube Music never says, is taken over from {@code a} for lines it marks an end for.
+     * YouTube Music's own times ({@code anchor}) are now and then all early or late, by up to half a second or more. Other
+     * sources that agree with each other, line after line, outvote them: the whole song is moved ({@link #vote}). Where the
+     * singing stops, which YouTube Music never says, is taken over from {@code a} for lines it marks an end for.
      */
-    static void settle(Lyrics.Result anchor, Lyrics.Result a, Lyrics.Result b) {
+    static void settle(Lyrics.Result anchor, Lyrics.Result a, Lyrics.Result... others) {
+        if (!anchor.synced || anchor.lines.isEmpty()) return;
+        List<Lyrics.Result> heard = new ArrayList<>();
+        List<Long> says = new ArrayList<>();
         long da = Lyrics.computeAlignmentDelta(anchor, a);
-        if (da == Long.MIN_VALUE) return;
-        long db = Lyrics.computeAlignmentDelta(anchor, b);
-        long shift = 0;
-        if (db != Long.MIN_VALUE && Math.abs(da - db) <= 200L && Math.abs(da) >= 220L && Math.abs(db) >= 220L
-                && Math.abs(da) <= 1500L && Long.signum(da) == Long.signum(db)) shift = -(da + db) / 2;
+        if (da != Long.MIN_VALUE) { heard.add(a); says.add(-da); }
+        if (others != null) for (Lyrics.Result r : others) {
+            long d = Lyrics.computeAlignmentDelta(anchor, r);
+            if (d == Long.MIN_VALUE) continue;
+            boolean again = false;
+            for (Lyrics.Result h : heard) again |= copied(h, r);
+            if (!again) { heard.add(r); says.add(-d); }
+        }
+        List<Lyrics.Result> asked = new ArrayList<>();
+        asked.add(a);
+        if (others != null) asked.addAll(Arrays.asList(others));
+        if (retime(anchor, asked)) return;
+        long shift = vote(says);
+        if (da == Long.MIN_VALUE && shift == 0) return;
         for (int i = 0; i < anchor.lines.size(); i++) {
             Lyrics.Line l = anchor.lines.get(i);
             long next = i + 1 < anchor.lines.size() ? anchor.lines.get(i + 1).time : Long.MAX_VALUE;
-            Lyrics.Line n = new Lyrics.Line(Math.max(0, l.time + shift), l.endTime > 0 ? Math.max(1, l.endTime + shift) : 0, l.text, l.trans, l.words);
+            Lyrics.Line n = new Lyrics.Line(l.time == 0 ? 0 : Math.max(0, l.time + shift), l.endTime > 0 ? Math.max(1, l.endTime + shift) : 0, l.text, l.trans, l.words);
             n.explicitEnd = l.explicitEnd;
-            if (!n.explicitEnd) for (int k = 0; k + 1 < a.lines.size(); k++) {
+            if (!n.explicitEnd && da != Long.MIN_VALUE) for (int k = 0; k + 1 < a.lines.size(); k++) {
                 Lyrics.Line x = a.lines.get(k), mark = a.lines.get(k + 1);
                 long at = mark.time + da + shift;
                 if (!mark.text.trim().isEmpty() || Math.abs(x.time + da - l.time) > 900L || !x.text.equalsIgnoreCase(l.text)) continue;
@@ -341,6 +371,130 @@ final class LyricSync {
             }
             anchor.lines.set(i, n);
         }
+    }
+
+    /**
+     * Times made for a pressing that runs a little slower or faster (Come and Get Your Love: 1 %) are right at first and
+     * a second or two off at the end. When two sources made for a recording of just this length agree on that, the lines
+     * are moved by more and more. A source of another length has no say: it may well be the other pressing.
+     */
+    private static boolean retime(Lyrics.Result anchor, List<Lyrics.Result> asked) {
+        List<double[]> fits = new ArrayList<>();
+        List<Long> off = new ArrayList<>();
+        List<Lyrics.Result> heard = new ArrayList<>();
+        for (Lyrics.Result r : asked) {
+            if (r == null || !r.synced || r.off < 0 || r.off > 1500L) continue;
+            boolean again = false;
+            for (Lyrics.Result h : heard) again |= copied(h, r);
+            double[] f = again ? null : drift(anchor, r);
+            if (f != null) { heard.add(r); fits.add(f); off.add(r.off); }
+        }
+        long end = anchor.lines.get(anchor.lines.size() - 1).time;
+        for (int i = 0; i < fits.size(); i++) for (int j = i + 1; j < fits.size(); j++) {
+            double[] x = fits.get(i), y = fits.get(j);
+            if (Math.abs(x[1]) * end < 1200 || Math.abs(y[1]) * end < 1200 || x[1] * y[1] < 0) continue;
+            if (Math.abs(x[0] - y[0]) > 600 || Math.abs(x[0] + x[1] * end - y[0] - y[1] * end) > 600) continue;
+            boolean denied = false;
+            for (int k = 0; k < fits.size(); k++) if (k != i && k != j) denied |= Math.abs(fits.get(k)[1]) * end < 300 && off.get(k) <= Math.max(off.get(i), off.get(j)) + 300L;
+            if (denied) continue;
+            double a = (x[0] + y[0]) / 2, b = (x[1] + y[1]) / 2;
+            for (int k = 0; k < anchor.lines.size(); k++) {
+                Lyrics.Line l = anchor.lines.get(k);
+                Lyrics.Line n = new Lyrics.Line(l.time == 0 ? 0 : Math.max(0, Math.round(l.time + a + b * l.time)),
+                        l.endTime > 0 ? Math.max(1, Math.round(l.endTime + a + b * l.endTime)) : 0, l.text, l.trans, l.words);
+                n.explicitEnd = l.explicitEnd;
+                anchor.lines.set(k, n);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * {@code r} against {@code anchor}: {ms at the start, ms more for each ms of song}; null when a straight line does not
+     * describe it. The texts are matched letter by letter, as the two seldom split the lines alike.
+     */
+    static double[] drift(Lyrics.Result anchor, Lyrics.Result r) {
+        Chars a = new Chars(), b = new Chars();
+        for (int i = 0; i < anchor.lines.size(); i++) {
+            String s = anchor.lines.get(i).text;
+            for (int k = 0, m = 0; k < s.length(); k++) if (Character.isLetterOrDigit(s.charAt(k))) a.add(s.charAt(k), i, m++, 0, 0);
+        }
+        for (Lyrics.Line l : r.lines) {
+            boolean first = true;
+            if (l.words == null) {
+                for (int k = 0; k < l.text.length(); k++) if (Character.isLetterOrDigit(l.text.charAt(k))) { b.add(l.text.charAt(k), 0, 0, first ? l.time : -1, 0); first = false; }
+            } else for (Lyrics.Word w : l.words) {
+                first = true;
+                for (int k = 0; k < w.text.length(); k++) if (Character.isLetterOrDigit(w.text.charAt(k))) { b.add(w.text.charAt(k), 0, 0, first ? w.start : -1, 0); first = false; }
+            }
+        }
+        if (a.n < 8 || b.n < 8 || (long) a.n * b.n > 24_000_000L) return null;
+        int[] match = align(a, b);
+        List<long[]> at = new ArrayList<>();
+        for (int x = 0; x + 2 < a.n; x++) {
+            int m = match[x];
+            if (a.index[x] != 0 || m < 0 || b.from[m] < 0 || match[x + 1] != m + 1 || match[x + 2] != m + 2) continue;
+            long t = anchor.lines.get(a.line[x]).time;
+            if (Math.abs(b.from[m] - t) <= 5_000L) at.add(new long[]{t, b.from[m] - t});
+        }
+        if (at.size() < 10) return null;
+        List<Double> slopes = new ArrayList<>();
+        for (int i = 0; i < at.size(); i++) for (int j = i + 1; j < at.size(); j++)
+            if (at.get(j)[0] - at.get(i)[0] >= 20_000L) slopes.add((at.get(j)[1] - at.get(i)[1]) / (double) (at.get(j)[0] - at.get(i)[0]));
+        if (slopes.size() < 20) return null;
+        java.util.Collections.sort(slopes);
+        double slope = slopes.get(slopes.size() / 2);
+        List<Double> v = new ArrayList<>();
+        for (long[] p : at) v.add(p[1] - slope * p[0]);
+        java.util.Collections.sort(v);
+        double start = v.get(v.size() / 2);
+        for (int i = 0; i < v.size(); i++) v.set(i, Math.abs(v.get(i) - start));
+        java.util.Collections.sort(v);
+        return v.get(v.size() * 3 / 4) > 450 || Math.abs(slope) > 0.03 ? null : new double[]{start, slope};
+    }
+
+    /** How far to move the anchor, from how far each independent source says it is early (+) or late (−). */
+    static long vote(List<Long> says) {
+        List<Long> off = new ArrayList<>();
+        boolean agreesWithAnchor = false, split = false;
+        for (long d : says) {
+            if (Math.abs(d) < 220L) agreesWithAnchor = true;
+            else if (Math.abs(d) <= 1500L) off.add(d);          // more than that is another recording, and no opinion
+        }
+        if (agreesWithAnchor || off.size() < 2) return 0;
+        java.util.Collections.sort(off);
+        int at = -1;
+        for (int i = 0; i + 1 < off.size(); i++) {
+            long x = off.get(i), y = off.get(i + 1);
+            if (Long.signum(x) != Long.signum(y)) { split = true; continue; }
+            if (y - x <= 200L && (at < 0 || y - x < off.get(at + 1) - off.get(at))) at = i;
+        }
+        if (at >= 0) return (off.get(at) + off.get(at + 1)) / 2;
+        // all to the same side and not far apart: as far as every one of them goes
+        return split || off.get(off.size() - 1) - off.get(0) > 400L ? 0 : off.get(0) > 0 ? off.get(0) : off.get(off.size() - 1);
+    }
+
+    /** The same file passed on from one source to the other: most lines keep the very same distance. */
+    static boolean copied(Lyrics.Result a, Lyrics.Result b) {
+        List<Long> d = new ArrayList<>();
+        int j = 0;
+        for (Lyrics.Line x : a.lines) {
+            if (x.text.trim().length() < 4) continue;
+            for (int k = j; k < b.lines.size(); k++) {
+                Lyrics.Line y = b.lines.get(k);
+                if (Math.abs(x.time - y.time) > 3000L || !x.text.trim().equalsIgnoreCase(y.text.trim())) continue;
+                d.add(y.time - x.time);
+                j = k + 1;
+                break;
+            }
+        }
+        if (d.size() < 8) return false;
+        java.util.Collections.sort(d);
+        long mid = d.get(d.size() / 2);
+        int same = 0;
+        for (long v : d) if (Math.abs(v - mid) <= 15L) same++;
+        return same * 2 > d.size();
     }
 
     /** Both start every line within {@code ms} of each other (same number of lines). */

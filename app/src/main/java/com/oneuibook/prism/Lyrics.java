@@ -24,7 +24,7 @@ import java.util.regex.Pattern;
  *   1) LRCLIB        (lrclib.net — synced LRC & dual-language LRC)
  *   2) NetEase       (music.163.com — word-synced YRC, LRC & native tlyric Korean subtitle track)
  *   3) QQ Music      (c.y.qq.com — LRC & native trans Korean subtitle track)
- *   4) Kugou         (krcs.kugou.com — synced LRC)
+ *   4) Kugou         (krcs.kugou.com — word-by-word KRC; also lends its word timing to 0) and 1) where NetEase has none)
  *   5) SimpMusic     (api-lyrics.simpmusic.org — community synced LRC)
  *   6) lyrics.ovh    (api.lyrics.ovh — plain text fallback)
  *
@@ -111,7 +111,7 @@ final class Lyrics {
         synchronized (CACHE) { CACHE.clear(); MISSING.clear(); LENGTH.clear(); AGAIN.clear(); generation++; }
         Context ctx = c != null ? c : Img.appContext;
         if (ctx != null) {
-            for (String dirName : new String[]{"lyrics_v4", "lyrics_v5", "lyrics_v6", "lyrics_v7", "lyrics_v8", "lyrics_v9", "lyrics_v10", "lyrics_v11", "lyrics_v12", "lyrics_v13"}) {
+            for (String dirName : new String[]{"lyrics_v4", "lyrics_v5", "lyrics_v6", "lyrics_v7", "lyrics_v8", "lyrics_v9", "lyrics_v10", "lyrics_v11", "lyrics_v12", "lyrics_v13", "lyrics_v14"}) {
                 File d = new File(ctx.getCacheDir(), dirName);
                 File[] fs = d.listFiles();
                 if (fs != null) for (File f : fs) f.delete();
@@ -517,7 +517,7 @@ final class Lyrics {
             dirty = r != null;
             if (r != null) {
                 r.length = t.durationGuessed ? 0L : t.duration;
-                File before = file(t.id, "lyrics_v12");
+                File before = file(t.id, "lyrics_v13");
                 if (before != null && before.exists()) {
                     dropOffsetOfOtherTimes(ctx, t.id, readDisk(t.id, before), r);
                     before.delete();
@@ -603,7 +603,7 @@ final class Lyrics {
                 case SRC_LRCLIB: r = lookupLrclib(artist, name, clean, t.album, t.duration / 1000L, YouTubeMusic.isVideoTrack(t)); break;
                 case SRC_NETEASE: r = lookupNetEase(artist, name, clean, t.duration, wantKoSub); break;
                 case SRC_QQ: r = lookupQqMusic(artist, name, clean, t.duration, wantKoSub); break;
-                case SRC_KUGOU: r = lookupKugou(artist, clean, t.duration); break;
+                case SRC_KUGOU: r = lookupKugou(t, clean, isProviderEnabled(c, SRC_NETEASE)); break;
                 case SRC_SIMPMUSIC: r = lookupSimpMusic(ytmVid, artist, name, clean, t.duration); break;
                 case SRC_MUSIXMATCH: r = lookupMusixmatch(c, artist, clean, t.duration); break;
                 case SRC_LYRICSOVH: r = lookupLyricsOvh(artist, clean); break;
@@ -808,7 +808,7 @@ final class Lyrics {
      * Enriches a videoId-exact synced anchor (YouTube Music or SimpMusic videoId) with NetEase's word-by-word
      * timings and/or Korean subtitles while keeping every timestamp locked to the anchor's exact audio timeline.
      */
-    private static Result enrichAnchoredSynced(Context c, Result anchor, String artist, String name, String clean,
+    private static Result enrichAnchoredSynced(Context c, Player.Track t, Result anchor, String artist, String name, String clean,
             long durMs, boolean wantKoSub, String skip) {
         if (anchor == null || !anchor.synced) return anchor;
         // asked at the same time as NetEase: a third opinion on the times
@@ -818,28 +818,32 @@ final class Lyrics {
             new Thread(other, "lyrics-check").start();
         }
         boolean needKo = wantKoSub && !hasTranslations(anchor) && needsKoreanTranslation(anchor);
-        boolean tryNetEase = isProviderEnabled(c, SRC_NETEASE) && !SRC_NETEASE.equals(skip)
-                && (wordCoverage(anchor) < 0.6f || needKo);
-        if (tryNetEase) {
-            Result ne = lookupNetEase(artist, name, clean, durMs, wantKoSub);
+        boolean askNetEase = isProviderEnabled(c, SRC_NETEASE) && !SRC_NETEASE.equals(skip);
+        boolean needWords = wordCoverage(anchor) < 0.6f;
+        if (needWords || needKo) {
+            Result ne = askNetEase ? lookupNetEase(artist, name, clean, durMs, wantKoSub) : null;
+            Result words = ne != null && ne.synced && wordCoverage(ne) >= 0.6f ? stripCredits(ne) : null;
             Result third = null;
             try { if (other != null) third = other.get(6, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception ignored) {}
-            LyricSync.settle(anchor, third, ne);
-            if (ne != null && ne.synced) {
-                if (wantKoSub) extractDualKoreanLines(ne);
-                // word by word onto the anchor's own lines: one shift for the whole song would let them drift apart where
-                // the two versions differ
-                Result words = wordCoverage(ne) >= 0.6f ? stripCredits(ne) : null;
-                Result grafted = words == null ? null : LyricSync.graft(anchor, words);
-                if (needKo && hasTranslations(ne)) {
-                    long delta = computeAlignmentDelta(anchor, ne);
-                    if (delta != Long.MIN_VALUE) copyTranslationsWithDelta(grafted != null ? grafted : anchor, ne, delta);
-                }
-                if (grafted != null) {
-                    // Keep the timing anchor AFTER " · " so sourceKey() tracks timing by the anchor source
-                    grafted.source = "NetEase · " + anchor.source;
-                    return grafted;
-                }
+            // Kugou has the words of most Korean songs, which NetEase only has line by line, or for another recording
+            Result kg = needWords && (words == null || words.off > 1000L) && isProviderEnabled(c, SRC_KUGOU) && !SRC_KUGOU.equals(skip) ? lookupKugou(t, clean, askNetEase) : null;
+            LyricSync.settle(anchor, third, ne, kg);
+            if (ne != null && ne.synced && wantKoSub) extractDualKoreanLines(ne);
+            // word by word onto the anchor's own lines: one shift for the whole song would let them drift apart where
+            // the two versions differ
+            boolean kgFirst = kg != null && (words == null || kg.off + 1000L < words.off);
+            Result grafted = kgFirst ? LyricSync.graft(anchor, kg) : null;
+            String by = grafted != null ? "Kugou" : "NetEase";
+            if (grafted == null && words != null) grafted = LyricSync.graft(anchor, words);
+            if (grafted == null && kg != null && !kgFirst) { grafted = LyricSync.graft(anchor, kg); by = "Kugou"; }
+            if (needKo && ne != null && ne.synced && hasTranslations(ne)) {
+                long delta = computeAlignmentDelta(anchor, ne);
+                if (delta != Long.MIN_VALUE) copyTranslationsWithDelta(grafted != null ? grafted : anchor, ne, delta);
+            }
+            if (grafted != null) {
+                // Keep the timing anchor AFTER " · " so sourceKey() tracks timing by the anchor source
+                grafted.source = by + " · " + anchor.source;
+                return grafted;
             }
         }
         // Skip extra QQ Music China-server round-trip when the user already has an LLM translation key configured
@@ -852,6 +856,15 @@ final class Lyrics {
             }
         }
         return anchor;
+    }
+
+    /** {@code lines} with Kugou's word timing where NetEase had none; null when it has neither, or other lyrics. */
+    private static Result kugouWords(Context c, Player.Track t, String clean, Result lines, String skip) {
+        if (!isProviderEnabled(c, SRC_KUGOU) || SRC_KUGOU.equals(skip) || wordCoverage(lines) >= 0.6f) return null;
+        Result k = lookupKugou(t, clean, isProviderEnabled(c, SRC_NETEASE));
+        Result r = k == null || wordCoverage(k) < 0.6f ? null : LyricSync.graft(lines, k);
+        if (r != null) { r.source = "Kugou · " + lines.source; r.off = lines.off; r.exact = lines.exact; }
+        return r;
     }
 
     /**
@@ -887,7 +900,7 @@ final class Lyrics {
                 if (video) { r.off = SongVersion.differs(t); r = forUpload(r, true); }
                 if (wantKoSub) extractDualKoreanLines(r);
                 if (r.synced) {
-                    r = enrichAnchoredSynced(c, r, artist, name, clean, t.duration, wantKoSub, skip);
+                    r = enrichAnchoredSynced(c, t, r, artist, name, clean, t.duration, wantKoSub, skip);
                     return finish(r, t.duration, wantKoSub);
                 } else if (plainFallback == null) {
                     plainFallback = r;
@@ -904,7 +917,7 @@ final class Lyrics {
                 r.exact = true;
                 if (wantKoSub) extractDualKoreanLines(r);
                 if (r.synced) {
-                    r = enrichAnchoredSynced(c, r, artist, name, clean, t.duration, wantKoSub, skip);
+                    r = enrichAnchoredSynced(c, t, r, artist, name, clean, t.duration, wantKoSub, skip);
                     return finish(r, t.duration, wantKoSub);
                 } else if (plainFallback == null) {
                     plainFallback = r;
@@ -929,6 +942,10 @@ final class Lyrics {
                 netEase = lookupNetEase(artist, name, clean, t.duration, wantKoSub);
                 Result better = preferWordTimed(r, netEase);
                 if (better != r) { better.off = r.off; r = better; netEase = null; }
+            }
+            if (r != null && r.synced) {
+                Result worded = kugouWords(c, t, clean, r, skip);
+                if (worded != null) r = worded;
             }
             r = forUpload(r, video);
             if (r != null) {
@@ -970,7 +987,7 @@ final class Lyrics {
 
         // 4) Kugou Lyrics
         if (isProviderEnabled(c, SRC_KUGOU) && !SRC_KUGOU.equals(skip)) {
-            Result r = forUpload(lookupKugou(artist, clean, t.duration), video);
+            Result r = forUpload(lookupKugou(t, clean, isProviderEnabled(c, SRC_NETEASE)), video);
             if (r != null) {
                 if (wantKoSub) extractDualKoreanLines(r);
                 if (r.synced) return finish(r, t.duration, wantKoSub);
@@ -1158,17 +1175,8 @@ final class Lyrics {
     // ---- Provider 2: NetEase Cloud Music (YRC + LRC + native Korean tlyric) ----
     private static Result lookupNetEase(String artist, String origTitle, String clean, long durMs, boolean wantKoSub) {
         try {
-            // "新時代 - New Genesis", "怪獣の花唄 - Kaiju no Hanauta": YouTube adds the reading, NetEase knows the first part
-            clean = clean.replaceAll("(?i)\\s*[(\\[][^)\\]]*\\bfrom\\b[^)\\]]*[)\\]]", "").trim();     // (ウタ from ONE PIECE FILM RED)
-            int dash = clean.indexOf(" - ");
-            if (dash > 0 && clean.charAt(dash - 1) >= 0x3040 && clean.substring(dash + 3).matches("[\\p{ASCII}]+")) clean = clean.substring(0, dash).trim();
-            String kw = (artist + " " + clean).trim();
-            if (kw.isEmpty()) return null;
-            // ("search/get/web" answers in an encrypted form)
-            JSONObject s = getObj("https://music.163.com/api/search/get?s=" + Spotify.enc(kw) + "&type=1&limit=10", 5500);
-            if (s == null) return null;
-            JSONObject res = s.optJSONObject("result");
-            JSONArray songs = res == null ? null : res.optJSONArray("songs");
+            clean = neteaseTitle(clean);
+            JSONArray songs = neteaseSongs(artist, clean);
             if (songs == null || songs.length() == 0) return null;
             java.util.TreeMap<Long, Long> byScore = new java.util.TreeMap<>();
             Map<Long, Long> offs = new HashMap<>();
@@ -1265,40 +1273,57 @@ final class Lyrics {
         return null;
     }
 
-    // ---- Provider 4: Kugou Lyrics (strict duration check) ----
-    private static Result lookupKugou(String artist, String title, long durMs) {
+    // ---- Provider 4: Kugou (word by word; the one that has it for most Korean songs) ----
+    private static Result lookupKugou(Player.Track t, String title, boolean askNetEase) {
+        java.util.Set<String> names = new java.util.LinkedHashSet<>();
+        for (String n : YouTubeMusic.splitArtists(t.artist)) if (names.size() < 3 && n.indexOf('(') < 0) names.add(n);
+        // It only finds a singer under the name it knows ("Busker Busker", "金光石"): NetEase lists the same names.
+        if (askNetEase) names.addAll(neteaseArtists(primaryArtist(t.artist), t.name, title, t.duration));
+        return KugouLyrics.find(names, neteaseTitle(title), t.name, t.durationGuessed ? 0L : t.duration);
+    }
+
+    private static final Map<String, JSONObject> NETEASE_SEARCHES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static JSONArray neteaseSongs(String artist, String title) throws Exception {
+        String kw = (artist + " " + title).trim();
+        if (kw.isEmpty()) return null;
+        JSONObject s = NETEASE_SEARCHES.get(kw);
+        if (s == null) {
+            // ("search/get/web" answers in an encrypted form)
+            s = getObj("https://music.163.com/api/search/get?s=" + Spotify.enc(kw) + "&type=1&limit=10", 5500);
+            if (s == null) return null;
+            if (NETEASE_SEARCHES.size() > 20) NETEASE_SEARCHES.clear();
+            NETEASE_SEARCHES.put(kw, s);
+        }
+        JSONObject res = s.optJSONObject("result");
+        return res == null ? null : res.optJSONArray("songs");
+    }
+
+    /** "新時代 - New Genesis", "怪獣の花唄 - Kaiju no Hanauta": YouTube adds the reading, the others know the first part. */
+    static String neteaseTitle(String clean) {
+        clean = clean.replaceAll("(?i)\\s*[(\\[][^)\\]]*\\bfrom\\b[^)\\]]*[)\\]]", "").trim();     // (ウタ from ONE PIECE FILM RED)
+        int dash = clean.indexOf(" - ");
+        return dash > 0 && clean.charAt(dash - 1) >= 0x3040 && clean.substring(dash + 3).matches("[\\p{ASCII}]+") ? clean.substring(0, dash).trim() : clean;
+    }
+
+    /** What NetEase calls the singers of this recording (at most two, best match first). */
+    private static List<String> neteaseArtists(String artist, String origTitle, String clean, long durMs) {
+        List<String> out = new ArrayList<>();
         try {
-            String kw = (artist.isEmpty() ? title : artist + "-" + title).trim();
-            if (kw.isEmpty()) return null;
-            String url = "https://krcs.kugou.com/search?ver=1&man=yes&client=mobi&keyword=" + Spotify.enc(kw)
-                    + (durMs > 0 ? "&duration=" + durMs : "");
-            JSONObject s = getObj(url, 5500);
-            JSONArray cands = s == null ? null : s.optJSONArray("candidates");
-            if (cands == null || cands.length() == 0) return null;
-            JSONObject best = null;
-            long bestDiff = Long.MAX_VALUE;
-            for (int i = 0; i < cands.length(); i++) {
-                JSONObject c = cands.optJSONObject(i);
-                if (c == null) continue;
-                long d = c.optLong("duration", 0);
-                long diff = (durMs > 0 && d > 0) ? Math.abs(d - durMs) : 0;
-                if (durMs > 0 && d > 0 && diff > 3000) continue;
-                if (diff < bestDiff) { bestDiff = diff; best = c; }
+            clean = neteaseTitle(clean);
+            JSONArray songs = neteaseSongs(artist, clean);
+            String want = norm(clean);
+            for (int i = 0; songs != null && i < songs.length() && out.size() < 2; i++) {
+                JSONObject o = songs.getJSONObject(i);
+                if (isVersionMismatch(origTitle, o.optString("name")) || Math.abs(o.optLong("duration") - durMs) > 4500) continue;
+                String n = norm(cleanTitle(o.optString("name")));
+                if (n.isEmpty() || want.isEmpty() || !(n.contains(want) || want.contains(n))) continue;
+                JSONArray a = o.optJSONArray("artists");
+                String s = a == null || a.length() == 0 ? "" : a.getJSONObject(0).optString("name");
+                if (!s.isEmpty() && !out.contains(s)) out.add(s);
             }
-            if (best == null) return null;
-            String id = best.optString("id", "");
-            String key = best.optString("accesskey", "");
-            if (id.isEmpty() || key.isEmpty()) return null;
-            JSONObject dl = getObj("https://lyrics.kugou.com/download?ver=1&client=pc&id=" + Spotify.enc(id)
-                    + "&accesskey=" + Spotify.enc(key) + "&fmt=lrc&charset=utf8", 5500);
-            if (dl == null) return null;
-            String b64 = dl.optString("content", "");
-            if (b64.isEmpty()) return null;
-            String lrcText = new String(Base64.decode(b64, Base64.DEFAULT), StandardCharsets.UTF_8);
-            Result r = parse(lrcText, "");
-            if (r != null) { r.source = "Kugou"; return r; }
         } catch (Exception ignored) {}
-        return null;
+        return out;
     }
 
     // ---- Provider 5: SimpMusic Lyrics API (videoId-exact + community synced LRC) ----
@@ -2160,6 +2185,8 @@ final class Lyrics {
         } finally { h.disconnect(); }
     }
 
+    static String webText(String url, int timeout) throws Exception { return getText(url, timeout); }
+
     private static JSONObject getObj(String url, int timeout) throws Exception {
         String s = getText(url, timeout);
         return s == null ? null : new JSONObject(s);
@@ -2171,7 +2198,7 @@ final class Lyrics {
     }
 
     // ---- disk cache (v12: with the song length they were chosen for; v11: YouTube Music native timedLyricsModel + anchor-aligned word-sync) ----
-    private static File file(String id) { return file(id, "lyrics_v13"); }
+    private static File file(String id) { return file(id, "lyrics_v14"); }
 
     private static File file(String id, String dir) {
         if (Img.appContext == null) return null;
