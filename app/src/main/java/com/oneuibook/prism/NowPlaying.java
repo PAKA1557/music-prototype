@@ -103,6 +103,7 @@ final class NowPlaying extends FrameLayout {
     final LyricsView lyrics;
     /** Translate button centred under the lyrics, just above the seek bar (mod). */
     private final LinearLayout transBtn;
+    private final TextView retryLyrics;
     private final Icons.IconView transIcon;
     private final TextView transText;
     /** Translation lines shown under the lyrics: off when the app starts, then as the button left it. */
@@ -258,6 +259,21 @@ final class NowPlaying extends FrameLayout {
         content.addView(panelHost);
         lyrics = new LyricsView(m);
         panelHost.addView(lyrics, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        retryLyrics = Ui.text(m, m.getString(R.string.retry), 15f, Ui.medium, 0xFFFFFFFF);
+        retryLyrics.setGravity(Gravity.CENTER);
+        retryLyrics.setPadding(Ui.dp(20), 0, Ui.dp(20), 0);
+        retryLyrics.setBackground(Ui.round(0x38FFFFFF, 100));
+        retryLyrics.setVisibility(GONE);
+        retryLyrics.setOnClickListener(v -> {
+            Player.Track current = Player.track;
+            if (current == null || current.id == null || !current.id.equals(lyrics.trackId)) return;
+            Lyrics.retryMissing(current.id);
+            loadLyrics();
+        });
+        LayoutParams retryLayout = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(48), Gravity.TOP | Gravity.START);
+        retryLayout.setMarginStart(Ui.dp(28));
+        retryLayout.topMargin = Ui.dp(60);
+        panelHost.addView(retryLyrics, retryLayout);
         transBtn = new LinearLayout(m);
         transBtn.setOrientation(LinearLayout.HORIZONTAL);
         transBtn.setGravity(Gravity.CENTER);
@@ -1704,6 +1720,7 @@ final class NowPlaying extends FrameLayout {
     /** Shows the translate button when the lyrics have something to translate (or translations of their own). */
     private void syncTransBtn() {
         Lyrics.Result r = lyrics.result();
+        retryLyrics.setVisibility(panel == 1 && r == null && lyrics.trackId != null ? VISIBLE : GONE);
         boolean can = panel == 1 && r != null && lyrics.trackId != null && Lyrics.translatable(getContext(), r);
         transBtn.setVisibility(can ? VISIBLE : GONE);
         if (!can) return;

@@ -650,11 +650,11 @@ final class YouTubeMusic {
     }
 
     /**
-     * Fetches YouTube Music's own timed lyrics JSON for an exact {@code videoId} via the mobile InnerTube clients
+     * Fetches YouTube Music's own lyrics for an exact {@code videoId} via the mobile InnerTube clients
      * ({@code /next} → {@code MPLYt...} tab → {@code /browse} → {@code timedLyricsModel}).
      * Because these timestamps are authored for this exact YouTube audio stream, they avoid master-mismatch sync drift.
      */
-    static JSONObject fetchTimedLyricsSync(String rawVideoId) {
+    static Lyrics.Result fetchTimedLyricsSync(String rawVideoId) {
         String vid = sanitizeVideoId(rawVideoId);
         if (vid.isEmpty() || testFixtures != null) return null;
         boolean auth = signedIn(app);
@@ -685,22 +685,21 @@ final class YouTubeMusic {
                 } catch (Exception ignored) {}
             }
             if (lyricsBrowseId == null || lyricsBrowseId.isEmpty()) return null;
-            // Try the client that returned MPLYt first, then ANDROID_MUSIC (which delivers timedLyricsModel)
+            // Empty models and failed responses must not hide another client's lyrics.
             List<JSONObject> browseClients = new ArrayList<>();
             browseClients.add(clients[0]);
             if (workingCtx != clients[0]) browseClients.add(workingCtx);
-            browseClients.add(clients[1]);
-            JSONObject fallbackPlain = null;
+            for (JSONObject client : clients) if (!browseClients.contains(client)) browseClients.add(client);
+            Lyrics.Result fallbackPlain = null;
             for (JSONObject ctx : browseClients) {
                 try {
                     JSONObject bReq = new JSONObject().put("context", ctx).put("browseId", lyricsBrowseId);
                     JSONObject bRes = postJsonOnce(API_BASE + "browse?prettyPrint=false", bReq, null, auth);
                     if (bRes == null && auth) bRes = postJsonOnce(API_BASE + "browse?prettyPrint=false", bReq, null, false);
-                    if (bRes == null) continue;
-                    List<JSONObject> models = new ArrayList<>();
-                    collectByKey(bRes, "timedLyricsModel", models);
-                    if (!models.isEmpty()) return bRes;
-                    if (fallbackPlain == null) fallbackPlain = bRes;
+                    Lyrics.Result parsed = Lyrics.parseYtmTimedLyrics(bRes);
+                    if (parsed == null) continue;
+                    if (parsed.synced) return parsed;
+                    if (fallbackPlain == null) fallbackPlain = parsed;
                 } catch (Exception ignored) {}
             }
             return fallbackPlain;

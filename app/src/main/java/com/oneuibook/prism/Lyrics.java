@@ -362,6 +362,11 @@ final class Lyrics {
         return true;
     }
 
+    /** A tap on the empty state retries this song without dropping any successful lookups. */
+    static void retryMissing(String id) {
+        synchronized (CACHE) { MISSING.remove(id); }
+    }
+
     static void prefetch(Player.Track t) {
         if (t == null || t.id == null) return;
         synchronized (CACHE) { if (CACHE.containsKey(t.id) || missingNow(t.id)) return; }
@@ -639,8 +644,7 @@ final class Lyrics {
     private static Result lookupYtm(String videoId) {
         if (videoId == null || videoId.isEmpty()) return null;
         try {
-            JSONObject res = YouTubeMusic.fetchTimedLyricsSync(videoId);
-            return parseYtmTimedLyrics(res);
+            return YouTubeMusic.fetchTimedLyricsSync(videoId);
         } catch (Exception ignored) {}
         return null;
     }
@@ -652,13 +656,16 @@ final class Lyrics {
      */
     static Result parseYtmTimedLyrics(JSONObject root) {
         if (root == null) return null;
+        Result untimed = new Result();
+        untimed.source = "YouTube Music";
         JSONArray timedArr = findFirstJsonArray(root, "timedLyricsData");
         if (timedArr != null && timedArr.length() > 0) {
             Result r = new Result();
             for (int i = 0; i < timedArr.length(); i++) {
                 JSONObject item = timedArr.optJSONObject(i);
                 if (item == null) continue;
-                String line = item.optString("lyricLine", "").trim();
+                String line = item.isNull("lyricLine") ? "" : item.optString("lyricLine", "").trim();
+                if (!line.isEmpty()) untimed.lines.add(new Line(-1, line));
                 JSONObject cue = item.optJSONObject("cueRange");
                 if (cue == null) continue;
                 long start = parseCueMs(cue.opt("startTimeMilliseconds"));
@@ -700,7 +707,7 @@ final class Lyrics {
                 if (r != null) { r.source = "YouTube Music"; return r; }
             }
         }
-        return null;
+        return untimed.lines.isEmpty() ? null : untimed;
     }
 
     private static long parseCueMs(Object v) {
@@ -1139,6 +1146,14 @@ final class Lyrics {
 
         if (plainFallback != null) return finish(plainFallback, t.duration, wantKoSub);
 
+        // A Korean transcript can stand alone even when there was no clock to attach it to.
+        if ((hasHangul(artist) || hasHangul(clean)) && !SRC_BUGS.equals(skip) && isProviderEnabled(c, SRC_BUGS)) {
+            Result bugs = BugsLyrics.find(artist, clean);
+            if (bugs != null) return bugs;
+        }
+        Result text = alternateTranscript(alternatives);
+        if (text != null) return text;
+
         // 7) lyrics.ovh (plain text fallback)
         if (isProviderEnabled(c, SRC_LYRICSOVH) && !SRC_LYRICSOVH.equals(skip)) {
             Result r = lookupLyricsOvh(artist, clean);
@@ -1179,7 +1194,9 @@ final class Lyrics {
 
     // ---- Provider 1: LRCLIB ----
     private static Result lookupLrclib(String artist, String name, String clean, String album, long dur, boolean video) {
-        return lookupLrclib(artist, name, clean, album, dur, video, null);
+        List<String> alternatives = new ArrayList<>();
+        Result result = lookupLrclib(artist, name, clean, album, dur, video, alternatives);
+        return result != null ? result : alternateTranscript(alternatives);
     }
 
     private static Result lookupLrclib(String artist, String name, String clean, String album, long dur, boolean video, List<String> alternatives) {
@@ -1208,7 +1225,37 @@ final class Lyrics {
                 if (r != null) { r.source = "LRCLIB"; if (r.synced) return r; if (plain == null) plain = r; }
             }
         } catch (Exception ignored) {}
+        // A title-only search also finds records indexed under the other spelling of a bilingual artist.
+        // Use a compact query for Korean titles and verify both fields locally before using a match.
+        if (hasHangul(clean) && !artist.isEmpty()) {
+            String compact = clean.replaceAll("[\\s\\p{Z}]+", "");
+            r = searchLrclib("track_name=" + Spotify.enc(compact), artist, clean, dur, alternatives);
+            if (r != null) { r.source = "LRCLIB"; if (r.synced || plain == null) return r; }
+        }
         return plain;
+    }
+
+    private static Result alternateTranscript(List<String> alternatives) {
+        for (String text : alternatives) {
+            Result result = parse("", text);
+            if (KoreanLyrics.hasKoreanText(result)) {
+                result.source = "LRCLIB";
+                return result;
+            }
+        }
+        return null;
+    }
+
+    private static boolean sameArtist(String wanted, String found) {
+        String target = norm(wanted);
+        if (target.isEmpty()) return false;
+        if (target.equals(norm(found))) return true;
+        List<String> actual = YouTubeMusic.splitArtists(found);
+        for (String a : YouTubeMusic.splitArtists(wanted)) {
+            String key = norm(a);
+            if (!key.isEmpty()) for (String b : actual) if (key.equals(norm(b))) return true;
+        }
+        return false;
     }
 
     private static String plainText(JSONObject entry) {
@@ -1274,14 +1321,16 @@ final class Lyrics {
                 String cTitle = o.optString("trackName", "");
                 String cArtist = o.optString("artistName", "");
                 if (isVersionMismatch(wantTitle, cTitle)) continue;
+                boolean exactTitle = !nTitle.isEmpty() && nTitle.equals(norm(cleanTitle(cTitle)));
+                if (q.startsWith("track_name=") && (!exactTitle || !sameArtist(wantArtist, cArtist))) continue;
+                if (exactTitle && hasHangul(wantArtist) && hasHangul(cArtist) && !sameArtist(wantArtist, cArtist)) continue;
                 // the exact length matters: two seconds more is often a longer intro or interlude, i.e. other times
                 double d = dur <= 0 ? 0 : Math.abs(o.optDouble("duration", 0) - dur);
                 boolean synced = !o.isNull("syncedLyrics") && !o.optString("syncedLyrics", "").isEmpty();
-                if (d > 4) {
+                if (d > 4 || (q.startsWith("track_name=") && (dur <= 0 || o.optDouble("duration", 0) <= 0))) {
                     if (synced && elsewhere.size() < 12) elsewhere.add(o);
                     // Save the text from this response, never its clock. No second search on the playback path.
-                    if (alternatives != null && alternatives.size() < 6 && nTitle.equals(norm(cleanTitle(cTitle)))
-                            && !nArtist.isEmpty() && nArtist.equals(norm(cArtist))) {
+                    if (alternatives.size() < 6 && exactTitle && sameArtist(wantArtist, cArtist)) {
                         String bodyText = plainText(o);
                         if (hasHangul(bodyText) && !alternatives.contains(bodyText)) alternatives.add(bodyText);
                     }

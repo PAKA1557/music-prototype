@@ -1180,6 +1180,101 @@ public class ParseTest {
         return r;
     }
 
+    @Test public void ytmWithoutCuesStillProvidesPlainLyrics() throws Exception {
+        JSONArray lines = new JSONArray().put(new JSONObject().put("lyricLine", "첫 번째 문장"))
+                .put(new JSONObject().put("lyricLine", "두 번째 문장").put("cueRange", new JSONObject()));
+        JSONObject root = new JSONObject().put("timedLyricsModel", new JSONObject().put("timedLyricsData", lines));
+        Lyrics.Result r = Lyrics.parseYtmTimedLyrics(root);
+        assertNotNull(r);
+        assertFalse(r.synced);
+        assertEquals("두 번째 문장", r.lines.get(1).text);
+        assertNull(Lyrics.parseYtmTimedLyrics(new JSONObject().put("timedLyricsModel", new JSONObject())));
+    }
+
+    private static Lyrics.Result koreanLookup(String source, java.util.function.Function<String,String> http) throws Exception {
+        android.content.Context c = org.robolectric.RuntimeEnvironment.getApplication();
+        android.content.SharedPreferences prefs = MainActivity.prefs(c);
+        for (String id : Lyrics.PROVIDER_IDS) prefs.edit().putBoolean(Lyrics.providerPrefKey(id), source.equals(id)).commit();
+        Player.Track t = new Player.Track();
+        t.id = "lookup-ko"; t.name = "예시 제목"; t.artist = "예시가수 (Example)"; t.duration = 180000;
+        Lyrics.testHttp = http;
+        try {
+            java.lang.reflect.Method lookup = Lyrics.class.getDeclaredMethod("lookup", android.content.Context.class,
+                    Player.Track.class, boolean.class, String.class);
+            lookup.setAccessible(true);
+            return (Lyrics.Result) lookup.invoke(null, c, t, false, null);
+        } finally {
+            Lyrics.testHttp = null;
+            for (String id : Lyrics.PROVIDER_IDS) prefs.edit().remove(Lyrics.providerPrefKey(id)).commit();
+        }
+    }
+
+    @Test public void compactTitleSearchRequiresTheArtistAndRejectsOtherVersions() throws Exception {
+        String url = "https://lrclib.net/api/search?track_name=" + Spotify.enc("예시제목");
+        JSONObject match = new JSONObject().put("artistName", "예시가수").put("trackName", "예시제목")
+                .put("duration", 180).put("syncedLyrics", "[00:03.00]정확한 첫 번째 문장\n[00:07.00]다음 문장");
+        JSONArray candidates = new JSONArray()
+                .put(new JSONObject(match.toString()).put("artistName", "다른가수"))
+                .put(new JSONObject(match.toString()).put("trackName", "예시제목 (Live)"));
+        assertNull(koreanLookup(Lyrics.SRC_LRCLIB, q -> q.equals(url) ? candidates.toString() : null));
+        candidates.put(match);
+        Lyrics.Result result = koreanLookup(Lyrics.SRC_LRCLIB, q -> q.equals(url) ? candidates.toString() : null);
+        assertEquals("LRCLIB", result.source);
+        assertTrue(result.synced);
+        assertEquals(3000L, result.lines.get(0).time);
+    }
+
+    @Test public void otherDurationProvidesTextOnlyWhenNoTimingWasFound() throws Exception {
+        String body = new JSONArray().put(new JSONObject().put("artistName", "예시가수").put("trackName", "예시제목")
+                .put("duration", 208).put("syncedLyrics", "[00:12.00]다른 음원의 첫 번째 문장\n[00:15.00]두 번째 문장입니다")).toString();
+        Lyrics.Result r = koreanLookup(Lyrics.SRC_LRCLIB, q -> q.contains("/api/search?") ? body : null);
+        assertEquals("LRCLIB", r.source);
+        assertFalse(r.synced);
+        assertEquals(-1L, r.lines.get(0).time);
+        assertEquals("다른 음원의 첫 번째 문장", r.lines.get(0).text);
+    }
+
+    @Test public void bugsAloneCanReturnLyricsWithoutWordOrLineTiming() throws Exception {
+        Lyrics.Result r = koreanLookup(Lyrics.SRC_BUGS, q -> {
+            if (q.contains("/search/track?")) return "<tr trackid='123'><p class='title'>예시제목</p>"
+                    + "<p class='artist'><a>예시가수</a></p></tr>";
+            if (q.endsWith("/track/123")) return "<div class='lyricsContainer'><xmp>" + KOREAN_SAMPLE + "</xmp></div>";
+            return null;
+        });
+        assertNotNull(r);
+        assertEquals("Bugs", r.source);
+        assertFalse(r.synced);
+        assertEquals(3, r.lines.size());
+    }
+
+    @Test public void retryClearsOnlyTheCurrentMiss() throws Exception {
+        android.content.Context c = org.robolectric.RuntimeEnvironment.getApplication();
+        android.content.Context old = Img.appContext;
+        Img.appContext = c;
+        Lyrics.clearCache(c);
+        for (String id : Lyrics.PROVIDER_IDS) MainActivity.prefs(c).edit()
+                .putBoolean(Lyrics.providerPrefKey(id), Lyrics.SRC_LRCLIB.equals(id)).commit();
+        Player.Track t = new Player.Track();
+        t.id = "retry-1"; t.name = "같은 노래"; t.artist = "가수"; t.duration = 200000;
+        String body = "[" + entry(200, 12) + "]";
+        try {
+            Lyrics.testHttp = q -> null;
+            assertNull(lyricsOf(t));
+            t.id = "retry-2";
+            assertNull(lyricsOf(t));
+            Lyrics.testHttp = q -> q.contains("/api/search?") ? body : null;
+            Lyrics.retryMissing("retry-1");
+            assertNull(lyricsOf(t));
+            t.id = "retry-1";
+            assertEquals(12000L, lyricsOf(t).lines.get(0).time);
+        } finally {
+            Lyrics.testHttp = null;
+            for (String id : Lyrics.PROVIDER_IDS) MainActivity.prefs(c).edit().remove(Lyrics.providerPrefKey(id)).commit();
+            Lyrics.clearCache(c);
+            Img.appContext = old;
+        }
+    }
+
     @Test public void koreanPlainSourceWinsWithoutChangingWordClocks() {
         Lyrics.Result r = timedKorean();
         r.lines.get(1).trans = "translation";

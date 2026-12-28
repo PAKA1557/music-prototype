@@ -69,7 +69,7 @@
     <string name="choose_device">재생 기기 선택</string>
     <string name="up_next">다음 재생</string>
     <string name="queue_empty">대기 중인 곡이 없어요</string>
-    <string name="no_lyrics">이 곡의 가사가 없어요</string>
+    <string name="no_lyrics">가사를 찾지 못했어요</string>
     <string name="lyrics_off">설정에서 온라인 가사가 꺼져 있어요</string>
 
     <string name="nothing_playing">재생 중인 곡이 없어요</string>
