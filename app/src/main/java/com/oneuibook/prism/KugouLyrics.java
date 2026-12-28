@@ -61,34 +61,51 @@ final class KugouLyrics {
 
     /**
      * The lyrics of the recording closest in length, or null. {@code names}: the singer under every name known;
-     * {@code fullTitle}: as listed, to tell a live or an instrumental version from the song.
+     * {@code fullTitle}: as listed, to tell a live or an instrumental version from the song; {@code fits}: whether these
+     * are the words wanted (null: any will do). When none fits, the closest is returned all the same.
      */
-    static Lyrics.Result find(Collection<String> names, String title, String fullTitle, long durMs) {
+    static Lyrics.Result find(Collection<String> names, String title, String fullTitle, long durMs, java.util.function.Predicate<Lyrics.Result> fits) {
         if (title == null || title.isEmpty() || durMs <= 0) return null;
         final long until = System.currentTimeMillis() + 9_000L;
         java.util.Set<String> first = new java.util.LinkedHashSet<>();
         for (String n : names) first.add(n + " - " + title);
-        List<JSONObject> found = search(first, fullTitle, durMs, until);
-        if (found.isEmpty()) {
-            List<String> more = spellings(names, title, fullTitle);
-            more.removeAll(first);
-            found = search(more, fullTitle, durMs, until);
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        Lyrics.Result any = null;
+        // the other spellings too when what the first ones find is a live, a remix or the Japanese version
+        for (int round = 0; round < 2; round++) {
+            List<String> keys = new ArrayList<>(first);
+            if (round > 0) { keys = spellings(names, title, fullTitle); keys.removeAll(first); }
+            if (keys.isEmpty() || System.currentTimeMillis() >= until) break;
+            List<JSONObject> found = search(keys, fullTitle, durMs, until);
+            found.removeIf(o -> !seen.add(o.optString("id")));
+            // the Japanese version can be the closer one in length (뚜두뚜두)
+            for (int i = 0; i < Math.min(6, found.size()) && (i == 0 || fits != null) && System.currentTimeMillis() < until; i += 3) {
+                for (Lyrics.Result r : download(found.subList(i, Math.min(i + 3, found.size())), fullTitle, durMs, until)) {
+                    if (fits == null || fits.test(r)) return r;
+                    if (any == null) any = r;
+                }
+            }
         }
+        return any;
+    }
+
+    private static List<Lyrics.Result> download(List<JSONObject> found, String fullTitle, long durMs, long until) {
         List<Future<Lyrics.Result>> got = new ArrayList<>();
-        for (JSONObject o : found.subList(0, Math.min(3, found.size()))) got.add(IO.submit(() -> {
+        for (JSONObject o : found) got.add(IO.submit(() -> {
             String s = Lyrics.webText("https://lyrics.kugou.com/download?ver=1&client=pc&id=" + Spotify.enc(o.optString("id"))
                     + "&accesskey=" + Spotify.enc(o.optString("accesskey")) + "&fmt=krc&charset=utf8", 5000);
             Lyrics.Result r = s == null ? null : parse(open(Base64.decode(new JSONObject(s).optString("content"), Base64.DEFAULT)), fullTitle, o);
             if (r != null) r.off = off(o, durMs);
             return r;
         }));
+        List<Lyrics.Result> out = new ArrayList<>();
         for (Future<Lyrics.Result> f : got) {
             try {
                 Lyrics.Result r = f.get(Math.max(1, until - System.currentTimeMillis()), TimeUnit.MILLISECONDS);
-                if (r != null) return r;
+                if (r != null) out.add(r);
             } catch (Exception ignored) {}
         }
-        return null;
+        return out;
     }
 
     /** What is listed under any of {@code keys} at this length, closest first. */
