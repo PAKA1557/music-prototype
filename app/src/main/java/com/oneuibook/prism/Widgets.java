@@ -41,6 +41,8 @@ final class Widgets {
         Player.Track track;
         /** YouTube Music play count as listed (0: not given). */
         long plays;
+        /** Marked "explicit": the uncut recording where a clean edit of the same song is listed too. */
+        boolean explicit;
 
         static Item of(JSONObject o) {
             if (o == null) return null;

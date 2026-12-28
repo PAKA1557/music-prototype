@@ -315,6 +315,34 @@ final class LyricSync {
         return best;
     }
 
+    /**
+     * YouTube Music's own times ({@code anchor}) are now and then all early or late, by up to half a second or more. Two
+     * other sources that agree with each other, line after line, outvote them: the whole song is moved. Where the singing
+     * stops, which YouTube Music never says, is taken over from {@code a} for lines it marks an end for.
+     */
+    static void settle(Lyrics.Result anchor, Lyrics.Result a, Lyrics.Result b) {
+        long da = Lyrics.computeAlignmentDelta(anchor, a);
+        if (da == Long.MIN_VALUE) return;
+        long db = Lyrics.computeAlignmentDelta(anchor, b);
+        long shift = 0;
+        if (db != Long.MIN_VALUE && Math.abs(da - db) <= 200L && Math.abs(da) >= 220L && Math.abs(db) >= 220L
+                && Math.abs(da) <= 1500L && Long.signum(da) == Long.signum(db)) shift = -(da + db) / 2;
+        for (int i = 0; i < anchor.lines.size(); i++) {
+            Lyrics.Line l = anchor.lines.get(i);
+            long next = i + 1 < anchor.lines.size() ? anchor.lines.get(i + 1).time : Long.MAX_VALUE;
+            Lyrics.Line n = new Lyrics.Line(Math.max(0, l.time + shift), l.endTime > 0 ? Math.max(1, l.endTime + shift) : 0, l.text, l.trans, l.words);
+            n.explicitEnd = l.explicitEnd;
+            if (!n.explicitEnd) for (int k = 0; k + 1 < a.lines.size(); k++) {
+                Lyrics.Line x = a.lines.get(k), mark = a.lines.get(k + 1);
+                long at = mark.time + da + shift;
+                if (!mark.text.trim().isEmpty() || Math.abs(x.time + da - l.time) > 900L || !x.text.equalsIgnoreCase(l.text)) continue;
+                if (at > n.time + 300L && at < next + shift) { n.endTime = at; n.explicitEnd = true; }
+                break;
+            }
+            anchor.lines.set(i, n);
+        }
+    }
+
     /** Both start every line within {@code ms} of each other (same number of lines). */
     static boolean sameStarts(Lyrics.Result a, Lyrics.Result b, long ms) {
         if (a.lines.size() != b.lines.size()) return false;

@@ -7,26 +7,34 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Some providers (NetEase above all) mask swear words: "****", "b***h", "_____s". Their word-by-word timing is worth
- * keeping, so only the masked words are filled in, from another provider's text of the same song: a masked word takes
+ * Some providers mask swear words: "****", "b***h", "_____s" (NetEase above all), "sh-" (YouTube Music), "씨X". Their
+ * timing is worth keeping, so only the masked words are filled in, from another provider's text of the same song: a masked word takes
  * the word that stands between the same neighbours there. Times never change.
  */
 final class LyricsUncensor {
     private LyricsUncensor() {}
 
     private static final String MASK = "*＊●_";
-    private static final Pattern TOKEN = Pattern.compile("[\\p{L}\\p{M}\\p{N}'’" + MASK + "]+");
+    /** A swear word cut off after its first letters: "sh- was different". */
+    private static final String CUT = "(?<![\\p{L}\\p{N}'’–—-])(?i:sh|f|fu|fuc|b|bi|bit|n|ni|nig|p|pu|di|mf|motherf|mothaf)[–—-]{1,4}(?![\\p{L}\\p{N}–—-])";
+    private static final Pattern CUT_OFF = Pattern.compile(CUT);
+    private static final Pattern TOKEN = Pattern.compile(CUT + "|[\\p{L}\\p{M}\\p{N}'’" + MASK + "]+");
+    /** Korean: the second (or first) syllable is an X. */
+    private static final Pattern KOREAN = Pattern.compile("[씨시존병개새][xX×]|[xX×][발같]");
     private static final Pattern MASKED = Pattern.compile(".*(?:[*＊●]{2,}|_{2,}|\\p{L}[*＊●]\\p{L}).*");
     private static final int REACH = 6;
     /** Only for words whose visible letters and length leave one choice. */
     private static final String[] KNOWN = {"fuck", "fucks", "fucked", "fucker", "fuckers", "fuckin", "fucking", "motherfucker", "motherfuckers",
             "motherfuckin", "motherfucking", "shit", "shits", "shitty", "bullshit", "bitch", "bitches", "ass", "asses", "asshole", "dick", "dicks",
             "pussy", "nigga", "niggas", "cock"};
+    private static final String[][] KNOWN_KOREAN = {{"씨[xX×]", "씨발"}, {"시[xX×]", "시발"}, {"[xX×]발", "씨발"}, {"존[xX×]", "존나"},
+            {"병[xX×]", "병신"}, {"새[xX×]", "새끼"}, {"[xX×]같", "좆같"}};
 
     /** What gets masked. Any other word needs much clearer evidence: the donor may be a clean edit or differ at that spot. */
     private static final Pattern USUAL = Pattern.compile(
             "f+u+c?k.*|.*fuck.*|.*shit.*|.*bitch.*|n[ie]gg.*|.*pussy.*|.*pussies|.*dick.*|.*ass|asses|.*asshole.*|.*cock|cocks|cunt.*|hoes?|whore.*|slut.*|"
-            + "sex.*|cum|cumm.*|tits?|titt.*|.*damn.*|porn.*|penis|vagina.*|naked|nude.*|cocaine|heroin|weed|drugs?|kill.*|murder.*|suicide");
+            + "sex.*|cum|cumm.*|tits?|titt.*|.*damn.*|porn.*|penis|vagina.*|naked|nude.*|cocaine|heroin|weed|drugs?|kill.*|murder.*|suicide|"
+            + "씨발.*|시발.*|씹.*|존나.*|졸라.*|좆.*|병신.*|개새.*|새끼.*|지랄.*");
 
     private static final class Tok {
         final int line, from, to;
@@ -34,15 +42,22 @@ final class LyricsUncensor {
         final Pattern mask;   // null: a readable word
         Tok(int line, int from, int to, String raw) {
             this.line = line; this.from = from; this.to = to; this.raw = raw;
-            boolean m = MASKED.matcher(raw).matches();
-            norm = m ? raw : norm(raw);
-            mask = m ? maskPattern(raw) : null;
+            String m = masked(raw);
+            norm = m != null ? raw : norm(raw);
+            mask = m != null ? maskPattern(m) : null;
         }
     }
 
     private static String norm(String s) {
         String t = s.toLowerCase(Locale.ROOT).replaceAll("['’]", "");
         return t.length() > 4 && t.endsWith("ing") ? t.substring(0, t.length() - 1) : t;   // fuckin' = fucking
+    }
+
+    /** {@code raw} with a star for what is hidden, or null for a readable word. */
+    private static String masked(String raw) {
+        if (MASKED.matcher(raw).matches()) return raw;
+        if (CUT_OFF.matcher(raw).matches()) return raw.replaceAll("[–—-]+$", "*");
+        return KOREAN.matcher(raw).find() ? raw.replaceAll("[xX×]", "*") : null;
     }
 
     private static Pattern maskPattern(String raw) {
@@ -74,7 +89,7 @@ final class LyricsUncensor {
     static int count(String text) {
         int n = 0;
         Matcher m = TOKEN.matcher(text == null ? "" : text);
-        while (m.find()) if (MASKED.matcher(m.group()).matches()) n++;
+        while (m.find()) if (masked(m.group()) != null) n++;
         return n;
     }
 
@@ -161,6 +176,8 @@ final class LyricsUncensor {
     }
 
     private static String known(Tok t) {
+        if (CUT_OFF.matcher(t.raw).matches()) return null;
+        for (String[] k : KNOWN_KOREAN) if (KOREAN.matcher(t.raw).find() && Pattern.compile(k[0]).matcher(t.raw).find()) return t.raw.replaceFirst(k[0], k[1]);
         String s = t.raw.replaceAll("['’]", "").toLowerCase(Locale.ROOT);
         if (!Character.isLetter(s.charAt(0)) && !s.matches(".*(?:ing|in|ed)$")) return null;
         String hit = null;

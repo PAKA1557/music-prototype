@@ -1466,6 +1466,67 @@ final class YouTubeMusic {
         });
     }
 
+    /** The songs (no videos, no plain text) YouTube Music offers while {@code q} is typed; worker thread. */
+    private static List<Widgets.Item> suggestedSongsSync(String q, boolean useAuth) {
+        List<Widgets.Item> out = new ArrayList<>();
+        try {
+            JSONObject req = new JSONObject().put("context", webRemixContext(null)).put("input", q);
+            JSONObject res = postJson(API_BASE + "music/get_search_suggestions?prettyPrint=false", req, null, useAuth);
+            if (res == null && useAuth) res = postJson(API_BASE + "music/get_search_suggestions?prettyPrint=false", req, null, false);
+            parseSuggestedSongs(res, out);
+            // "fanfare" is offered as "fanfare twice" too: the well-known songs of just that name by the artists named there
+            List<java.util.concurrent.Future<List<Widgets.Item>>> named = new ArrayList<>();
+            for (String s : suggestedTexts(res, q)) named.add(SEARCH_IO.submit(() -> songsSync(s)));
+            // the offered rows don't say how long a song is, which its lyrics depend on: taken from the song's own listing
+            java.util.Map<Integer, java.util.concurrent.Future<List<Widgets.Item>>> lengths = new java.util.LinkedHashMap<>();
+            for (int i = 0; i < out.size(); i++) {
+                Player.Track t = out.get(i).track;
+                if (t.durationGuessed && SearchRank.titleForms(t.name).contains(normName(q))) lengths.put(i, SEARCH_IO.submit(() -> songsSync(t.name + " " + t.artist)));
+            }
+            final long until = SystemClock.elapsedRealtime() + 2500L;
+            for (java.util.concurrent.Future<List<Widgets.Item>> f : named) {
+                List<Widgets.Item> l = null;
+                try { l = f.get(Math.max(1L, until - SystemClock.elapsedRealtime()), java.util.concurrent.TimeUnit.MILLISECONDS); } catch (Exception ignored) {}
+                for (int i = 0; l != null && i < Math.min(3, l.size()); i++) {
+                    Widgets.Item it = l.get(i);
+                    if (it.track == null || it.plays < 10_000_000L || containsId(out, it.id)
+                            || !SearchRank.titleForms(it.track.name).contains(normName(q))) continue;
+                    out.add(it);
+                    break;
+                }
+            }
+            for (java.util.Map.Entry<Integer, java.util.concurrent.Future<List<Widgets.Item>>> e : lengths.entrySet()) {
+                List<Widgets.Item> l = null;
+                try { l = e.getValue().get(Math.max(1L, until - SystemClock.elapsedRealtime()), java.util.concurrent.TimeUnit.MILLISECONDS); } catch (Exception ignored) {}
+                Widgets.Item full = l == null ? null : SearchRank.listed(l, out.get(e.getKey()));
+                if (full != null && !full.track.durationGuessed) out.set(e.getKey(), full);
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    /** Offered searches that add something (mostly an artist) to {@code q}; at most six. */
+    static List<String> suggestedTexts(JSONObject res, String q) {
+        List<JSONObject> rows = new ArrayList<>();
+        collectByKey(res, "searchSuggestionRenderer", rows);
+        String low = q.toLowerCase(Locale.ROOT).trim();
+        List<String> out = new ArrayList<>();
+        for (JSONObject r : rows) {
+            String s = extractText(r.optJSONObject("suggestion")).trim();
+            if (out.size() < 6 && (s.toLowerCase(Locale.ROOT).startsWith(low + " ") || s.toLowerCase(Locale.ROOT).endsWith(" " + low))) out.add(s);
+        }
+        return out;
+    }
+
+    static void parseSuggestedSongs(JSONObject res, List<Widgets.Item> out) {
+        List<JSONObject> rows = new ArrayList<>();
+        collectByKey(res, "musicResponsiveListItemRenderer", rows);
+        for (JSONObject r : rows) {
+            Widgets.Item it = "song".equals(searchRowKind(r)) ? parseListItemAny(r) : null;
+            if (it != null && it.track != null && !isVideoTrack(it.track) && !containsId(out, it.id)) out.add(it);
+        }
+    }
+
     /** Blocking search (call off the UI thread). {@code gl}: market override, null for the device's own. */
     static SearchBundle searchAllSync(String cleanQ, String gl) {
         SearchBundle b = new SearchBundle();
@@ -1507,6 +1568,7 @@ final class YouTubeMusic {
                 return r;
             } catch (Exception e) { return null; }
         });
+        java.util.concurrent.Future<List<Widgets.Item>> fSuggested = SEARCH_IO.submit(() -> gl == null ? suggestedSongsSync(cleanQ, useAuth) : new ArrayList<Widgets.Item>());
         java.util.concurrent.Future<List<RadioDigging.CanonicalHint>> fCanonical = SEARCH_IO.submit(() ->
                 gl == null ? RadioDigging.fetchCanonicalHintsSync(cleanQ) : Collections.<RadioDigging.CanonicalHint>emptyList());
         java.util.concurrent.Future<List<Widgets.Item>> fChannels = SEARCH_IO.submit(() -> gl == null ? searchChannelsSync(cleanQ, 12) : new ArrayList<Widgets.Item>());
@@ -1531,6 +1593,18 @@ final class YouTubeMusic {
             engine.top = general.topResult;
             mergeBundle(general, b);
         }
+        // 2b) What is offered while typing: a plain "hello" finds dozens of namesakes and may miss Adele's altogether
+        try {
+            List<Widgets.Item> l = fSuggested.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            for (int i = 0; i < l.size(); i++) {
+                Widgets.Item it = l.get(i);
+                // counts for every listing of the song: which of them comes first stays the search's own choice
+                engine.suggested.putIfAbsent(it.id, i);
+                boolean here = containsId(b.tracks, it.id);
+                for (Widgets.Item x : b.tracks) if (SearchRank.sameName(x, it)) { engine.suggested.putIfAbsent(x.id, i); here = true; }
+                if (!here && SearchRank.textMatch(cleanQ, it.track.name, it.track.artist) >= 2) b.tracks.add(it);
+            }
+        } catch (Exception ignored) {}
         // words like "rhapsody" or "사계" are in pop titles too: classical only if the songs found are by classical names
         final boolean classicalQ = maybeClassical && RadioDigging.mostlyClassical(b.tracks);
         if (classicalQ) {
@@ -2756,7 +2830,7 @@ final class YouTubeMusic {
         return "";
     }
 
-    private static void collectByKey(Object node, String key, List<JSONObject> out) {
+    static void collectByKey(Object node, String key, List<JSONObject> out) {
         if (node instanceof JSONObject) {
             JSONObject o = (JSONObject) node;
             if (o.has(key) && o.optJSONObject(key) != null) out.add(o.optJSONObject(key));
@@ -2858,6 +2932,7 @@ final class YouTubeMusic {
         }
         String thumb = extractBestThumb(rli, vid);
         Widgets.Item it = buildItem(vid, title, artist, "", thumb, durMs);
+        it.explicit = String.valueOf(rli.opt("badges")).contains("EXPLICIT");
         for (int i = 1; cols != null && i < cols.length(); i++) it.plays = Math.max(it.plays, SearchRank.plays(extractText(cols.optJSONObject(i))));
         enrichTrackLinks(cols, it.track);
         enrichTrackLinks(rli.optJSONObject("menu"), it.track);
@@ -4512,17 +4587,23 @@ final class YouTubeMusic {
             if (vid.length() != 11) continue;
             // the row marked "selected" is the song the radio was started from, i.e. the one already playing
             if (skipSelected && r.optBoolean("selected", false)) continue;
-            String title = extractText(r.optJSONObject("title"));
-            if (title.isEmpty()) continue;
-            String byline = extractText(r.optJSONObject("shortBylineText"));
-            if (byline.isEmpty()) byline = cleanSubtitleArtist(extractText(r.optJSONObject("longBylineText")));
-            if (byline.endsWith(" - Topic")) byline = byline.substring(0, byline.length() - 8);     // the channel's name, not the artist's
-            long dur = parseDurationFromText(extractText(r.optJSONObject("lengthText")));
-            Widgets.Item it = buildItem(vid, title, byline, "", extractBestThumb(r, vid), dur);
-            enrichTrackLinks(r.optJSONObject("longBylineText"), it.track);
-            it.track.year = yearOf(extractText(r.optJSONObject("longBylineText")));
-            out.add(it.track);
+            Player.Track t = panelTrack(r);
+            if (t != null) out.add(t);
         }
+    }
+
+    /** One row of a watch queue; null when it has no title. */
+    static Player.Track panelTrack(JSONObject r) {
+        String vid = r.optString("videoId", ""), title = extractText(r.optJSONObject("title"));
+        if (title.isEmpty()) return null;
+        String byline = extractText(r.optJSONObject("shortBylineText"));
+        if (byline.isEmpty()) byline = cleanSubtitleArtist(extractText(r.optJSONObject("longBylineText")));
+        if (byline.endsWith(" - Topic")) byline = byline.substring(0, byline.length() - 8);     // the channel's name, not the artist's
+        long dur = parseDurationFromText(extractText(r.optJSONObject("lengthText")));
+        Widgets.Item it = buildItem(vid, title, byline, "", extractBestThumb(r, vid), dur);
+        enrichTrackLinks(r.optJSONObject("longBylineText"), it.track);
+        it.track.year = yearOf(extractText(r.optJSONObject("longBylineText")));
+        return it.track;
     }
 
     static void parseRadio(JSONObject res, List<Player.Track> out) { parseRadio(res, out, null); }
@@ -4546,6 +4627,21 @@ final class YouTubeMusic {
         } catch (Exception ignored) {}
         out.removeIf(t -> seed.id != null && seed.id.equals(t.id));
         return out;
+    }
+
+    /** The watch page of one upload; worker thread. */
+    static JSONObject watchNextSync(String vid) throws Exception {
+        return postJsonPreferAuth(API_BASE + "next?prettyPrint=false", radioRequest(vid));
+    }
+
+    /** Songs found for {@code q}, in YouTube Music's order; null when it didn't answer; worker thread. */
+    static List<Widgets.Item> songsSync(String q) throws Exception {
+        JSONObject res = postJsonPreferAuth(API_BASE + "search?prettyPrint=false",
+                new JSONObject().put("context", webRemixContext(null)).put("query", q).put("params", SEARCH_PARAMS_SONGS));
+        if (res == null) return null;
+        SearchBundle b = new SearchBundle();
+        parseSearchResponse(res, b, true);
+        return b.tracks;
     }
 
     private static JSONObject radioRequest(String vid) throws Exception {
@@ -4739,6 +4835,10 @@ final class YouTubeMusic {
         Spotify.MAIN.post(YouTubeMusic::topUpQueue);
         if (queue.isEmpty() || index < 0 || index >= queue.size()) return;
         final int gen = ++playGen;
+        // "song" is chosen on the player: an official music video gives way to its song
+        final Player.Track listed = queue.get(index), song = songsWanted(listed) ? SongVersion.known(listed) : null;
+        if (song != null && song != listed) replaceInQueue(listed, song);
+        final boolean ask = song == null && songsWanted(listed);
         final Player.Track t = queue.get(index);
         final String vid = sanitizeVideoId(videoIdOf(t.uri));
         final long now = SystemClock.elapsedRealtime();
@@ -4769,7 +4869,7 @@ final class YouTubeMusic {
         Player.deviceName = app == null ? "YouTube Music" : app.getString(R.string.this_device);
         Boolean knownLike = Player.LIKED_CACHE.get(t.id);
         Player.liked = knownLike != null && knownLike;
-        Listen.onStart(app, t, seekTo);
+        if (!ask) Listen.onStart(app, t, seekTo);
         if (changed) {
             if (knownLike == null) fetchLikeStatus(t);
             for (Runnable r : new ArrayList<>(Player.trackListeners)) r.run();
@@ -4786,7 +4886,73 @@ final class YouTubeMusic {
             Player.toast(R.string.playback_failed);
             return;
         }
+        if (index + 1 < queue.size() && songsWanted(queue.get(index + 1)) && SongVersion.known(queue.get(index + 1)) == null) {
+            final Player.Track n = queue.get(index + 1);
+            SEARCH_IO.execute(() -> SongVersion.find(n));       // so that the next one starts without a wait
+        }
+        if (ask) {
+            Player.waiting = true;
+            unloaded = true;
+            if (web != null) web.evaluateJavascript("window.__prismPause&&window.__prismPause();", null);     // the song before
+            // whichever comes first; paused meanwhile: play starts it (see toggle)
+            final Consumer<Player.Track> go = s -> {
+                if (!unloaded || gen != playGen || !wantPlaying) return;
+                if (s != t) { start((long) (pendingSeekSec * 1000)); return; }
+                Listen.onStart(app, t, seekTo);
+                load(gen, vid);
+            };
+            SEARCH_IO.execute(() -> {
+                Player.Track s = SongVersion.find(t);
+                Spotify.MAIN.post(() -> go.accept(s));
+            });
+            Spotify.MAIN.postDelayed(() -> go.accept(t), 4000L);
+            return;
+        }
+        load(gen, vid);
+    }
+
+    /** The track on now is still being looked up: the page holds the one before. */
+    private static boolean unloaded;
+
+    /** {@code t} is a video, and the player is set to songs. */
+    private static boolean songsWanted(Player.Track t) {
+        return app != null && isVideoTrack(t) && !NowPlaying.videoView(app) && (testFixtures == null || SongVersion.testFind != null);
+    }
+
+    private static void replaceInQueue(Player.Track old, Player.Track now) {
+        queue.set(index, now);
+        int o = original.indexOf(old);
+        if (o >= 0) original.set(o, now);
+        radioSeen.add(old.id);
+        radioSeen.add(now.id);
+    }
+
+    /** Song / video on the player: goes on with the other one from the same moment. */
+    static void switchVersion(boolean video) {
+        if (!Player.ytm() || queue.isEmpty() || index < 0 || index >= queue.size()) return;
+        final Player.Track t = queue.get(index);
+        if (video) {
+            if (t.video == null) return;
+            replaceInQueue(t, t.video);
+            start(Player.position());
+            return;
+        }
+        if (!isVideoTrack(t) || SongVersion.known(t) == t) return;
+        final int gen = playGen;
+        SEARCH_IO.execute(() -> {
+            Player.Track s = SongVersion.find(t);
+            Spotify.MAIN.post(() -> { if (s != t && gen == playGen && songsWanted(t)) start(Player.position()); });
+        });
+    }
+
+    /** Loads the page's player with {@code vid}. */
+    private static void load(final int gen, final String vid) {
+        unloaded = false;
         if (testFixtures != null) return; // Robolectric UI tests do not hit live YouTube pages
+        final long now = SystemClock.elapsedRealtime();
+        loadStampMs = now;
+        lastStateTickMs = now;
+        lastProgressWallMs = now;
         Player.waiting = true;            // until the page says that it plays
 
         ensureWeb();
@@ -4885,7 +5051,7 @@ final class YouTubeMusic {
     }
 
     static void toggle() {
-        if (web == null && testFixtures == null) {
+        if ((web == null && testFixtures == null) || (unloaded && !Player.playing)) {
             if (!queue.isEmpty()) start(Player.progress);
             return;
         }

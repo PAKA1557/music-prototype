@@ -751,6 +751,64 @@ public class HomeTest {
         } finally { Lyrics.testHttp = null; Lyrics.clearCache(a); }
     }
 
+    /** Song / video on the player: a music video plays as its song until "video" is chosen, and goes back. */
+    @Test public void musicVideoPlaysAsItsSong() throws Exception {
+        MainActivity a = launch(PHONE, "prism");
+        java.util.function.Function<String, List<Widgets.Item>> before = YouTubeMusic.testFixtures;
+        if (before == null) YouTubeMusic.testFixtures = k -> new ArrayList<>();
+        Player.Track mv = YouTubeMusic.buildItem("thevideo001", "노래", "가수", "", "https://i.ytimg.com/vi/thevideo001/hq.jpg", 319_000).track;
+        Player.Track song = YouTubeMusic.buildItem("thesong0001", "노래", "가수", "", "https://lh3.googleusercontent.com/s", 251_000).track;
+        Player.Track fan = YouTubeMusic.buildItem("afanupload1", "직캠", "팬", "", "https://i.ytimg.com/vi/afanupload1/hq.jpg", 200_000).track;
+        SongVersion.testFind = t -> t == mv ? song : t;
+        try {
+            YouTubeMusic.play(new ArrayList<>(Arrays.asList(mv, fan)), 0, "ytm:list", "목록");
+            settle();
+            assertSame(song, Player.track);
+            assertTrue(Player.playing);
+            a.np.open();
+            settle();
+            View video = described(a.getWindow().getDecorView(), "동영상"), audio = described(a.getWindow().getDecorView(), "노래");
+            assertTrue("the video stays one tap away", video.isShown());
+            video.performClick();
+            settle();
+            assertSame(mv, Player.track);
+            audio.performClick();
+            settle();
+            assertSame(song, Player.track);
+            YouTubeMusic.jumpTo(1);
+            settle();
+            assertSame("nothing to replace it", fan, Player.track);
+            // paused while it is still being looked up: stays paused, and play goes on with the song
+            Player.Track late = YouTubeMusic.buildItem("thevideo002", "노래", "가수", "", "https://i.ytimg.com/vi/thevideo002/hq.jpg", 319_000).track;
+            java.util.concurrent.CountDownLatch answer = new java.util.concurrent.CountDownLatch(1);
+            SongVersion.testFind = t -> { try { answer.await(5, TimeUnit.SECONDS); } catch (InterruptedException ignored) {} return song; };
+            YouTubeMusic.play(new ArrayList<>(Arrays.asList(late)), 0, "ytm:list", "목록");
+            idle(100);
+            YouTubeMusic.toggle();
+            assertFalse(Player.playing);
+            answer.countDown();
+            settle();
+            assertFalse("still paused", Player.playing);
+            YouTubeMusic.toggle();
+            settle();
+            assertSame(song, Player.track);
+            assertTrue(Player.playing);
+        } finally {
+            SongVersion.testFind = null;
+            YouTubeMusic.testFixtures = before;
+            MainActivity.prefs(a).edit().remove("ytm_video_view").commit();
+        }
+    }
+
+    private static View described(View v, String text) {
+        if (text.contentEquals(String.valueOf(v.getContentDescription()))) return v;
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) {
+            View f = described(((ViewGroup) v).getChildAt(i), text);
+            if (f != null) return f;
+        }
+        return null;
+    }
+
     /** However bright the cover, nothing behind the lyrics gets brighter than white text can stand on. */
     @Test public void lyricsStayReadable() throws Exception {
         for (String size : new String[]{PHONE, "ko-w841dp-h690dp-xhdpi"}) {

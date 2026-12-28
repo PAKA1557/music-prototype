@@ -439,7 +439,7 @@ public class ParseTest {
         try {
             for (long wrong : new long[]{0L, 260_000L}) {      // not known in time / still the song before
                 Lyrics.clearCache(c);
-                Player.Track t = YouTubeMusic.buildItem("recording" + wrong, "같은 노래", "가수", "", "", wrong).track;
+                Player.Track t = YouTubeMusic.buildItem("recording" + wrong, "같은 노래", "가수", "", "https://lh3.googleusercontent.com/a", wrong).track;
                 assertEquals(wrong == 0, t.durationGuessed);
                 Player.track = t;
                 assertEquals("the best guess meanwhile", 70_000L, lyricsOf(t).lines.get(0).time);
@@ -509,19 +509,20 @@ public class ParseTest {
         assertEquals(3, Lyrics.syllables("all I want"));
         assertEquals(4, Lyrics.syllables("사랑해요"));
         assertEquals(2, Lyrics.syllables("hmm yeah"));
-        // a ballad: ten 8-syllable lines sung in ~2.4 s, each followed by a pause up to the next line 4 s later,
-        // except a few packed lines: the fill should end well before the next line
+        // a ballad: 8-syllable lines sung in ~2.4 s, some packed, some with 12 s to the next line: there the fill ends
+        // well before it. With only 4 s the last note is held (what such lines mostly do), so it runs on.
         StringBuilder lrc = new StringBuilder();
         long t = 10_000;
         for (int i = 0; i < 12; i++) {
             lrc.append(String.format(java.util.Locale.US, "[%02d:%02d.%02d]I don't want a lot for Christmas\n", t / 60000, (t / 1000) % 60, (t % 1000) / 10));
-            t += i % 3 == 0 ? 2_600 : 4_000;
+            t += i % 3 == 0 ? 2_600 : i % 3 == 1 ? 12_000 : 4_000;
         }
         Lyrics.Result r = Lyrics.finalizeEndTimes(Lyrics.parse(lrc.toString(), ""), 200_000);
         Lyrics.Line l = r.lines.get(1);
         long gap = r.lines.get(2).time - l.time;
         assertTrue("fill " + (l.endTime - l.time) + " of gap " + gap, l.endTime - l.time < gap - 500);
         assertTrue(l.endTime - l.time > 2_000);
+        assertEquals("held", r.lines.get(3).time, r.lines.get(2).endTime);
     }
 
     // ---------------------------------------------------------------- lyrics timing
@@ -899,5 +900,120 @@ public class ParseTest {
             LyricsTranslateDb.clearAll(ctx);
             LyricsTranslateDb.resetForTests();
         }
+    }
+
+    // ---------------------------------------------------------------- music videos, times, swearing, search (v337)
+    private static Widgets.Item listed(String id, String title, String artist, long ms, boolean video) {
+        return YouTubeMusic.buildItem((id + "___________").substring(0, 11), title, artist, "", video ? "https://i.ytimg.com/vi/x/hq.jpg" : "https://lh3.googleusercontent.com/" + id, ms);
+    }
+
+    /** A music video gives way to its song, and only to that. */
+    @Test public void songOfAMusicVideo() throws Exception {
+        Player.Track mv = listed("mv", "Eminem - The Monster (Official Music Video)", "Eminem(에미넴) 및 Rihanna", 319_000, true).track;
+        assertEquals("The Monster", SongVersion.title(mv));
+        Widgets.Item clean = listed("clean", "The Monster (feat. Rihanna)", "Eminem", 251_000, false), song = listed("song", "The Monster (feat. Rihanna)", "Eminem", 250_000, false);
+        song.explicit = true;
+        List<Widgets.Item> found = java.util.Arrays.asList(listed("cover", "The Monster", "Somebody Else", 250_000, false), listed("live", "The Monster (Live)", "Eminem", 260_000, false),
+                listed("other", "Lose Yourself", "Eminem", 320_000, false), clean, song);
+        assertSame("the uncut one", song.track, SongVersion.pick(mv, found));
+        assertNull("a teaser", SongVersion.pick(listed("t", "The Monster", "Eminem", 30_000, true).track, found));
+        for (String name : new String[]{"The Monster (Live)", "The Monster Dance Practice", "The Monster @ Some Stage", "The Monster (Cover)"})
+            assertNull(name, SongVersion.pick(listed("v", name, "Eminem", 260_000, true).track, found));
+        assertNotNull("names in two scripts", SongVersion.pick(listed("y", "アイドル - Idol", "요아소비", 236_000, true).track, java.util.Arrays.asList(listed("i", "アイドル", "YOASOBI", 214_000, false))));
+
+        String row = "{\"playlistPanelVideoRenderer\":{\"videoId\":\"%s\",\"title\":{\"runs\":[{\"text\":\"T\"}]},\"navigationEndpoint\":{\"watchEndpoint\":{\"watchEndpointMusicSupportedConfigs\":{\"watchEndpointMusicConfig\":{\"musicVideoType\":\"MUSIC_VIDEO_TYPE_%s\"}}}}}}";
+        String v = String.format(row, "videovideo1", "OMV"), a = String.format(row, "audioaudio1", "ATV");
+        String[] type = new String[1];
+        assertEquals("ytm:audioaudio1", SongVersion.counterpart(new JSONObject("{\"x\":[{\"playlistPanelVideoWrapperRenderer\":{\"primaryRenderer\":" + v + ",\"counterpart\":[{\"counterpartRenderer\":" + a + "}]}}]}"), "videovideo1", type).id);
+        assertNull(SongVersion.counterpart(new JSONObject("{\"x\":[" + v + "]}"), "videovideo1", type));
+        assertEquals("MUSIC_VIDEO_TYPE_OMV", type[0]);
+    }
+
+    /** Lyrics timed to the song run ahead on its video, even when somebody listed them with the video's length. */
+    @Test public void videosAreNotTimedLikeTheirSong() throws Exception {
+        android.content.Context c = org.robolectric.RuntimeEnvironment.getApplication();
+        Img.appContext = c;
+        YouTubeMusic.testFixtures = k -> new ArrayList<>();
+        String[] body = new String[1];
+        Lyrics.testHttp = url -> url.startsWith("https://lrclib.net/api/search") ? body[0] : null;
+        try {
+            Lyrics.clearCache(c);
+            int n = 0;
+            for (Object[] x : new Object[][]{
+                    {"[" + entry(250, 10) + "," + entry(251, 10) + "," + entry(319, 10) + "]", 319_000L, true, false},     // the song's times under the video's length
+                    {"[" + entry(250, 10) + "," + entry(319, 45) + "]", 319_000L, true, true},                                // timed to the video itself
+                    {"[" + entry(250, 10) + "]", 253_000L, true, false}, {"[" + entry(250, 10) + "]", 253_000L, false, true}}) {
+                body[0] = (String) x[0];
+                Player.Track t = listed("upload" + n++, "같은 노래", "가수", (Long) x[1], (Boolean) x[2]).track;
+                Player.track = t;
+                Lyrics.Result r = lyricsOf(t);
+                assertEquals("case " + n, x[3], r.synced);
+                assertEquals("이 노래의 1번째 줄이야", r.lines.get(0).text);
+            }
+        } finally { Lyrics.testHttp = null; YouTubeMusic.testFixtures = null; Player.track = null; Lyrics.clearCache(c); }
+    }
+
+    private static Lyrics.Result lines(long shift, long... jitter) {
+        Lyrics.Result r = new Lyrics.Result();
+        r.synced = true;
+        String[] s = {"In the middle of the night", "I was calling out your name", "Every street was full of light", "Nothing here will be the same", "Hold me closer till the dawn", "Now the summer days are gone"};
+        for (int i = 0; i < s.length; i++) r.lines.add(new Lyrics.Line(10_000L + i * 5_000L + shift + (jitter.length > i ? jitter[i] : 0), s[i]));
+        return r;
+    }
+
+    @Test public void twoSourcesOutvoteAnEarlyOne() {
+        Lyrics.Result y = lines(0);
+        LyricSync.settle(y, lines(400, 0, 60, -40), lines(480));
+        assertEquals(10_440L, y.lines.get(0).time, 45);
+        assertEquals(35_440L, y.lines.get(5).time, 45);
+        for (Lyrics.Result[] o : new Lyrics.Result[][]{{lines(400), lines(1_400)}, {lines(400), null}, {null, lines(400)}, {lines(100), lines(120)}, {lines(-400), lines(400)}}) {
+            y = lines(0);
+            LyricSync.settle(y, o[0], o[1]);
+            assertEquals("no majority", 10_000L, y.lines.get(0).time);
+        }
+        // where the singing stops is taken over
+        Lyrics.Result marked = lines(0);
+        marked.lines.add(2, new Lyrics.Line(17_200L, ""));
+        y = lines(0);
+        LyricSync.settle(y, marked, null);
+        assertEquals(17_200L, Lyrics.finalizeEndTimes(y, 60_000).lines.get(1).endTime);
+    }
+
+    @Test public void cutOffAndKoreanSwearingIsFilledIn() {
+        Lyrics.Result r = Lyrics.parse("[00:01.00]They gon' tell the story, sh- was different with me\n[00:03.00]Su- su- sugar, b- baby\n[00:05.00]아 씨X 몰라 존X 좋아\n[00:07.00]TXT의 노래 X세대", "");
+        assertEquals(4, LyricsUncensor.count(r));
+        LyricsUncensor.fill(r, java.util.Arrays.asList("They gon' tell the story, shit was different with me\nSu- su- sugar, b- baby"));
+        assertEquals("They gon' tell the story, shit was different with me", r.lines.get(0).text);
+        assertEquals("a stutter stays", "Su- su- sugar, b- baby", r.lines.get(1).text);
+        assertEquals("아 씨발 몰라 존나 좋아", r.lines.get(2).text);
+        assertEquals("TXT의 노래 X세대", r.lines.get(3).text);
+    }
+
+    @Test public void searchPrefersTheUncutAndTheKnownOne() {
+        SearchRank.Engine e = new SearchRank.Engine();
+        Widgets.Item cut = listed("cut", "Without Me", "Eminem", 290_000, false), whole = listed("whole", "Without Me", "Eminem", 291_000, false);
+        whole.explicit = true;
+        cut.plays = whole.plays = 1_000_000;
+        List<Widgets.Item> l = new ArrayList<>(java.util.Arrays.asList(cut, whole));
+        e.songs.put(cut.id, 0);
+        SearchRank.rank("without me", l, e, null);
+        assertEquals(1, l.size());
+        assertSame(whole, l.get(0));
+
+        Widgets.Item small = listed("small", "FANFARE!", "스텔라이브", 160_000, false), known = listed("known", "Fanfare", "TWICE", 221_000, false);
+        small.plays = 800_000;
+        known.plays = 110_000_000;
+        e = new SearchRank.Engine();
+        e.songs.put(small.id, 0);
+        e.general.put(small.id, 0);
+        e.top = small;
+        l = new ArrayList<>(java.util.Arrays.asList(small, known));
+        SearchRank.rank("fanfare", l, e, null);
+        assertSame("nobody asks for it by that name", small, l.get(0));
+        e.suggested.put(known.id, 4);
+        SearchRank.rank("fanfare", l, e, null);
+        assertSame(known, l.get(0));
+        SearchRank.rank("fanfare", l, e, t -> t == small.track ? 1 : 0);
+        assertSame("the listener's own song", small, l.get(0));
     }
 }

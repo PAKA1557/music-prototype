@@ -1282,12 +1282,13 @@ final class NowPlaying extends FrameLayout {
 
     private void setVideoView(boolean on) {
         MainActivity.prefs(getContext()).edit().putBoolean("ytm_video_view", on).apply();
+        YouTubeMusic.switchVersion(on);
         refreshAvToggle();
         invalidate();
     }
 
     private void refreshAvToggle() {
-        boolean show = Player.ytm() && YouTubeMusic.isVideoTrack(Player.track);
+        boolean show = Player.ytm() && (YouTubeMusic.isVideoTrack(Player.track) || Player.track.video != null);
         boolean on = videoView(getContext());
         avAudio.setBackground(on ? null : Ui.round(0x40FFFFFF, 100));
         avVideo.setBackground(on ? Ui.round(0x40FFFFFF, 100) : null);
