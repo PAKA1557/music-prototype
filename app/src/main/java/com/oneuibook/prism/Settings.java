@@ -1372,7 +1372,7 @@ final class Settings {
             Widgets.Group g = new Widgets.Group(m, null);
             g.row(Icons.INFO, Ui.ACCENT, m.getString(R.string.version), MainActivity.VERSION, false, null);
             g.row(Icons.NOTE, Ui.ACCENT, m.getString(R.string.music_service), "Spotify · YouTube Music · " + m.getString(R.string.source_local), false, null);
-            g.row(Icons.LYRICS, Ui.ACCENT, m.getString(R.string.lyrics_source), "LRCLIB · NetEase · QQ · Kugou · SimpMusic · lyrics.ovh", false, null);
+            g.row(Icons.LYRICS, Ui.ACCENT, m.getString(R.string.lyrics_source), "LRCLIB · Bugs · NetEase · QQ · Kugou · SimpMusic · lyrics.ovh", false, null);
             content.addView(g, Widgets.MW);
             Widgets.Group src = new Widgets.Group(m, null);
             toggleRow(src, Icons.SPOTIFY, m.getString(R.string.ytm_only), "ytm_only", true, m::reloadAll);

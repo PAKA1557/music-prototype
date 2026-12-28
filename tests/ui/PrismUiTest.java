@@ -909,8 +909,11 @@ public class PrismUiTest {
         assertTrue("bypass hold released", !Tone.bypassHold);
 
         // [12] 9.5.8 hotfix regression checks:
-        // (a) Dual-language LRC native Korean subtitle split (no machine translation) + 6 selectable lyric providers
-        assertEquals("9 lyric providers (v308: + YouTube Music)", 9, Lyrics.PROVIDER_IDS.length);
+        // (a) Dual-language LRC native Korean subtitle split (no machine translation) + selectable lyric providers
+        assertEquals("Selectable lyric providers including Bugs", 10, Lyrics.PROVIDER_IDS.length);
+        assertEquals(Lyrics.PROVIDER_IDS.length, Lyrics.PROVIDER_NAMES.length);
+        assertEquals("벅스 (Bugs)", Lyrics.providerName(Lyrics.SRC_BUGS));
+        assertTrue(Lyrics.isProviderEnabled(app, Lyrics.SRC_BUGS));
         Lyrics.Result dual = Lyrics.parse("[00:10.00]Hello world\n[00:10.05]안녕 세상아", "");
         Lyrics.extractDualKoreanLines(dual);
         assertTrue("dual LRC merged", dual != null && dual.lines.size() == 1);

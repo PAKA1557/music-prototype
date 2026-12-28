@@ -1095,6 +1095,128 @@ public class ParseTest {
         assertTrue(s.toString(), s.contains("Jannabi - 사계") && s.contains("JANNABI - 사계 (Four Seasons)") && s.size() <= 16);
     }
 
+    private static final String KOREAN_SAMPLE = "새로운 예시 문장입니다\n교실에서 공책을 찾아 주세요\n마지막 확인 문장입니다";
+    private static Lyrics.Result timedKorean() {
+        Lyrics.Result r = Lyrics.parseYrc("[1000,2000](1000,2000,0)새로운예시문장입니다\n"
+                + "[4000,3000](4000,800,0)교실에서(4800,800,0)공책을(5600,600,0)읽어(6200,800,0)주세요\n"
+                + "[8000,2000](8000,2000,0)마지막확인문장입니다");
+        r.source = "Kugou · NetEase";
+        return r;
+    }
+
+    @Test public void koreanPlainSourceWinsWithoutChangingWordClocks() {
+        Lyrics.Result r = timedKorean();
+        r.lines.get(1).trans = "translation";
+        Lyrics.Result plain = Lyrics.parse("", KOREAN_SAMPLE.replace("공책을 ", "공책을\n"));
+        plain.source = "YouTube Music";
+        Lyrics.testHttp = url -> { fail("exact plain lyrics already available"); return null; };
+        try { Lyrics.koreanSource(null, new Player.Track(), r, plain, null, new ArrayList<>()); }
+        finally { Lyrics.testHttp = null; }
+        assertEquals("YouTube Music · Kugou · NetEase", r.source);
+        assertEquals("netease", Lyrics.sourceKey(r.source));
+        Lyrics.Line l = r.lines.get(1);
+        assertEquals("교실에서 공책을 찾아 주세요", l.text);
+        assertEquals("translation", l.trans);
+        assertEquals(4000L, l.time);
+        assertEquals(7000L, l.endTime);
+        assertTrue(l.explicitEnd);
+        assertEquals(4, l.words.size());
+        assertEquals("찾아", l.words.get(2).text.trim());
+        assertEquals(5600L, l.words.get(2).start);
+        assertEquals(600L, l.words.get(2).duration);
+        assertEquals(l.text.indexOf("찾아"), LyricSync.charsSung(l, 8000, 5600), .001f);
+    }
+
+    @Test public void koreanTimingDonorCanSupplySpacesButNotReplaceWords() {
+        Lyrics.Result r = timedKorean();
+        Lyrics.checkKoreanLines(r, Lyrics.parse("", KOREAN_SAMPLE), null);
+        assertEquals("새로운 예시 문장입니다", r.lines.get(0).text);
+        assertEquals("교실에서공책을읽어주세요", r.lines.get(1).text);
+        Lyrics.Result unrelated = Lyrics.parse("", "서로 다른 노래입니다\n제가 만든 테스트 자료입니다\n나머지 글자도 전부 다릅니다");
+        assertFalse(KoreanLyrics.apply(r, unrelated, true));
+        assertEquals("교실에서공책을읽어주세요", r.lines.get(1).text);
+    }
+
+    @Test public void koreanCatalogueChecksArtistAndVersionBeforeTakingText() {
+        Player.Track t = new Player.Track();
+        t.artist = "가수예시"; t.name = "예시 제목";
+        String row = "<tr trackid='10'><th><p class='title'><a>예시 <b>제목</b></a></p></th>"
+                + "<td><p class='artist'><a>가수예시</a></p></td></tr>";
+        String page = row.replace("가수예시", "다른가수").replace("10", "11")
+                + row.replace("제목", "제목 (Live)").replace("10", "12") + row;
+        List<String> urls = new ArrayList<>();
+        Lyrics.testHttp = url -> {
+            urls.add(url);
+            if (url.startsWith("https://music.bugs.co.kr/search/track?q=")) return page;
+            if (url.equals("https://music.bugs.co.kr/track/10")) return "<div class=\"lyricsContainer\">\n<xmp>" + KOREAN_SAMPLE + "</xmp></div>";
+            return null;
+        };
+        try {
+            Lyrics.Result r = timedKorean();
+            Lyrics.koreanSource(null, t, r, null, null, new ArrayList<>());
+            assertEquals(2, urls.size());
+            assertEquals("Bugs · Kugou · NetEase", r.source);
+            assertEquals("교실에서 공책을 찾아 주세요", r.lines.get(1).text);
+            urls.clear();
+            Lyrics.koreanSource(null, t, Lyrics.parse(LRC, ""), null, null, new ArrayList<>());
+            assertTrue(urls.isEmpty());
+        } finally { Lyrics.testHttp = null; }
+    }
+
+    @Test public void koreanAlternateDurationGivesOnlyTextAndDisabledSourceIsNotCalled() throws Exception {
+        android.content.Context c = org.robolectric.RuntimeEnvironment.getApplication();
+        String pref = Lyrics.providerPrefKey(Lyrics.SRC_BUGS);
+        MainActivity.prefs(c).edit().putBoolean(pref, false).commit();
+        Player.Track t = new Player.Track(); t.artist = "테스트"; t.name = "제목"; t.duration = 180000;
+        String body = new JSONArray().put(new JSONObject().put("duration", 999).put("trackName", t.name)
+                .put("artistName", t.artist).put("plainLyrics", KOREAN_SAMPLE)).toString();
+        String search = new JSONObject().put("result", new JSONObject().put("songs",
+                new JSONArray().put(new JSONObject().put("name", t.name).put("id", 102).put("duration", t.duration)))).toString();
+        String lyrics = new JSONObject().put("yrc", new JSONObject().put("lyric",
+                "[1000,2000](1000,2000,0)새로운예시문장입니다\n[4000,3000](4000,3000,0)교실에서공책을읽어주세요\n[8000,2000](8000,2000,0)마지막확인문장입니다")).toString();
+        Lyrics.testHttp = url -> {
+            if (url.contains("bugs.co.kr")) fail("disabled provider");
+            if (url.startsWith("https://lrclib.net/api/search")) return body;
+            if (url.contains("music.163.com/api/search")) return search;
+            if (url.contains("music.163.com/api/song/lyric")) return lyrics;
+            return null;
+        };
+        try {
+            java.lang.reflect.Method lookup = Lyrics.class.getDeclaredMethod("lookup", android.content.Context.class,
+                    Player.Track.class, boolean.class, String.class);
+            lookup.setAccessible(true);
+            Lyrics.Result r = (Lyrics.Result) lookup.invoke(null, c, t, false, null);
+            assertEquals("LRCLIB · NetEase", r.source);
+            assertEquals(4000, r.lines.get(1).time);
+            assertEquals("교실에서 공책을 찾아 주세요", r.lines.get(1).text);
+        } finally {
+            Lyrics.testHttp = null;
+            MainActivity.prefs(c).edit().remove(pref).commit();
+        }
+    }
+
+    @Test public void koreanTextCacheRefreshesOnceEvenWithRecentWordClocks() throws Exception {
+        android.content.Context old = Img.appContext;
+        Img.appContext = org.robolectric.RuntimeEnvironment.getApplication();
+        String id = "ko-source-v342";
+        try {
+            java.lang.reflect.Method write = Lyrics.class.getDeclaredMethod("writeDisk", String.class, Lyrics.Result.class);
+            java.lang.reflect.Method read = Lyrics.class.getDeclaredMethod("readDisk", String.class);
+            java.lang.reflect.Method file = Lyrics.class.getDeclaredMethod("file", String.class);
+            write.setAccessible(true); read.setAccessible(true); file.setAccessible(true);
+            Lyrics.Result r = timedKorean();
+            write.invoke(null, id, r);
+            java.nio.file.Path path = ((java.io.File) file.invoke(null, id)).toPath();
+            JSONObject o = new JSONObject(new String(java.nio.file.Files.readAllBytes(path), "UTF-8"));
+            assertTrue(o.getBoolean("preservePace"));
+            o.remove("koText");
+            java.nio.file.Files.write(path, o.toString().getBytes("UTF-8"));
+            assertTrue(((Lyrics.Result) read.invoke(null, id)).refreshGraft);
+            write.invoke(null, id, r);
+            assertFalse(((Lyrics.Result) read.invoke(null, id)).refreshGraft);
+        } finally { Img.appContext = old; }
+    }
+
     @Test public void koreanTypoNeedsTwoMatchingSources() {
         String sample = "[00:01.00]첫번째예시입니다\n[00:05.00]가나다라마바\n[00:09.00]두번째예시입니다\n[00:12.00]끝나는예시입니다";
         Lyrics.Result base = Lyrics.parse(sample.replace("라마", "러마"), "");

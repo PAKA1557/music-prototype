@@ -171,7 +171,7 @@ final class LyricSync {
     // ------------------------------------------------------------------ word timing from another source
 
     /** One character that is sung, with its line (line-timed side) or its time (word-timed side). */
-    private static final class Chars {
+    static final class Chars {
         char[] c = new char[256];
         int[] line = new int[256], index = new int[256];
         long[] from = new long[256], to = new long[256];
@@ -360,7 +360,7 @@ final class LyricSync {
     }
 
     /** Global alignment of the two letter streams: for each letter of {@code a} the equal letter of {@code b}, or −1. */
-    private static int[] align(Chars a, Chars b) {
+    static int[] align(Chars a, Chars b) {
         int w = b.n + 1;
         byte[] dir = new byte[(a.n + 1) * w];           // 1 diagonal, 2 up (a only), 3 left (b only)
         int[] prev = new int[w], cur = new int[w];

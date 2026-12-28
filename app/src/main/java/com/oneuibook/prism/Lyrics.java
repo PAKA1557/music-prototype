@@ -40,6 +40,7 @@ final class Lyrics {
 
     static final String SRC_YTM = "ytm";
     static final String SRC_LRCLIB = "lrclib";
+    static final String SRC_BUGS = "bugs";
     static final String SRC_NETEASE = "netease";
     static final String SRC_QQ = "qq";
     static final String SRC_KUGOU = "kugou";
@@ -49,8 +50,8 @@ final class Lyrics {
     static final String SRC_NAMU = "namuwiki";
 
     // v308: YouTube Music native timedLyricsModel first (videoId-exact sync); Namuwiki remains opt-in
-    static final String[] PROVIDER_IDS = {SRC_YTM, SRC_LRCLIB, SRC_NETEASE, SRC_QQ, SRC_KUGOU, SRC_SIMPMUSIC, SRC_MUSIXMATCH, SRC_NAMU, SRC_LYRICSOVH};
-    static final String[] PROVIDER_NAMES = {"YouTube Music", "LRCLIB", "NetEase Cloud Music", "QQ Music", "Kugou Lyrics", "SimpMusic Lyrics", "Musixmatch", "나무위키", "lyrics.ovh"};
+    static final String[] PROVIDER_IDS = {SRC_YTM, SRC_LRCLIB, SRC_BUGS, SRC_NETEASE, SRC_QQ, SRC_KUGOU, SRC_SIMPMUSIC, SRC_MUSIXMATCH, SRC_NAMU, SRC_LYRICSOVH};
+    static final String[] PROVIDER_NAMES = {"YouTube Music", "LRCLIB", "벅스 (Bugs)", "NetEase Cloud Music", "QQ Music", "Kugou Lyrics", "SimpMusic Lyrics", "Musixmatch", "나무위키", "lyrics.ovh"};
 
     /** "auto" (the order above) or a provider id that is asked first. Replaces 9.5.30's "Namuwiki first" switch. */
     static final String PREF_PRIORITY = "lyrics_priority";
@@ -164,7 +165,7 @@ final class Lyrics {
         String transEngine;
         /** Masked swear words were looked up already (or there were none to fill in). */
         boolean unmasked;
-        /** A v340 cache entry may already contain compressed word timings from another provider. */
+        /** Retry legacy merged timing or Korean source selection, keeping the cache for offline use. */
         boolean refreshGraft;
         /** The song length these were chosen for (ms), 0 when it was not known. */
         long length;
@@ -518,6 +519,7 @@ final class Lyrics {
                 NamuMatch nm = fetchNamuwiki(namuArtist, namuTitle, namuClean);
                 if (nm != null && nm.hasLyrics()) r = r == null ? resolveWithNamuPriority(nm, null, wantKoSub) : resolveWithNamuPriority(nm, r, wantKoSub);
             }
+            if (fallback != null && fallback.synced && r != null && !r.synced) r = null;
             dirty = r != null;
             if (r != null) {
                 r.length = t.durationGuessed ? 0L : t.duration;
@@ -592,7 +594,10 @@ final class Lyrics {
             List<String> plain = new ArrayList<>();
             for (Line l : first.lines) plain.add(l.text);
             int need = Math.max(2, Math.min(other.lines.size(), plain.size()) / 4);
-            if (countPlainOverlap(other, plain) >= need) { other.source = first.source + " · " + other.source; return other; }
+            if (KoreanLyrics.apply(other, first, true) || countPlainOverlap(other, plain) >= need) {
+                other.source = first.source + " · " + other.source;
+                return other;
+            }
         }
         return first;
     }
@@ -606,6 +611,7 @@ final class Lyrics {
             switch (id) {
                 case SRC_YTM: r = lookupYtm(ytmVid); break;
                 case SRC_LRCLIB: r = lookupLrclib(artist, name, clean, t.album, t.duration / 1000L, YouTubeMusic.isVideoTrack(t)); break;
+                case SRC_BUGS: r = BugsLyrics.find(artist, clean); break;
                 case SRC_NETEASE: r = lookupNetEase(artist, name, clean, t.duration, wantKoSub); break;
                 case SRC_QQ: r = lookupQqMusic(artist, name, clean, t.duration, wantKoSub); break;
                 case SRC_KUGOU: r = lookupKugou(t, clean, isProviderEnabled(c, SRC_NETEASE)); break;
@@ -876,6 +882,7 @@ final class Lyrics {
 
     /** Fix a small transcription error only when another source confirms the timed Korean text. */
     static void checkKoreanLines(Result base, Result words, Result other) {
+        KoreanLyrics.apply(base, words, false);
         if (base == null || words == null || other == null || !base.synced || !words.synced) return;
         if (other.source != null && !other.source.isEmpty() && (other.source.equals(base.source) || other.source.equals(words.source))) return;
         long dw = computeAlignmentDelta(base, words), d2 = other.synced ? computeAlignmentDelta(base, other) : 0;
@@ -959,6 +966,33 @@ final class Lyrics {
         return out;
     }
 
+    /** The clock can come from a source with a poor Korean transcription. Prefer the exact
+     * upload's plain text, then a Korean catalogue, then other matching plain entries. */
+    static void koreanSource(Context c, Player.Track t, Result timed, Result plain, String skip, List<String> alternatives) {
+        if (!KoreanLyrics.hasKoreanText(timed) || !timed.synced) return;
+        String artist = primaryArtist(t.artist), title = cleanTitle(t.name);
+        boolean exact = plain != null && "YouTube Music".equals(plain.source);
+        if (exact && useTranscript(timed, plain)) return;
+        if (!SRC_BUGS.equals(skip) && isProviderEnabled(c, SRC_BUGS) && useTranscript(timed, BugsLyrics.find(artist, title))) return;
+        if (!exact && plain != null && ("LRCLIB".equals(plain.source) || "SimpMusic".equals(plain.source))
+                && useTranscript(timed, plain)) return;
+        // Entries outside the duration tolerance can still have the right text.
+        if (isProviderEnabled(c, SRC_LRCLIB) && !SRC_LRCLIB.equals(skip)) {
+            for (String body : alternatives) {
+                Result candidate = parse("", body);
+                if (candidate == null) continue;
+                candidate.source = "LRCLIB";
+                if (useTranscript(timed, candidate)) return;
+            }
+        }
+    }
+
+    private static boolean useTranscript(Result timed, Result plain) {
+        if (!KoreanLyrics.apply(timed, plain, true)) return false;
+        timed.source = plain.source + " · " + timed.source;
+        return true;
+    }
+
     /** All enabled providers in list order; {@code skip} = a provider already asked (null for none). */
     private static Result lookup(Context c, Player.Track t, boolean wantKoSub, String skip) {
         String artist = primaryArtist(t.artist);
@@ -1011,10 +1045,11 @@ final class Lyrics {
         }
 
         // 1) LRCLIB
+        List<String> alternatives = new ArrayList<>();
         Result netEase = null;
         boolean netEaseAsked = false;
         if (isProviderEnabled(c, SRC_LRCLIB) && !SRC_LRCLIB.equals(skip)) {
-            Result r = lookupLrclib(artist, name, clean, t.album, durSec, video);
+            Result r = lookupLrclib(artist, name, clean, t.album, durSec, video, alternatives);
             if (r != null && r.synced && wordCoverage(r) < 0.6f && isProviderEnabled(c, SRC_NETEASE) && !SRC_NETEASE.equals(skip)) {
                 // LRCLIB only knows when each line starts; NetEase often has the same lyrics word by word
                 netEaseAsked = true;
@@ -1046,6 +1081,7 @@ final class Lyrics {
             r = forUpload(r, video);
             if (r != null) {
                 if (wantKoSub) extractDualKoreanLines(r);
+                koreanSource(c, t, r, plainFallback, skip, alternatives);
                 if (r.synced) {
                     if (hasTranslations(r) || bestSynced == null) {
                         if (hasTranslations(r) || !wantKoSub || !needsKoreanTranslation(r)) return finish(r, t.duration, wantKoSub);
@@ -1060,6 +1096,7 @@ final class Lyrics {
             Result r = forUpload(lookupQqMusic(artist, name, clean, t.duration, wantKoSub), video);
             if (r != null) {
                 if (wantKoSub) extractDualKoreanLines(r);
+                koreanSource(c, t, r, plainFallback, skip, alternatives);
                 if (r.synced) {
                     if (hasTranslations(r)) return finish(r, t.duration, wantKoSub);
                     if (bestSynced == null) bestSynced = r;
@@ -1074,6 +1111,7 @@ final class Lyrics {
             Result r = forUpload(lookupKugou(t, clean, isProviderEnabled(c, SRC_NETEASE)), video);
             if (r != null) {
                 if (wantKoSub) extractDualKoreanLines(r);
+                koreanSource(c, t, r, plainFallback, skip, alternatives);
                 if (r.synced) return finish(r, t.duration, wantKoSub);
                 if (plainFallback == null) plainFallback = r;
             }
@@ -1134,13 +1172,17 @@ final class Lyrics {
         return false;
     }
 
-    private static String norm(String s) {
+    static String norm(String s) {
         if (s == null) return "";
         return s.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
     }
 
     // ---- Provider 1: LRCLIB ----
     private static Result lookupLrclib(String artist, String name, String clean, String album, long dur, boolean video) {
+        return lookupLrclib(artist, name, clean, album, dur, video, null);
+    }
+
+    private static Result lookupLrclib(String artist, String name, String clean, String album, long dur, boolean video, List<String> alternatives) {
         String q = "artist_name=" + Spotify.enc(artist) + "&track_name=" + Spotify.enc(name);
         Result plain = null;
         // for a video every entry is needed, to see whose times they are
@@ -1151,13 +1193,13 @@ final class Lyrics {
                 if (r != null) { r.source = "LRCLIB"; if (r.synced) { r.off = Math.round(1000 * Math.abs(o.optDouble("duration", dur) - dur)); return r; } plain = r; }
             }
         } catch (Exception ignored) {}
-        Result r = searchLrclib(q, artist, name, dur);
+        Result r = searchLrclib(q, artist, name, dur, alternatives);
         if (r != null) { r.source = "LRCLIB"; if (r.synced) return r; if (plain == null) plain = r; }
         if (!clean.equals(name)) {
-            r = searchLrclib("artist_name=" + Spotify.enc(artist) + "&track_name=" + Spotify.enc(clean), artist, clean, dur);
+            r = searchLrclib("artist_name=" + Spotify.enc(artist) + "&track_name=" + Spotify.enc(clean), artist, clean, dur, alternatives);
             if (r != null) { r.source = "LRCLIB"; if (r.synced) return r; if (plain == null) plain = r; }
         }
-        r = searchLrclib("q=" + Spotify.enc((artist + " " + clean).trim()), artist, clean, dur);
+        r = searchLrclib("q=" + Spotify.enc((artist + " " + clean).trim()), artist, clean, dur, alternatives);
         if (r != null) { r.source = "LRCLIB"; if (r.synced) return r; if (plain == null) plain = r; }
         if (!video) try {
             JSONObject o = getObj(LRCLIB + "get?" + q + "&duration=" + dur, 7000);
@@ -1169,6 +1211,16 @@ final class Lyrics {
         return plain;
     }
 
+    private static String plainText(JSONObject entry) {
+        String text = entry.isNull("plainLyrics") ? "" : entry.optString("plainLyrics", "").trim();
+        if (!text.isEmpty() || entry.isNull("syncedLyrics")) return text;
+        Result synced = parse(entry.optString("syncedLyrics"), "");
+        if (synced == null) return "";
+        StringBuilder plain = new StringBuilder();
+        for (Line l : synced.lines) plain.append(l.text).append('\n');
+        return plain.toString().trim();
+    }
+
     /** The words of every LRCLIB entry of this song, whatever their timing; null when it didn't answer. */
     private static List<String> lrclibTexts(String artist, String title) {
         try {
@@ -1177,15 +1229,7 @@ final class Lyrics {
             JSONArray a = new JSONArray(body);
             List<String> out = new ArrayList<>();
             for (int i = 0; i < a.length() && out.size() < 10; i++) {
-                String text = a.getJSONObject(i).isNull("plainLyrics") ? "" : a.getJSONObject(i).optString("plainLyrics", "").trim();
-                if (text.isEmpty() && !a.getJSONObject(i).isNull("syncedLyrics")) {
-                    Result synced = parse(a.getJSONObject(i).optString("syncedLyrics"), "");
-                    if (synced != null) {
-                        StringBuilder plain = new StringBuilder();
-                        for (Line l : synced.lines) plain.append(l.text).append('\n');
-                        text = plain.toString().trim();
-                    }
-                }
+                String text = plainText(a.getJSONObject(i));
                 if (!text.isEmpty() && !out.contains(text)) out.add(text);
             }
             return out;
@@ -1214,7 +1258,7 @@ final class Lyrics {
         return out;
     }
 
-    private static Result searchLrclib(String q, String wantArtist, String wantTitle, long dur) {
+    private static Result searchLrclib(String q, String wantArtist, String wantTitle, long dur, List<String> alternatives) {
         try {
             String body = getText(LRCLIB + "search?" + q, 5500);
             if (body == null) return null;
@@ -1233,7 +1277,16 @@ final class Lyrics {
                 // the exact length matters: two seconds more is often a longer intro or interlude, i.e. other times
                 double d = dur <= 0 ? 0 : Math.abs(o.optDouble("duration", 0) - dur);
                 boolean synced = !o.isNull("syncedLyrics") && !o.optString("syncedLyrics", "").isEmpty();
-                if (d > 4) { if (synced && elsewhere.size() < 12) elsewhere.add(o); continue; }
+                if (d > 4) {
+                    if (synced && elsewhere.size() < 12) elsewhere.add(o);
+                    // Save the text from this response, never its clock. No second search on the playback path.
+                    if (alternatives != null && alternatives.size() < 6 && nTitle.equals(norm(cleanTitle(cTitle)))
+                            && !nArtist.isEmpty() && nArtist.equals(norm(cArtist))) {
+                        String bodyText = plainText(o);
+                        if (hasHangul(bodyText) && !alternatives.contains(bodyText)) alternatives.add(bodyText);
+                    }
+                    continue;
+                }
                 boolean plain = !o.isNull("plainLyrics") && !o.optString("plainLyrics", "").isEmpty();
                 if (!synced && !plain) continue;
                 long score = Math.round((d <= 1 ? 0 : d - 1) * 50) + (synced ? 0 : 200);
@@ -2204,7 +2257,7 @@ final class Lyrics {
         return out;
     }
 
-    private static String decodeHtmlEntities(String s) {
+    static String decodeHtmlEntities(String s) {
         if (s == null || s.indexOf('&') < 0) return s == null ? "" : s;
         String r = s.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
                 .replace("&quot;", "\"").replace("&#39;", "'").replace("&apos;", "'").replace("&nbsp;", " ");
@@ -2484,6 +2537,9 @@ final class Lyrics {
                 line.explicitEnd = lo.optBoolean("explicit", line.explicitEnd);
                 r.lines.add(line);
             }
+            String src = sourceKey(r.source);
+            if (!o.optBoolean("koText") && r.synced && (SRC_NETEASE.equals(src) || SRC_KUGOU.equals(src)
+                    || "qq_music".equals(src)) && KoreanLyrics.hasKoreanText(r)) r.refreshGraft = true;
             return r.lines.isEmpty() ? null : r;
         } catch (Exception e) { return null; }
     }
@@ -2504,7 +2560,7 @@ final class Lyrics {
                 la.put(lo);
             }
             JSONObject o = new JSONObject().put("id", id).put("synced", r.synced).put("src", r.source).put("d", r.length).put("lines", la);
-            if (!r.refreshGraft) o.put("preservePace", true);
+            if (!r.refreshGraft) o.put("preservePace", true).put("koText", true);
             if (r.unmasked) o.put("um", true);
             if (r.transEngine != null) o.put("te", r.transEngine);
             java.nio.file.Files.write(f.toPath(), o.toString().getBytes(StandardCharsets.UTF_8));
@@ -2684,6 +2740,7 @@ final class Lyrics {
         if (cleanWords == null) return lineOnly;
         Result grafted = LyricSync.graft(lineOnly, cleanWords);
         if (grafted == null) return lineOnly;
+        if (KoreanLyrics.hasKoreanText(lineOnly)) return grafted;
         if (LyricsUncensor.count(wordTimed) <= LyricsUncensor.count(lineOnly) && LyricSync.sameStarts(lineOnly, wordTimed, 300L)) return wordTimed;
         return grafted;
     }
