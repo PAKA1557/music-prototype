@@ -479,6 +479,17 @@ final class LyricSync {
         }
     }
 
+    /** Nearly the same letters in the same order, wherever the lines are cut. */
+    static boolean sameText(Lyrics.Result x, Lyrics.Result y) {
+        Chars a = new Chars(), b = new Chars();
+        for (Lyrics.Line l : x.lines) for (int k = 0; k < l.text.length(); k++) if (Character.isLetterOrDigit(l.text.charAt(k))) a.add(l.text.charAt(k), 0, k, 0, 0);
+        for (Lyrics.Line l : y.lines) for (int k = 0; k < l.text.length(); k++) if (Character.isLetterOrDigit(l.text.charAt(k))) b.add(l.text.charAt(k), 0, k, 0, 0);
+        if (a.n < 8 || b.n < 8 || (long) a.n * b.n > 24_000_000L) return false;
+        int hits = 0;
+        for (int m : align(a, b)) if (m >= 0) hits++;
+        return hits >= 0.7 * Math.min(a.n, b.n) && hits >= 0.5 * Math.max(a.n, b.n);
+    }
+
     /** The two are apart by the same time from line to line. */
     static boolean steady(Lyrics.Result anchor, Lyrics.Result r) {
         return Lyrics.computeAlignmentDelta(anchor, r, 300L) != Long.MIN_VALUE;

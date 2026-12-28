@@ -502,6 +502,7 @@ final class Lyrics {
         String namuArtist = primaryArtist(t.artist);
         String namuTitle = t.name == null ? "" : t.name.trim();
         String namuClean = cleanTitle(namuTitle);
+        YouTubeMusic.lyricsFailed();
         if (r == null) {
             // Fast path: YouTube Music / SimpMusic videoId lookups don't need duration at all, so don't stall
             // waiting for player duration before trying them.
@@ -539,6 +540,12 @@ final class Lyrics {
             }
             if (fallback != null && fallback.synced && r != null && !r.synced) r = null;
             dirty = r != null;
+            // YouTube Music did not answer (no network for a moment): the others stand in for it, until the next time
+            if (r != null && YouTubeMusic.lyricsFailed() && !ownTimes(r)) {
+                if (fallback != null && ownTimes(fallback)) r = null;
+                else r.refreshGraft = true;
+                dirty = r != null && fallback == null;
+            }
             if (r != null) {
                 r.length = t.durationGuessed ? 0L : t.duration;
                 if (fallback != null) dropOffsetOfOtherTimes(ctx, t.id, fallback, r);
@@ -898,10 +905,76 @@ final class Lyrics {
         return anchor;
     }
 
+    /**
+     * Lyrics anybody may have sent in, held against NetEase and Kugou ({@link #whoseTimes}) and given word timing.
+     * {@code ne[0]}: what NetEase has, when that is still of use (its translation).
+     */
+    private static Result checked(Context c, Player.Track t, Result r, String artist, String name, String clean, boolean wantKoSub, String skip, Result text, Result[] ne) {
+        Result netEase = null, better = r;
+        if (wordCoverage(r) < 0.6f && isProviderEnabled(c, SRC_NETEASE) && !SRC_NETEASE.equals(skip)) {
+            // LRCLIB only knows when each line starts; NetEase often has the same lyrics word by word
+            netEase = lookupNetEase(artist, name, clean, t.duration, wantKoSub);
+            better = preferWordTimed(r, netEase);
+        }
+        boolean worded = better != r;
+        Result k = !worded || !together(r, netEase) ? kugou(c, t, clean, r, skip) : null;
+        Result right = whoseTimes(r, netEase, k);
+        if (right != r && right == k) {
+            ne[0] = netEase;
+            // the upload's own text first, then the one that was asked for
+            if (text == null || !useTranscript(k, text)) useTranscript(k, r);
+            return k;
+        }
+        if (right != r) {
+            Result w = withWords(netEase, k, text);
+            return w != null ? w : netEase;
+        }
+        if (worded) { better.off = r.off; return better; }
+        ne[0] = netEase;
+        Result w = withWords(r, k, text);
+        return w != null ? w : r;
+    }
+
+    /** Both put the same lines at about the same moments. */
+    private static boolean together(Result a, Result b) { return together(a, b, 400L); }
+
+    private static boolean together(Result a, Result b, long maxSpread) {
+        long d = computeAlignmentDelta(a, b, maxSpread);
+        return d != Long.MIN_VALUE && Math.abs(d) <= 1_200L;
+    }
+
+    /**
+     * LRCLIB takes entries from anybody, and those of older songs were often timed to another pressing or by guesswork:
+     * a whole line late from the second line on (Rain Drop), eleven seconds off (터보, 회상). It is believed unless
+     * NetEase ({@code ne}) or Kugou ({@code kg}), which list the recording by its length, say otherwise: the two agree on
+     * other times, or it is alone against Kugou, which is timed word by word to the sound. {@code lr} when in doubt.
+     */
+    static Result whoseTimes(Result lr, Result ne, Result kg) {
+        if (ne != null && (!ne.synced || ne.off > 1_500L || inLanguageOf(lr, ne) == null)) ne = null;
+        if (kg != null && (!kg.synced || wordCoverage(kg) < 0.6f || inLanguageOf(lr, kg) == null)) kg = null;
+        if (kg != null && together(lr, kg)) return lr;
+        if (kg != null && kg.off <= 1_500L) {
+            // the closer of the two decides: LOVE DIVE's is Kugou's that wanders
+            if (ne != null && together(lr, ne, 200L)) return lr;
+            if (ne != null && together(ne, kg)) return kg;
+            if (ne != null && together(lr, ne, 600L)) return lr;
+            return LyricSync.sameText(lr, kg) ? kg : lr;
+        }
+        // NetEase times by the line as well: alone it is believed only over an entry made for another length
+        return ne != null && lr.off >= 2_000L && computeAlignmentDelta(lr, ne, 800L) == Long.MIN_VALUE && LyricSync.sameText(lr, ne) ? ne : lr;
+    }
+
     /** {@code lines} with Kugou's word timing where NetEase had none; null when it has neither, or other lyrics. */
     private static Result kugouWords(Context c, Player.Track t, String clean, Result lines, String skip, Result other) {
-        if (!isProviderEnabled(c, SRC_KUGOU) || SRC_KUGOU.equals(skip) || wordCoverage(lines) >= 0.6f) return null;
-        Result k = lookupKugou(t, clean, isProviderEnabled(c, SRC_NETEASE), lines);
+        return wordCoverage(lines) >= 0.6f ? null : withWords(lines, kugou(c, t, clean, lines, skip), other);
+    }
+
+    private static Result kugou(Context c, Player.Track t, String clean, Result like, String skip) {
+        return isProviderEnabled(c, SRC_KUGOU) && !SRC_KUGOU.equals(skip) ? lookupKugou(t, clean, isProviderEnabled(c, SRC_NETEASE), like) : null;
+    }
+
+    private static Result withWords(Result lines, Result k, Result other) {
+        if (wordCoverage(lines) >= 0.6f) return null;
         if ("NetEase".equals(lines.source)) checkKoreanLines(lines, k, other);
         Result r = k == null || wordCoverage(k) < 0.6f ? null : LyricSync.graft(lines, k);
         if (r != null) { r.source = "Kugou · " + lines.source; r.off = lines.off; r.exact = lines.exact; }
@@ -1060,6 +1133,11 @@ final class Lyrics {
             if (r != null) {
                 r.exact = true;
                 if (wantKoSub) extractDualKoreanLines(r);
+                if (r.synced && t.duration > 0 && !video) {
+                    // sent in under this very video, but often the same file as LRCLIB's, with times made for another pressing
+                    Result own = checked(c, t, r, artist, name, clean, wantKoSub, skip, plainFallback, new Result[1]);
+                    if (!own.source.endsWith(r.source)) return finish(own, t.duration, wantKoSub);
+                }
                 if (r.synced) {
                     r = enrichAnchoredSynced(c, t, r, artist, name, clean, t.duration, wantKoSub, skip);
                     return finish(r, t.duration, wantKoSub);
@@ -1086,25 +1164,15 @@ final class Lyrics {
                 latin = r;          // "Omoidasu no wa kimi no uta": only when nobody has it in its own letters
                 r = null;
             }
-            if (r != null && r.synced && wordCoverage(r) < 0.6f && isProviderEnabled(c, SRC_NETEASE) && !SRC_NETEASE.equals(skip)) {
-                // LRCLIB only knows when each line starts; NetEase often has the same lyrics word by word
-                netEaseAsked = true;
-                netEase = lookupNetEase(artist, name, clean, t.duration, wantKoSub);
-                Result better = preferWordTimed(r, netEase);
-                if (better != r) { better.off = r.off; r = better; netEase = null; }
-            }
             if (r != null && r.synced) {
-                Result worded = kugouWords(c, t, clean, r, skip, plainFallback);
-                // LRCLIB's times may be another recording's, and two sources made for this length agree on others (모르시나요)
-                if (r.off > 3_000L && netEase != null && netEase.synced && netEase.off <= 1_000L && !LyricSync.steady(r, netEase)
-                        && isProviderEnabled(c, SRC_KUGOU) && !SRC_KUGOU.equals(skip)) {
-                    Result k = lookupKugou(t, clean, true, netEase);
-                    if (k != null && k.off <= 1_000L && wordCoverage(k) >= 0.6f && LyricSync.steady(k, netEase)) worded = k;
-                }
-                if (worded != null) r = worded;
+                Result[] ne = new Result[1];
+                r = checked(c, t, r, artist, name, clean, wantKoSub, skip, plainFallback, ne);
+                netEase = ne[0];
+                netEaseAsked = netEase != null || r.source.contains("NetEase");
             }
             // the upload's own text, where LRCLIB's writer heard something else
-            if (r != null && r.synced && plainFallback != null && "YouTube Music".equals(plainFallback.source)) useTranscript(r, plainFallback);
+            if (r != null && r.synced && plainFallback != null && "YouTube Music".equals(plainFallback.source)
+                    && !r.source.startsWith("YouTube Music")) useTranscript(r, plainFallback);
             r = forUpload(r, video);
             if (r != null) {
                 if (wantKoSub) extractDualKoreanLines(r);
@@ -1636,7 +1704,7 @@ final class Lyrics {
         // It only finds a singer under the name it knows ("Busker Busker", "金光石"): NetEase lists the same names.
         if (askNetEase) names.addAll(neteaseArtists(primaryArtist(t.artist), t.name, title, t.duration));
         return stripCredits(KugouLyrics.find(names, neteaseTitle(title), t.name, t.durationGuessed ? 0L : t.duration,
-                like == null ? null : r -> like.synced ? LyricSync.graftExact(like, r) != null : inLanguageOf(like, r) != null), t.name, t.artist);
+                like == null ? null : r -> like.synced ? (ownTimes(like) ? LyricSync.graftExact(like, r) : LyricSync.graft(like, r)) != null : LyricSync.sameText(like, r)), t.name, t.artist);
     }
 
     private static final Map<String, JSONObject> NETEASE_SEARCHES = new java.util.concurrent.ConcurrentHashMap<>();
@@ -2697,7 +2765,7 @@ final class Lyrics {
     }
 
     /** Raised when lyrics are chosen or timed better than before: older entries are looked up once more, and serve until then. */
-    private static final int CACHE_REV = 345;
+    private static final int CACHE_REV = 346;
 
     private static Result readDisk(String id) { return readDisk(id, file(id)); }
 

@@ -1728,4 +1728,71 @@ public class ParseTest {
             assertEquals(r.lines.get(1).time, now.lines.get(1).time);
         } finally { Lyrics.testHttp = null; Img.appContext = old; }
     }
+
+    private static final String[] RAIN = {"가나다라마바사", "나무위에앉은새", "다리건너저마을", "라디오를켜놓고", "마당에핀꽃들아", "바람부는날에는", "사랑이라는말은", "아침이오는소리", "자전거를타고서", "차가운겨울바다", "카메라를들고서", "타오르는불빛에"};
+
+    /** Lines starting at {@code at(i)}, with word timing when {@code words}. */
+    private static Lyrics.Result timed(String source, long off, boolean words, java.util.function.IntUnaryOperator at) {
+        Lyrics.Result r = new Lyrics.Result();
+        r.synced = true; r.source = source; r.off = off;
+        for (int i = 0; i < RAIN.length; i++) {
+            List<Lyrics.Word> w = words ? new ArrayList<>() : null;
+            if (words) for (int k = 0; k < RAIN[i].length(); k++) w.add(new Lyrics.Word(at.applyAsInt(i) + k * 300, 300, RAIN[i].substring(k, k + 1)));
+            r.lines.add(new Lyrics.Line(at.applyAsInt(i), 0, RAIN[i], null, w));
+        }
+        return r;
+    }
+
+    /** 레인드롭: LRCLIB's entry, four seconds longer than the song, came a whole line late from the second line on. */
+    @Test public void lrclibIsOutvotedWhenItsTimesAreAnotherPressings() {
+        java.util.function.IntUnaryOperator right = i -> 13000 + i * 5000 + (i % 3) * 90, late = i -> i == 0 ? 14000 : 13000 + i * 5000 + 1500 + (i * 1700) % 5200;
+        Lyrics.Result lr = timed("LRCLIB", 4000, false, late), ne = timed("NetEase", 400, false, right), kg = timed("Kugou", 30, true, i -> right.applyAsInt(i) + 300);
+        assertSame(kg, Lyrics.whoseTimes(lr, ne, kg));
+        assertSame(kg, Lyrics.whoseTimes(lr, null, kg));
+        assertSame(ne, Lyrics.whoseTimes(lr, ne, null));
+        Lyrics.Result good = timed("LRCLIB", 0, false, right);
+        assertSame("one of the others is with it", good, Lyrics.whoseTimes(good, timed("NetEase", 400, false, late), kg));
+        Lyrics.Result alone = timed("Kugou", 30, true, i -> right.applyAsInt(i) + 4300);
+        assertSame(good, Lyrics.whoseTimes(good, ne, alone));
+        assertSame("another recording's length", good, Lyrics.whoseTimes(good, null, timed("Kugou", 2500, true, i -> right.applyAsInt(i) + 4300)));
+    }
+
+    /** An account that is given the words without their times is asked for again as a visitor; no answer is not "has none". */
+    @Test public void youTubeLyricsAreAskedForAsAVisitorToo() throws Exception {
+        android.content.Context c = org.robolectric.RuntimeEnvironment.getApplication();
+        java.lang.reflect.Field app = YouTubeMusic.class.getDeclaredField("app");
+        app.setAccessible(true);
+        Object before = app.get(null);
+        app.set(null, c);
+        SecureVault.put(MainActivity.prefs(c), "ytm_cookie", "SAPISID=x");
+        try {
+            assertTrue(YouTubeMusic.signedIn(c));
+            JSONObject tab = new JSONObject("{\"browseEndpoint\":{\"browseId\":\"MPLYt_abc\"}}");
+            JSONObject plain = new JSONObject("{\"musicDescriptionShelfRenderer\":{\"description\":{\"runs\":[{\"text\":\"가나다라\\n마바사아\"}]}}}");
+            JSONObject timed = new JSONObject("{\"timedLyricsData\":[{\"lyricLine\":\"가나다라\",\"cueRange\":{\"startTimeMilliseconds\":\"1000\",\"endTimeMilliseconds\":\"2000\"}}]}");
+            YouTubeMusic.lyricsFailed();
+            YouTubeMusic.testLyricsPost = (path, auth) -> path.equals("next") ? tab : auth ? plain : timed;
+            assertTrue(YouTubeMusic.fetchTimedLyricsSync("EQzqq0LNlto").synced);
+            assertFalse(YouTubeMusic.lyricsFailed());
+            YouTubeMusic.testLyricsPost = (path, auth) -> path.equals("next") ? tab : plain;
+            assertFalse(YouTubeMusic.fetchTimedLyricsSync("EQzqq0LNlto").synced);
+            assertFalse("answered: there are no times", YouTubeMusic.lyricsFailed());
+            YouTubeMusic.testLyricsPost = (path, auth) -> null;
+            assertNull(YouTubeMusic.fetchTimedLyricsSync("EQzqq0LNlto"));
+            assertTrue(YouTubeMusic.lyricsFailed());
+            assertFalse("said once", YouTubeMusic.lyricsFailed());
+        } finally {
+            YouTubeMusic.testLyricsPost = null;
+            SecureVault.put(MainActivity.prefs(c), "ytm_cookie", "");
+            app.set(null, before);
+        }
+    }
+
+    /** Another song of the same length and language is not this one's, however few of its times are known. */
+    @Test public void anotherSongsWordsAreNotTheSameText() {
+        Lyrics.Result mine = timed("YouTube Music", 0, false, i -> i * 4000), other = new Lyrics.Result();
+        for (String s : new String[]{"오늘도비가내리네요", "우산없이걸어가다", "젖은어깨위로바람", "골목끝가로등아래", "너를기다리던날들"}) other.lines.add(new Lyrics.Line(0, s));
+        assertTrue(LyricSync.sameText(mine, timed("Kugou", 0, true, i -> i * 4000 + 300)));
+        assertFalse(LyricSync.sameText(mine, other));
+    }
 }

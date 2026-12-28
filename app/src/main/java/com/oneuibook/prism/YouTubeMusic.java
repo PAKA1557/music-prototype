@@ -657,7 +657,49 @@ final class YouTubeMusic {
     static Lyrics.Result fetchTimedLyricsSync(String rawVideoId) {
         String vid = sanitizeVideoId(rawVideoId);
         if (vid.isEmpty() || testFixtures != null) return null;
-        boolean auth = signedIn(app);
+        boolean[] failed = new boolean[1];
+        Lyrics.Result plain = null;
+        // Signed in first. An account may be given no lyrics, or no times, where a visitor gets both: then as a visitor.
+        for (boolean auth : signedIn(app) ? new boolean[]{true, false} : new boolean[]{false}) {
+            failed[0] = false;
+            Lyrics.Result r = timedLyrics(vid, auth, failed);
+            if (r != null && r.synced) return r;
+            if (plain == null) plain = r;
+        }
+        if (failed[0]) LYRICS_FAILED.get()[0] = true;
+        return plain;
+    }
+
+    /** Tests: the answer to a path as the account (true) or as a visitor; null for no answer at all. */
+    static java.util.function.BiFunction<String, Boolean, JSONObject> testLyricsPost;
+
+    private static final ThreadLocal<boolean[]> LYRICS_FAILED = ThreadLocal.withInitial(() -> new boolean[1]);
+
+    /** Whether {@link #fetchTimedLyricsSync} went without an answer on this thread since this was last asked. */
+    static boolean lyricsFailed() {
+        boolean f = LYRICS_FAILED.get()[0];
+        LYRICS_FAILED.get()[0] = false;
+        return f;
+    }
+
+    /** One request, once more when the network or the server stumbled; null and {@code failed} when it stays that way. */
+    private static JSONObject lyricsPost(String path, JSONObject body, boolean auth, boolean[] failed) {
+        for (int attempt = 0; attempt < 2; attempt++) {
+            int code = 0;
+            try {
+                LAST_HTTP.get()[0] = 0;
+                JSONObject r = testLyricsPost != null ? testLyricsPost.apply(path, auth) : postJsonOnce(API_BASE + path + "?prettyPrint=false", body, null, auth);
+                if (r != null) return r;
+                code = LAST_HTTP.get()[0];
+            } catch (Exception ignored) {}
+            if (code > 0 && code < 500 && code != 429 && code != 408) return null;
+            if (attempt == 0) try { Thread.sleep(400); } catch (InterruptedException e) { break; }
+        }
+        failed[0] = true;
+        return null;
+    }
+
+    private static Lyrics.Result timedLyrics(String vid, boolean auth, boolean[] failed) {
         try {
             String hl = Locale.getDefault().getLanguage();
             String gl = YtmVpn.effectiveGl(app);
@@ -676,13 +718,9 @@ final class YouTubeMusic {
             String lyricsBrowseId = null;
             JSONObject workingCtx = null;
             for (JSONObject ctx : clients) {
-                try {
-                    JSONObject nReq = new JSONObject().put("context", ctx).put("videoId", vid);
-                    JSONObject nRes = postJsonOnce(API_BASE + "next?prettyPrint=false", nReq, null, auth);
-                    if (nRes == null && auth) nRes = postJsonOnce(API_BASE + "next?prettyPrint=false", nReq, null, false);
-                    String bid = findBrowseIdPrefix(nRes, "MPLYt");
-                    if (bid != null && !bid.isEmpty()) { lyricsBrowseId = bid; workingCtx = ctx; break; }
-                } catch (Exception ignored) {}
+                String bid = findBrowseIdPrefix(lyricsPost("next", new JSONObject().put("context", ctx).put("videoId", vid), auth, failed), "MPLYt");
+                if (bid != null && !bid.isEmpty()) { lyricsBrowseId = bid; workingCtx = ctx; break; }
+                if (failed[0]) return null;         // no network: the other clients would not get through either
             }
             if (lyricsBrowseId == null || lyricsBrowseId.isEmpty()) return null;
             // Empty models and failed responses must not hide another client's lyrics.
@@ -693,10 +731,7 @@ final class YouTubeMusic {
             Lyrics.Result fallbackPlain = null;
             for (JSONObject ctx : browseClients) {
                 try {
-                    JSONObject bReq = new JSONObject().put("context", ctx).put("browseId", lyricsBrowseId);
-                    JSONObject bRes = postJsonOnce(API_BASE + "browse?prettyPrint=false", bReq, null, auth);
-                    if (bRes == null && auth) bRes = postJsonOnce(API_BASE + "browse?prettyPrint=false", bReq, null, false);
-                    Lyrics.Result parsed = Lyrics.parseYtmTimedLyrics(bRes);
+                    Lyrics.Result parsed = Lyrics.parseYtmTimedLyrics(lyricsPost("browse", new JSONObject().put("context", ctx).put("browseId", lyricsBrowseId), auth, failed));
                     if (parsed == null) continue;
                     if (parsed.synced) return parsed;
                     if (fallbackPlain == null) fallbackPlain = parsed;
