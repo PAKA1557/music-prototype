@@ -1336,8 +1336,8 @@ public class PrismUiTest {
                 java.lang.reflect.Field aoF = NowPlaying.class.getDeclaredField("aodBtn");
                 elF.setAccessible(true); rmF.setAccessible(true); abF.setAccessible(true); chF.setAccessible(true); aoF.setAccessible(true);
                 View elV = (View) elF.get(gha.np), rmV = (View) rmF.get(gha.np), abV = (View) abF.get(gha.np), chV = (View) chF.get(gha.np), aoV = (View) aoF.get(gha.np);
-                assertTrue("G-style audioBadge left >= elapsed right", abV.getLeft() >= elV.getRight() - 2);
-                assertTrue("G-style audioBadge right <= remain left", abV.getRight() <= rmV.getLeft() + 2);
+                assertTrue("G-style audioBadge above the times", abV.getBottom() <= elV.getTop() && abV.getBottom() <= rmV.getTop());
+                assertTrue("G-style audioBadge between chip and aodBtn", abV.getLeft() >= chV.getRight() && abV.getRight() <= aoV.getLeft() + 2);
                 assertTrue("G-style chip right <= aodBtn left", chV.getRight() <= aoV.getLeft() + 2);
             } catch (Exception e) { throw new RuntimeException(e); }
             shot(gha, "89_g_player_hires_fixed");

@@ -25,6 +25,7 @@ import org.robolectric.shadows.ShadowLooper;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -602,6 +603,7 @@ public class HomeTest {
         for (String[] w : want) {
             play("now" + w[0], cover(w[0], android.graphics.Color.parseColor(w[1])));
             settle();
+            for (int i = 0; i < 20 && !w[0].equals(Ui.themeKey); i++) settle();   // the cover may still be queued behind other pictures
             assertEquals(w[0], Ui.themeKey);
             assertEquals(Ui.text2(), head.getCurrentTextColor());
             assertTrue("same views", head == find(a.currentPage().content, "나를 위한 믹스"));
@@ -690,6 +692,83 @@ public class HomeTest {
             ctl.pause().stop().destroy();
             ctl = null;
         }
+    }
+
+    private static View part(MainActivity a, String field) throws Exception {
+        java.lang.reflect.Field f = NowPlaying.class.getDeclaredField(field);
+        f.setAccessible(true);
+        return (View) f.get(a.np);
+    }
+
+    private static android.graphics.Rect rect(View v) { return new android.graphics.Rect(v.getLeft(), v.getTop(), v.getRight(), v.getBottom()); }
+
+    /** The device button is there only where a device can be chosen (Spotify), and neither it nor the EQ button lies on anything else. */
+    @Test public void deviceButtonOnlyForSpotify() throws Exception {
+        for (String size : new String[]{PHONE, "ko-w841dp-h690dp-xhdpi"}) for (String style : new String[]{"prism", "oneui"}) {
+            MainActivity a = launch(size, style);
+            for (boolean spotify : new boolean[]{false, true, false}) {
+                play("device" + size.length() + style + spotify, cover("device", 0xFFE8D0B0));
+                if (spotify) Player.track.uri = "spotify:track:device";
+                Player.notifyAll0();
+                for (Runnable r : new ArrayList<>(Player.trackListeners)) r.run();
+                a.np.open();
+                settle();
+                String at = size + " " + style + " spotify " + spotify;
+                View chip = part(a, "chip"), eq = part(a, "audioBadge");
+                assertEquals("device button " + at, spotify ? View.VISIBLE : View.GONE, chip.getVisibility());
+                assertEquals("EQ " + at, View.VISIBLE, eq.getVisibility());
+                assertEquals("EQ clear " + at, 1f, eq.getAlpha(), 0.01f);
+                List<View> all = new ArrayList<>(Arrays.asList(part(a, "elapsed"), part(a, "remain"), part(a, "title"), part(a, "artist"), part(a, "star"), part(a, "more"), part(a, "play"), chip, eq));
+                for (View v : spotify ? Arrays.asList(eq, chip) : Arrays.asList(eq)) for (View w : all) if (v != w && w.getVisibility() == View.VISIBLE)
+                    assertTrue(at + " " + rect(v) + " " + rect(w), !android.graphics.Rect.intersects(rect(v), rect(w)));
+                shot(a, "p1_player_" + (size == PHONE ? "" : "wide_") + style + (spotify ? "_spotify" : ""));
+                // an advert's notice stays readable with lyrics open
+                if (!spotify && size == PHONE) {
+                    Player.adPlaying = true;
+                    Player.notifyAll0();
+                    a.np.setPanel(1);
+                    settle();
+                    assertEquals("advert notice " + at, 1f, eq.getAlpha(), 0.01f);
+                    assertTrue(at, eq.getLeft() >= part(a, "elapsed").getRight() && eq.getRight() <= part(a, "remain").getLeft());
+                    Player.adPlaying = false;
+                    Player.notifyAll0();
+                    a.np.setPanel(0);
+                    settle();
+                }
+            }
+            a.np.close();
+            idle(900);
+            ctl.pause().stop().destroy();
+            ctl = null;
+        }
+    }
+
+    /** The names, times and bars of the player on the brightest covers. */
+    @Test public void playerStaysReadable() throws Exception {
+        MainActivity a = launch(PHONE, "oneui");
+        int[] covers = {0xFFFFFFFF, 0xFFFFE030, 0xFFF5C0D0, 0xFF181C28};
+        for (int col : covers) {
+            play("read" + col, cover("read" + Integer.toHexString(col), col));
+            for (Runnable r : new ArrayList<>(Player.trackListeners)) r.run();
+            a.np.open();
+            settle();
+            float top = 0;
+            for (int turn = 0; turn < 6; turn++) {
+                a.np.setAodFreeze(false, 0f);
+                idle(8000);
+                a.np.setAodFreeze(true, 1f);   // the background alone
+                View d = a.getWindow().getDecorView();
+                Bitmap s = Bitmap.createBitmap(d.getWidth(), d.getHeight(), Bitmap.Config.ARGB_8888);
+                d.draw(new Canvas(s));
+                for (int y = Ui.dp(60); y < s.getHeight(); y += Ui.dp(12)) for (int x = Ui.dp(8); x < s.getWidth(); x += Ui.dp(12))
+                    top = Math.max(top, android.graphics.Color.luminance(s.getPixel(x, y)));
+            }
+            a.np.setAodFreeze(false, 0f);
+            System.out.println("PLAYER cover " + Integer.toHexString(col) + " white text " + 1.05f / (top + 0.05f));
+            assertTrue("white text contrast " + 1.05f / (top + 0.05f), 1.05f / (top + 0.05f) >= 3.8f);
+        }
+        a.np.close();
+        idle(900);
     }
 
     /** The dots of an interlude have a row of their own, which opens and closes again. */
