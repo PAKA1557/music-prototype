@@ -1095,6 +1095,118 @@ public class ParseTest {
         assertTrue(s.toString(), s.contains("Jannabi - 사계") && s.contains("JANNABI - 사계 (Four Seasons)") && s.size() <= 16);
     }
 
+    @Test public void koreanTypoNeedsTwoMatchingSources() {
+        String sample = "[00:01.00]첫번째예시입니다\n[00:05.00]가나다라마바\n[00:09.00]두번째예시입니다\n[00:12.00]끝나는예시입니다";
+        Lyrics.Result base = Lyrics.parse(sample.replace("라마", "러마"), "");
+        Lyrics.checkKoreanLines(base, Lyrics.parse(sample, ""), Lyrics.parse(sample.replace("라마", "루마"), ""));
+        assertEquals("가나다러마바", base.lines.get(1).text);
+        Lyrics.checkKoreanLines(base, Lyrics.parse(sample, ""), Lyrics.parse(sample, ""));
+        assertEquals("가나다라마바", base.lines.get(1).text);
+        assertEquals(5000, base.lines.get(1).time);
+    }
+
+    @Test public void cachedLineRetainsEstimatedTiming() throws Exception {
+        android.content.Context old = Img.appContext;
+        Img.appContext = org.robolectric.RuntimeEnvironment.getApplication();
+        String id = "estimated-end-test";
+        try {
+            Lyrics.Result r = Lyrics.finalizeEndTimes(Lyrics.parse("[00:01.00]가나다라\n[00:04.50]test", ""), 12000);
+            java.lang.reflect.Method write = Lyrics.class.getDeclaredMethod("writeDisk", String.class, Lyrics.Result.class);
+            java.lang.reflect.Method read = Lyrics.class.getDeclaredMethod("readDisk", String.class);
+            write.setAccessible(true);
+            read.setAccessible(true);
+            write.invoke(null, id, r);
+            Lyrics.Result loaded = (Lyrics.Result) read.invoke(null, id);
+            assertFalse(loaded.lines.get(0).explicitEnd);
+            assertEquals(LyricSync.charsSung(r.lines.get(0), 4500, 4100), LyricSync.charsSung(loaded.lines.get(0), 4500, 4100), 0.001f);
+        } finally {
+            Img.appContext = old;
+        }
+    }
+
+    @Test public void anIsolatedTimingDisagreementCannotMoveTheOnsetHalfASecond() {
+        Lyrics.Result anchor = Lyrics.parse(LRC.replace("[00:20.00]", "[00:20.60]"), "");
+        Lyrics.Result combined = LyricSync.graft(anchor, Lyrics.parseYrc(yrc(0, 0)));
+        assertEquals(20600, combined.lines.get(2).time, 150);
+    }
+
+    @Test public void partPrefixesAreNotTimedAsLyrics() {
+        Lyrics.Result r = Lyrics.stripCredits(Lyrics.parseYrc(
+                "[1000,2100](1000,300,0)JISOO：(1300,800,0)첫 (2100,1000,0)표시\n"
+                + "[4000,900](4000,900,0)[Verse 2: ROSÉ] 다음\n"
+                + "[5000,900](5000,900,0)(Yeah) keep this\n"
+                + "[6000,900](6000,900,0)【제니】\n"
+                + "[7000,900](7000,900,0)그가 말했다: 안녕"), "Test", "BLACKPINK");
+        assertEquals(4, r.lines.size());
+        assertEquals("첫 표시", r.lines.get(0).text);
+        assertEquals(1300, r.lines.get(0).time);
+        assertEquals(2100, r.lines.get(0).words.get(1).start);
+        assertEquals("다음", r.lines.get(1).words.get(0).text);
+        assertEquals("(Yeah) keep this", r.lines.get(2).text);
+        assertEquals("그가 말했다: 안녕", r.lines.get(3).text);
+        Lyrics.Result label = Lyrics.stripCredits(Lyrics.parse("[00:10.00]LISA - test", ""), "Song", "블랙핑크");
+        assertEquals("test", label.lines.get(0).text);
+    }
+
+    @Test public void fragmentedMasksPreserveTheNextWord() {
+        Lyrics.Result r = Lyrics.parseYrc("[1000,2000](1000,100,0)test (1100,200,0)**(1300,300,0)** (1600,400,0)again (2000,1000,0)shxt");
+        assertEquals(0, LyricsUncensor.fill(r, java.util.Arrays.asList("test fuck again shit")));
+        assertEquals("test fuck again shit", r.lines.get(0).text);
+        List<Lyrics.Word> w = r.lines.get(0).words;
+        assertEquals(1100, w.get(1).start);
+        assertEquals(500, w.get(1).duration);
+        assertEquals(1600, w.get(2).start);
+        assertEquals("shit", w.get(3).text);
+        assertEquals(0, LyricsUncensor.count("TXT XXX X-ray"));
+    }
+
+    @Test public void matchesArtistAliasesForNamesakeRecordings() throws Exception {
+        JSONObject singer = new JSONObject().put("name", "Other").put("alias", new JSONArray().put("신승훈"));
+        JSONObject item = new JSONObject().put("artists", new JSONArray().put(singer));
+        assertEquals(1, Lyrics.artistMatch(item, "신승훈"));
+        assertEquals(-1, Lyrics.artistMatch(item, "다른가수"));
+        assertEquals(0, Lyrics.artistMatch(new JSONObject(), "신승훈"));
+    }
+
+    @Test public void aFewMillisecondsCannotTurnAHeldNoteIntoAPause() {
+        long last = -1;
+        for (int gap = 2900; gap < 6200; gap += 10) {
+            Lyrics.Result r = new Lyrics.Result();
+            r.synced = true;
+            for (int i = 0; i < 13; i++) r.lines.add(new Lyrics.Line(i * 1000L + (i > 6 ? gap - 1000 : 0), "가나다라"));
+            Lyrics.finalizeEndTimes(r, 30000);
+            long duration = r.lines.get(6).endTime - 6000;
+            if (last >= 0) assertTrue(Math.abs(duration - last) <= 10);
+            assertTrue(duration <= gap && duration >= 2000);
+            last = duration;
+        }
+        assertEquals(2000, last);
+    }
+
+    @Test public void anOverlappingLastNoteDoesNotCompressEarlierWords() {
+        Lyrics.Result a = Lyrics.parse("[00:01.00]one two three\n[00:04.00]four five\n[00:07.00]six seven", "");
+        Lyrics.Result w = Lyrics.parseYrc("[1000,4000](1000,1000,0)one (2000,1000,0)two (3000,2000,0)three\n"
+                + "[4000,1500](4000,1500,0)four five\n[7000,1200](7000,1200,0)six seven");
+        Lyrics.Line l = LyricSync.graft(a, w).lines.get(0);
+        assertEquals(2000, l.words.get(1).start);
+        assertEquals(3000, l.words.get(2).start);
+        assertEquals(4000, l.endTime);
+    }
+
+    @Test public void repeatedPhrasesOnlyShareTimingAtTheSamePace() {
+        Lyrics.Result r = Lyrics.parse("[00:01.00]first test\n[00:04.00]more\n[00:08.00]first test\n"
+                + "[00:11.00]more\n[00:15.00]first test\n[00:20.00]more", "");
+        r.lines.set(0, Lyrics.parseYrc("[1000,2000](1000,300,0)first (1300,1700,0)test").lines.get(0));
+        Lyrics.finalizeEndTimes(r, 23000);
+        assertEquals(8300, r.lines.get(2).words.get(1).start);
+        assertNull(r.lines.get(4).words);
+    }
+
+    @Test public void aSpaceDoesNotDelayTheNextSyllable() {
+        Lyrics.Line l = Lyrics.parseYrc("[1000,2000](1000,500,0)go (1500,1500,0)A").lines.get(0);
+        assertEquals(3.5f, LyricSync.charsSung(l, 4000, 2250), 0.01f);
+    }
+
     @Test public void cutOffAndKoreanSwearingIsFilledIn() {
         Lyrics.Result r = Lyrics.parse("[00:01.00]They gon' tell the story, sh- was different with me\n[00:03.00]Su- su- sugar, b- baby\n[00:05.00]아 씨X 몰라 존X 좋아\n[00:07.00]TXT의 노래 X세대", "");
         assertEquals(4, LyricsUncensor.count(r));

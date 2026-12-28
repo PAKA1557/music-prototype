@@ -14,14 +14,15 @@ import java.util.regex.Pattern;
 final class LyricsUncensor {
     private LyricsUncensor() {}
 
-    private static final String MASK = "*＊●_";
+    private static final String MASK = "*＊●•∗×_";
     /** A swear word cut off after its first letters: "sh- was different". */
     private static final String CUT = "(?<![\\p{L}\\p{N}'’–—-])(?i:sh|f|fu|fuc|b|bi|bit|n|ni|nig|p|pu|di|mf|motherf|mothaf)[–—-]{1,4}(?![\\p{L}\\p{N}–—-])";
     private static final Pattern CUT_OFF = Pattern.compile(CUT);
     private static final Pattern TOKEN = Pattern.compile(CUT + "|[\\p{L}\\p{M}\\p{N}'’" + MASK + "]+");
     /** Korean: the second (or first) syllable is an X. */
     private static final Pattern KOREAN = Pattern.compile("[씨시존병개새][xX×]|[xX×][발같]");
-    private static final Pattern MASKED = Pattern.compile(".*(?:[*＊●]{2,}|_{2,}|\\p{L}[*＊●]\\p{L}).*");
+    private static final Pattern MASKED = Pattern.compile(".*(?:[*＊●•∗]{2,}|_{2,}|\\p{L}[*＊●•∗]\\p{L}).*");
+    private static final Pattern CROSSED = Pattern.compile("(?i)(?:f[x×]{2}k(?:ing|in|ed)?|sh[x×]t|s[x×]{2}t|b[x×]{2}ch|f[x×]{3}|sh[x×]{2})");
     private static final int REACH = 6;
     /** Only for words whose visible letters and length leave one choice. */
     private static final String[] KNOWN = {"fuck", "fucks", "fucked", "fucker", "fuckers", "fuckin", "fucking", "motherfucker", "motherfuckers",
@@ -55,6 +56,7 @@ final class LyricsUncensor {
 
     /** {@code raw} with a star for what is hidden, or null for a readable word. */
     private static String masked(String raw) {
+        if (CROSSED.matcher(raw).matches()) return raw.replaceAll("[xX×]", "*");
         if (MASKED.matcher(raw).matches()) return raw;
         if (CUT_OFF.matcher(raw).matches()) return raw.replaceAll("[–—-]+$", "*");
         return KOREAN.matcher(raw).find() ? raw.replaceAll("[xX×]", "*") : null;
@@ -99,6 +101,8 @@ final class LyricsUncensor {
         for (Lyrics.Line l : r.lines) text.add(l.text == null ? "" : l.text);
         List<Tok> own = tokens(text);
         List<List<Tok>> donors = new ArrayList<>();
+        // A repeated line elsewhere in this recording may be intact.
+        donors.add(own);
         for (String o : others) donors.add(tokens(java.util.Arrays.asList(o.split("\n"))));
         java.util.Map<Integer, List<String[]>> byLine = new java.util.TreeMap<>();
         int left = 0;
@@ -132,12 +136,37 @@ final class LyricsUncensor {
         return sb.append(s.substring(at)).toString();
     }
 
-    /** The timed words with the same swaps; null (line timing only) if a masked word is split over several of them. */
+    /** Join only fragments of the same masked token. Neighbouring timestamps stay intact. */
     private static List<Lyrics.Word> words(List<Lyrics.Word> words, List<String[]> swaps) {
         if (words == null) return null;
         List<Lyrics.Word> out = new ArrayList<>(words.size());
         int[] next = new int[1];
         for (Lyrics.Word w : words) out.add(new Lyrics.Word(w.start, w.duration, replace(w.text, swaps, next)));
+        if (next[0] == swaps.size()) return out;
+
+        StringBuilder raw = new StringBuilder();
+        for (Lyrics.Word w : words) raw.append(w.text);
+        Matcher token = TOKEN.matcher(raw);
+        out.clear();
+        int at = 0, until = 0;
+        next[0] = 0;
+        boolean found = token.find();
+        for (int i = 0; i < words.size(); i++) {
+            Lyrics.Word first = words.get(i), last = first;
+            until += first.text.length();
+            while (found && token.start() < until) {
+                if (masked(token.group()) != null) {
+                    while (until < token.end()) {
+                        last = words.get(++i);
+                        until += last.text.length();
+                    }
+                }
+                found = token.find();
+            }
+            out.add(new Lyrics.Word(first.start, last.start + last.duration - first.start,
+                    replace(raw.substring(at, until), swaps, next)));
+            at = until;
+        }
         return next[0] == swaps.size() ? out : null;
     }
 

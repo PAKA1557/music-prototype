@@ -32,13 +32,24 @@ final class LyricSync {
                 int end = Math.min(n, (at < 0 ? from : at) + t.length());
                 from = end;
                 if (pos >= w.start + w.duration) { done = end; continue; }
-                if (pos > w.start) done += (end - done) * (pos - w.start) / (float) w.duration;
+                // Spaces before a word are not sung. Spending half an interjection on its
+                // leading space makes a short syllable light up late.
+                if (pos >= w.start) {
+                    if (at > done && text.substring((int) done, at).trim().isEmpty()) done = at;
+                    done += (end - done) * (pos - w.start) / (float) w.duration;
+                }
                 return Math.min(n, done);
             }
             return pos >= line.time ? n : 0f;
         }
         long end = line.endTime > line.time ? line.endTime : (next > line.time ? next : line.time + 4000L);
-        if (next > line.time && end >= next) end = next - (next - line.time) / 100;
+        if (next > line.time && !line.explicitEnd) {
+            long gap = next - line.time;
+            // The view switches rows 80 ms before the next cue. Leave a small breath
+            // only on estimated, slower lines, never on an explicit end or a fast verse.
+            long breath = Math.max(gap / 100, Math.min(200L, (gap - 1400L) / 12));
+            end = Math.min(end, next - Math.min(200L, breath));
+        }
         float p = (pos - line.time) / (float) Math.max(250L, end - line.time);
         if (p <= 0) return 0f;
         if (p >= 1) return n;
@@ -78,7 +89,10 @@ final class LyricSync {
             } else if (Character.isLetter(c)) {
                 int e = i;
                 while (e < n && (Character.isLetter(s.charAt(e)) || s.charAt(e) == '\'' || s.charAt(e) == '’') && !cjk(s.charAt(e))) e++;
-                float each = 0.18f + 0.48f * Lyrics.syllables(s.substring(i, e)) / (e - i);
+                String word = s.substring(i, e);
+                float each = 0.18f + 0.48f * Lyrics.syllables(word) / (e - i);
+                if (i == 0 && e < n && ("I'm".equalsIgnoreCase(word) || "I’m".equalsIgnoreCase(word)
+                        || "yeah".equalsIgnoreCase(word) || "ayy".equalsIgnoreCase(word))) each *= 0.75f;
                 for (int k = i; k < e; k++) w[k] = each;
                 last = e - 1;
                 from = Math.max(i, e - 3);
@@ -93,6 +107,29 @@ final class LyricSync {
         for (int i = last + 1; i < n; i++) w[i] = 0f;                               // nothing to wait for any more
         for (int i = from; i <= last; i++) w[i] += 1.55f / (last - from + 1);       // the last syllable is held
         return w;
+    }
+
+    /** Reuse an identical chorus line only if the next cue confirms the same phrasing. */
+    static void borrowRepeatedWords(Lyrics.Result r) {
+        java.util.Map<String, Integer> timed = new java.util.HashMap<>();
+        for (int i = 0; i + 1 < r.lines.size(); i++) {
+            Lyrics.Line l = r.lines.get(i);
+            if (l.words != null && l.words.size() >= 2 && l.text.length() >= 5) timed.put(l.text, i);
+        }
+        if (timed.isEmpty()) return;
+        for (int i = 0; i + 1 < r.lines.size(); i++) {
+            Lyrics.Line l = r.lines.get(i);
+            if (l.explicitEnd || l.words != null) continue;
+            Integer j = timed.get(l.text);
+            if (j == null) continue;
+            Lyrics.Line ref = r.lines.get(j), next = r.lines.get(i + 1), after = r.lines.get(j + 1);
+            long gap = next.time - l.time;
+            if (!after.text.equals(next.text) || Math.abs(gap - (after.time - ref.time)) > 150) continue;
+            Lyrics.Word last = ref.words.get(ref.words.size() - 1);
+            long span = last.start + last.duration - ref.time;
+            if (span > gap || ref.words.get(0).start < ref.time) continue;
+            r.lines.set(i, new Lyrics.Line(l.time, l.time + span, l.text, l.trans, moved(ref.words, l.time - ref.time, 0)));
+        }
     }
 
     // ------------------------------------------------------------------ word timing from another source
@@ -196,11 +233,11 @@ final class LyricSync {
             // line starts are typed by ear, a few tenths off: take what the lines around agree on, unless this line
             // really is elsewhere
             long d = delta[i], m = around(delta, ok, i);
-            if (Math.abs(d - m) <= 700L) d = m;
+            d = localShift(d, m);
             long next = i + 1 < n ? lines.lines.get(i + 1).time : Long.MAX_VALUE;
             if (i + 1 < n && ok[i + 1]) {
                 long dn = delta[i + 1], mn = around(delta, ok, i + 1);
-                next = first[i + 1] + (Math.abs(dn - mn) <= 700L ? mn : dn);
+                next = first[i + 1] + localShift(dn, mn);
             }
             List<Lyrics.Word> ws = tokens(l.text, at[i], d, Math.max(0, first[i] + d), next);
             if (ws == null) { out.lines.add(l); continue; }
@@ -210,6 +247,13 @@ final class LyricSync {
         }
         out.lines.sort((p, q) -> Long.compare(p.time, q.time));
         return out;
+    }
+
+    // Suppress small cue jitter, but never let nearby lines pull a good onset half a beat away.
+    private static long localShift(long own, long median) {
+        long diff = median - own;
+        if (Math.abs(diff) > 700L) return own;
+        return own + Math.max(-150L, Math.min(150L, diff));
     }
 
     private static final java.util.regex.Pattern BACKING = java.util.regex.Pattern.compile("\\([^)]*\\)|(?i)\\b(?:o+h+|a+h+|wo+a*h*|ye+a+h+|hey|uh+|mm+)\\b");
@@ -272,8 +316,13 @@ final class LyricSync {
         if (end > next && next - f[0] >= 200L) {
             double r = (next - f[0]) / (double) (end - f[0]);
             if (r < 0.6) return null;           // not the same phrasing after all
-            long f0 = f[0];
-            for (int k = 0; k < n; k++) { f[k] = f0 + Math.round((f[k] - f0) * r); g[k] = f0 + Math.round((g[k] - f0) * r); }
+            // A held last note spilling into the next line should not move earlier words.
+            if (next - f[n - 1] >= 80L) {
+                g[n - 1] = next;
+            } else {
+                long f0 = f[0];
+                for (int k = 0; k < n; k++) { f[k] = f0 + Math.round((f[k] - f0) * r); g[k] = f0 + Math.round((g[k] - f0) * r); }
+            }
         }
         List<Lyrics.Word> out = new ArrayList<>(n);
         for (int k = 0; k < n; k++) out.add(new Lyrics.Word(f[k], g[k] - f[k], s.substring(cut.get(k)[0], cut.get(k)[1])));
