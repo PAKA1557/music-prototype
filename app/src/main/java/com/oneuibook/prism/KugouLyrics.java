@@ -61,41 +61,105 @@ final class KugouLyrics {
 
     /**
      * The lyrics of the recording closest in length, or null. {@code names}: the singer under every name known;
-     * {@code fullTitle}: as listed, to tell a live or an instrumental version from the song.
+     * {@code fullTitle}: as listed, to tell a live or an instrumental version from the song; {@code fits}: whether these
+     * are the words wanted (null: any will do). When none fits, the closest listed under the title is returned all the same.
      */
-    static Lyrics.Result find(Collection<String> names, String title, String fullTitle, long durMs) {
+    static Lyrics.Result find(Collection<String> names, String title, String fullTitle, long durMs, java.util.function.Predicate<Lyrics.Result> fits) {
         if (title == null || title.isEmpty() || durMs <= 0) return null;
         final long until = System.currentTimeMillis() + 9_000L;
         java.util.Set<String> first = new java.util.LinkedHashSet<>();
         for (String n : names) first.add(n + " - " + title);
-        List<JSONObject> found = search(first, fullTitle, durMs, until);
-        if (found.isEmpty()) {
-            List<String> more = spellings(names, title, fullTitle);
-            more.removeAll(first);
-            found = search(more, fullTitle, durMs, until);
+        // by the singer's name as Kugou has it ("东方神起", "BTS (防弹少年团)"), asked meanwhile
+        Future<List<JSONObject>> listed = IO.submit(() -> songs(names, title, fullTitle, durMs, fits != null, until));
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        Lyrics.Result any = null;
+        // the other ways too when what the first one finds is a live, a remix or the Japanese version
+        for (int round = 0; round < 3; round++) {
+            if (System.currentTimeMillis() >= until) break;
+            List<JSONObject> found = new ArrayList<>();
+            if (round == 1) try { found = listed.get(Math.max(1, until - System.currentTimeMillis()), TimeUnit.MILLISECONDS); } catch (Exception ignored) {}
+            else {
+                List<String> keys = new ArrayList<>(first);
+                if (round > 0) { keys = spellings(names, title, fullTitle); keys.removeAll(first); }
+                if (!keys.isEmpty()) found = search(keys, fullTitle, durMs, until);
+            }
+            found.removeIf(o -> !seen.add(o.optString("id")));
+            // the Japanese version can be the closer one in length (뚜두뚜두)
+            for (int i = 0; i < Math.min(6, found.size()) && (i == 0 || fits != null) && System.currentTimeMillis() < until; i += 3) {
+                for (Lyrics.Result r : download(found.subList(i, Math.min(i + 3, found.size())), fullTitle, durMs, until)) {
+                    if (fits == null || fits.test(r)) return r;
+                    // (what only the length speaks for is no answer)
+                    if (any == null && round != 1) any = r;
+                }
+            }
         }
+        return any;
+    }
+
+    private static final Pattern NOTE = Pattern.compile("\\s*[(\\[（【][^)\\]）】]*[)\\]）】]");
+
+    /**
+     * The lyrics of the songs Kugou's own search finds. It knows singers by other names than ours, so with
+     * {@code checked} (the words are compared afterwards) every song of this length will do, those of this title first;
+     * otherwise only this title by a singer of one of these names.
+     */
+    private static List<JSONObject> songs(Collection<String> names, String title, String fullTitle, long durMs, boolean checked, long until) throws Exception {
+        String who = names.isEmpty() ? "" : names.iterator().next(), what = NOTE.matcher(title).replaceAll("").trim();
+        if (what.isEmpty()) what = title;
+        String s = Lyrics.webText("https://mobileservice.kugou.com/api/v3/search/song?format=json&page=1&pagesize=12&keyword="
+                + Spotify.enc((NOTE.matcher(who).replaceAll("").trim() + " " + what).trim()), 5000);
+        JSONObject data = s == null ? null : new JSONObject(s).optJSONObject("data");
+        JSONArray info = data == null ? null : data.optJSONArray("info");
+        List<JSONObject> same = new ArrayList<>(), others = new ArrayList<>();
+        String want = Lyrics.norm(what);
+        for (int i = 0; info != null && i < info.length(); i++) {
+            JSONObject o = info.optJSONObject(i);
+            if (o == null || Math.abs(o.optLong("duration") * 1000L - durMs) > LENGTH_MS + 500L || o.optString("hash").isEmpty()) continue;
+            String name = o.optString("songname"), n = Lyrics.norm(name);
+            if (Lyrics.isVersionMismatch(fullTitle, name)) continue;
+            boolean titled = !want.isEmpty() && !n.isEmpty() && (n.contains(want) || want.contains(n)), sung = false;
+            for (String x : names) sung |= !Lyrics.norm(x).isEmpty() && Lyrics.norm(o.optString("singername")).contains(Lyrics.norm(x));
+            if (titled && (checked || sung)) same.add(o);
+            else if (checked) others.add(o);
+        }
+        same.addAll(others);
+        List<Future<List<JSONObject>>> asked = new ArrayList<>();
+        for (JSONObject o : same.subList(0, Math.min(4, same.size())))
+            asked.add(IO.submit(() -> search(java.util.Collections.singletonList(o.optString("singername") + " - " + o.optString("songname")), fullTitle, durMs, until, o.optString("hash"))));
+        // two of each song: they are mostly the same file under several numbers
+        List<List<JSONObject>> lists = new ArrayList<>();
+        for (Future<List<JSONObject>> f : asked) try { lists.add(f.get(Math.max(1, until - System.currentTimeMillis()), TimeUnit.MILLISECONDS)); } catch (Exception ignored) {}
+        List<JSONObject> out = new ArrayList<>();
+        for (int k = 0; k < 2; k++) for (List<JSONObject> l : lists) if (l.size() > k) out.add(l.get(k));
+        return out;
+    }
+
+    private static List<Lyrics.Result> download(List<JSONObject> found, String fullTitle, long durMs, long until) {
         List<Future<Lyrics.Result>> got = new ArrayList<>();
-        for (JSONObject o : found.subList(0, Math.min(3, found.size()))) got.add(IO.submit(() -> {
+        for (JSONObject o : found) got.add(IO.submit(() -> {
             String s = Lyrics.webText("https://lyrics.kugou.com/download?ver=1&client=pc&id=" + Spotify.enc(o.optString("id"))
                     + "&accesskey=" + Spotify.enc(o.optString("accesskey")) + "&fmt=krc&charset=utf8", 5000);
             Lyrics.Result r = s == null ? null : parse(open(Base64.decode(new JSONObject(s).optString("content"), Base64.DEFAULT)), fullTitle, o);
             if (r != null) r.off = off(o, durMs);
             return r;
         }));
+        List<Lyrics.Result> out = new ArrayList<>();
         for (Future<Lyrics.Result> f : got) {
             try {
                 Lyrics.Result r = f.get(Math.max(1, until - System.currentTimeMillis()), TimeUnit.MILLISECONDS);
-                if (r != null) return r;
+                if (r != null) out.add(r);
             } catch (Exception ignored) {}
         }
-        return null;
+        return out;
     }
 
     /** What is listed under any of {@code keys} at this length, closest first. */
-    private static List<JSONObject> search(Collection<String> keys, String fullTitle, long durMs, long until) {
+    private static List<JSONObject> search(Collection<String> keys, String fullTitle, long durMs, long until) { return search(keys, fullTitle, durMs, until, ""); }
+
+    private static List<JSONObject> search(Collection<String> keys, String fullTitle, long durMs, long until, String hash) {
         List<Future<JSONArray>> asked = new ArrayList<>();
         for (String k : keys) asked.add(IO.submit(() -> {
-            String s = Lyrics.webText("https://krcs.kugou.com/search?ver=1&man=yes&client=mobi&keyword=" + Spotify.enc(k) + "&duration=" + durMs, 4000);
+            String s = Lyrics.webText("https://krcs.kugou.com/search?ver=1&man=yes&client=mobi&keyword=" + Spotify.enc(k) + "&duration=" + durMs + (hash.isEmpty() ? "" : "&hash=" + hash), 4000);
             return s == null ? null : new JSONObject(s).optJSONArray("candidates");
         }));
         List<JSONObject> found = new ArrayList<>();

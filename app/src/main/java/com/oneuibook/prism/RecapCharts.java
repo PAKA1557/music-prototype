@@ -122,6 +122,38 @@ final class RecapCharts {
     }
 
     /** One rounded bar split by share, e.g. time per artist; the rest is grey. */
+    static final class Stack extends View {
+        private final List<float[]> cols;
+        private final String[] labels;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), tp = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        /** One column per month, its parts from the top (null: no column); the last part is "other". */
+        Stack(Context c, List<float[]> cols, String[] labels) {
+            super(c);
+            this.cols = cols; this.labels = labels;
+            tp.setTextSize(Ui.sp(10.5f));
+            tp.setTypeface(Ui.medium);
+            tp.setTextAlign(Paint.Align.CENTER);
+            tp.setColor(Ui.text2());
+        }
+
+        @Override protected void onMeasure(int w, int h) { setMeasuredDimension(MeasureSpec.getSize(w), Ui.dp(132) + Math.round(Ui.sp(18f))); }
+
+        @Override protected void onDraw(Canvas cv) {
+            float h = getHeight() - Ui.sp(18f), step = getWidth() / (float) Math.max(1, cols.size()), w = Math.min(step * 0.74f, Ui.dpf(26));
+            for (int i = 0; i < cols.size(); i++) {
+                float[] f = cols.get(i);
+                float x = step * (i + 0.5f), y = 0;
+                if (f != null) for (int k = 0; k < f.length; k++) {
+                    p.setColor(k == f.length - 1 ? Ui.alpha(Ui.text(), 0.18f) : series(k));
+                    cv.drawRect(x - w / 2, y, x + w / 2, y + f[k] * h, p);
+                    y += f[k] * h;
+                }
+                cv.drawText(labels[i], x, getHeight() - Ui.sp(4f), tp);
+            }
+        }
+    }
+
     static final class ShareBar extends View {
         private final float[] parts;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);

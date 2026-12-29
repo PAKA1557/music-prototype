@@ -1379,8 +1379,8 @@ public class ParseTest {
             write.invoke(null, id, r);
             java.nio.file.Path path = ((java.io.File) file.invoke(null, id)).toPath();
             JSONObject o = new JSONObject(new String(java.nio.file.Files.readAllBytes(path), "UTF-8"));
-            assertTrue(o.getBoolean("preservePace"));
-            o.remove("koText");
+            assertTrue(o.getInt("rev") > 0);
+            o.remove("rev");
             java.nio.file.Files.write(path, o.toString().getBytes("UTF-8"));
             assertTrue(((Lyrics.Result) read.invoke(null, id)).refreshGraft);
             write.invoke(null, id, r);
@@ -1417,7 +1417,7 @@ public class ParseTest {
         }
     }
 
-    @Test public void onlyOlderMergedTimingsNeedToBeFetchedAgain() throws Exception {
+    @Test public void onlyOlderEntriesNeedToBeFetchedAgain() throws Exception {
         android.content.Context old = Img.appContext;
         Img.appContext = org.robolectric.RuntimeEnvironment.getApplication();
         String id = "v341-merged-cache";
@@ -1434,10 +1434,11 @@ public class ParseTest {
             r.refreshGraft = false;
             write.invoke(null, id, r);
             assertFalse(((Lyrics.Result) read.invoke(null, id)).refreshGraft);
+            // v345: lines from one source alone may be cut short or in Latin letters, and are looked up again as well
             r.refreshGraft = true;
             r.source = "NetEase";
             write.invoke(null, id, r);
-            assertFalse(((Lyrics.Result) read.invoke(null, id)).refreshGraft);
+            assertTrue(((Lyrics.Result) read.invoke(null, id)).refreshGraft);
         } finally {
             Img.appContext = old;
         }
@@ -1614,5 +1615,245 @@ public class ParseTest {
         assertSame(known, l.get(0));
         SearchRank.rank("fanfare", l, e, t -> t == small.track ? 1 : 0);
         assertSame("the listener's own song", small, l.get(0));
+    }
+
+    private static Lyrics.Result moved(Lyrics.Result r, long ms) {
+        Lyrics.Result out = new Lyrics.Result();
+        out.synced = true;
+        // (a little unevenly, or it would pass for a copy of the same file)
+        for (int i = 0; i < r.lines.size(); i++) out.lines.add(new Lyrics.Line(r.lines.get(i).time + ms + (i * ms / 140 % 5 - 2) * 40, r.lines.get(i).text));
+        return out;
+    }
+
+    private static Lyrics.Result lookup(Player.Track t) throws Exception {
+        java.lang.reflect.Method m = Lyrics.class.getDeclaredMethod("lookup", android.content.Context.class, Player.Track.class, boolean.class, String.class);
+        m.setAccessible(true);
+        return (Lyrics.Result) m.invoke(null, org.robolectric.RuntimeEnvironment.getApplication(), t, false, null);
+    }
+
+    private static String lrc(String text, int lines, int step) {
+        StringBuilder s = new StringBuilder();
+        for (int i = 0; i < lines; i++) { int at = 10 + i * step; s.append(String.format("[%02d:%02d.00]%s %s\n", at / 60, at % 60, text, (char) (text.charAt(0) > 0x3000 ? '가' + i * 28 : 'a' + i))); }
+        return s.toString();
+    }
+
+    private static JSONObject lrclibEntry(String title, String artist, double seconds, String synced) throws Exception {
+        return new JSONObject().put("trackName", title).put("artistName", artist).put("duration", seconds).put("syncedLyrics", synced).put("plainLyrics", "");
+    }
+
+    /** LRCLIB's quick answer was taken as it came, though the song was spelled in Latin letters or broke off after a minute. */
+    @Test public void lrclibPrefersOwnLettersAndTheWholeSong() throws Exception {
+        Player.Track t = new Player.Track(); t.artist = "Tester"; t.name = "Prefer"; t.album = ""; t.duration = 200000;
+        String whole = lrc("노래가 끝까지 있어요", 18, 10), latin = lrc("noraega kkeutkkaji isseoyo", 18, 10), cut = lrc("노래가 끝까지 있어요", 6, 10);
+        for (String first : new String[]{latin, cut}) {
+            String quick = lrclibEntry(t.name, t.artist, 200, first).toString();
+            String all = new JSONArray().put(lrclibEntry(t.name, t.artist, 200, first)).put(lrclibEntry(t.name, t.artist, 201, whole)).toString();
+            Lyrics.testHttp = url -> url.contains("lrclib.net/api/get-cached") ? quick : url.contains("lrclib.net/api/search") ? all : null;
+            try {
+                Lyrics.Result r = lookup(t);
+                assertEquals(18, r.lines.size());
+                assertTrue(r.lines.get(0).text.startsWith("노래가"));
+                // nothing better anywhere: better these than none
+                Lyrics.testHttp = url -> url.contains("lrclib.net/api/get-cached") ? quick : null;
+                assertTrue(lookup(t).synced);
+            } finally { Lyrics.testHttp = null; }
+        }
+    }
+
+    @Test public void englishAndSpelledOutKoreanAreToldApart() {
+        assertTrue(LyricScript.latinized(Lyrics.parse(lrc("Nuneul tteun sunghan pieona bureul jilleora", 18, 10), "")));
+        assertFalse(LyricScript.latinized(Lyrics.parse(lrc("I don't know what you want me to say", 18, 10), "")));
+        assertFalse(LyricScript.latinized(Lyrics.parse(lrc("노래가 끝까지 있어요", 18, 10), "")));
+    }
+
+    @Test public void japaneseVersionIsNotShownForAKoreanText() {
+        Lyrics.Result ko = Lyrics.parse(lrc("노래가 끝까지 있어요", 18, 10), ""), ja = Lyrics.parse(lrc("うたがきこえるよ", 18, 10), "");
+        assertNull(Lyrics.inLanguageOf(ko, ja));
+        assertSame(ko, Lyrics.inLanguageOf(ko, ko));
+        assertSame(ja, Lyrics.inLanguageOf(null, ja));
+    }
+
+    /** ANTIFRAGILE, MANIAC: the crew stayed on as the first lines, where one role was unknown. */
+    @Test public void wholeCrewIsLeftOutButNotLyricsWithAColon() {
+        Lyrics.Result r = Lyrics.parse("[00:00.50](Someone (13)/Another (13)/Third Person\n[00:00.70]Keyboard：Someone\n[00:00.80]Bass：Another\n[00:00.90]Irish whistle：Third\n"
+                + "[00:01.00]Ocarina：Third\n[00:01.10]Background Vocals：Third\n[00:01.70]Assisted by：Fourth\n[00:11.00]첫 번째 줄\n[00:15.00]그가 말했다: 가지 마\n[00:20.00]세 번째 줄", "");
+        r.source = "Kugou";
+        r = Lyrics.stripCredits(r, "제목", "가수");
+        assertEquals(3, r.lines.size());
+        assertEquals("첫 번째 줄", r.lines.get(0).text);
+        assertEquals("그가 말했다: 가지 마", r.lines.get(1).text);
+    }
+
+    /** LOVE DIVE: lines half a second to and fro in Kugou's file moved the whole song and lent it their words. */
+    @Test public void carelessTimesNeitherVoteNorLendTheirWords() {
+        StringBuilder a = new StringBuilder(), bad = new StringBuilder();
+        String[] w = {"가나다라마바", "사아자차카타", "파하거너더러", "머버서어저처", "커터퍼허고노", "도로모보소오", "조초코토포호", "구누두루무부", "수우주추쿠투", "푸후그느드르"};
+        for (int i = 0; i < w.length; i++) {
+            int at = 10000 + i * 5000, off = new int[]{-900, 700, 1200, -800, 300, 1300, -1100, 900, 100, -700}[i];
+            a.append(String.format("[00:%02d.000]%s\n", at / 1000, w[i]));
+            bad.append("[").append(at + off).append(",2000]");
+            for (int k = 0; k < 6; k++) bad.append("(").append(at + off + k * 300).append(",300,0)").append(w[i].charAt(k));
+            bad.append("\n");
+        }
+        Lyrics.Result anchor = Lyrics.parse(a.toString(), ""), careless = Lyrics.parseYrc(bad.toString());
+        assertNull(LyricSync.graftExact(anchor, careless));
+        assertNotNull("lines from elsewhere are no surer than the words", LyricSync.graft(anchor, careless));
+        Lyrics.Result b = moved(anchor, 420), d = moved(anchor, 560);
+        LyricSync.settle(anchor, b, d, careless);
+        assertEquals(10490, anchor.lines.get(0).time);
+    }
+
+    /** From Home a song comes without its length: what was found then is only half of it, and was kept for good. */
+    @Test public void ownTimesFoundWithoutTheLengthAreLookedUpAgainAndKeptWhenNothingIsFound() throws Exception {
+        android.content.Context c = org.robolectric.RuntimeEnvironment.getApplication(), old = Img.appContext;
+        Img.appContext = c;
+        java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+        Lyrics.testHttp = url -> { asked.incrementAndGet(); return null; };
+        try {
+            java.lang.reflect.Method write = Lyrics.class.getDeclaredMethod("writeDisk", String.class, Lyrics.Result.class);
+            java.lang.reflect.Method resolve = Lyrics.class.getDeclaredMethod("resolve", android.content.Context.class, Player.Track.class, int.class);
+            write.setAccessible(true); resolve.setAccessible(true);
+            Player.Track t = new Player.Track(); t.id = "no-length-v345"; t.artist = "Tester"; t.name = "Length"; t.album = ""; t.duration = 200000;
+            Lyrics.Result r = Lyrics.parse(LRC, "");
+            r.source = "YouTube Music";
+            r.length = 200000;
+            write.invoke(null, t.id, r);
+            assertNotNull(resolve.invoke(null, c, t, -1));
+            assertEquals("complete: read from disk alone", 0, asked.get());
+            r.length = 0;
+            write.invoke(null, t.id, r);
+            Lyrics.Result now = (Lyrics.Result) resolve.invoke(null, c, t, -1);
+            assertTrue(asked.get() > 0);
+            assertTrue(now.synced);
+            assertEquals(r.lines.get(1).time, now.lines.get(1).time);
+        } finally { Lyrics.testHttp = null; Img.appContext = old; }
+    }
+
+    private static final String[] RAIN = {"가나다라마바사", "나무위에앉은새", "다리건너저마을", "라디오를켜놓고", "마당에핀꽃들아", "바람부는날에는", "사랑이라는말은", "아침이오는소리", "자전거를타고서", "차가운겨울바다", "카메라를들고서", "타오르는불빛에"};
+
+    /** Lines starting at {@code at(i)}, with word timing when {@code words}. */
+    private static Lyrics.Result timed(String source, long off, boolean words, java.util.function.IntUnaryOperator at) {
+        Lyrics.Result r = new Lyrics.Result();
+        r.synced = true; r.source = source; r.off = off;
+        for (int i = 0; i < RAIN.length; i++) {
+            List<Lyrics.Word> w = words ? new ArrayList<>() : null;
+            if (words) for (int k = 0; k < RAIN[i].length(); k++) w.add(new Lyrics.Word(at.applyAsInt(i) + k * 300, 300, RAIN[i].substring(k, k + 1)));
+            r.lines.add(new Lyrics.Line(at.applyAsInt(i), 0, RAIN[i], null, w));
+        }
+        return r;
+    }
+
+    /** 레인드롭: LRCLIB's entry, four seconds longer than the song, came a whole line late from the second line on. */
+    @Test public void lrclibIsOutvotedWhenItsTimesAreAnotherPressings() {
+        java.util.function.IntUnaryOperator right = i -> 13000 + i * 5000 + (i % 3) * 90, late = i -> i == 0 ? 14000 : 13000 + i * 5000 + 1500 + (i * 1700) % 5200;
+        Lyrics.Result lr = timed("LRCLIB", 4000, false, late), ne = timed("NetEase", 400, false, right), kg = timed("Kugou", 30, true, i -> right.applyAsInt(i) + 300);
+        assertSame(kg, Lyrics.whoseTimes(lr, ne, kg));
+        assertSame(kg, Lyrics.whoseTimes(lr, null, kg));
+        assertSame(ne, Lyrics.whoseTimes(lr, ne, null));
+        Lyrics.Result good = timed("LRCLIB", 0, false, right);
+        assertSame("one of the others is with it", good, Lyrics.whoseTimes(good, timed("NetEase", 400, false, late), kg));
+        Lyrics.Result alone = timed("Kugou", 30, true, i -> right.applyAsInt(i) + 4300);
+        assertSame(good, Lyrics.whoseTimes(good, ne, alone));
+        assertSame("another recording's length", good, Lyrics.whoseTimes(good, null, timed("Kugou", 2500, true, i -> right.applyAsInt(i) + 4300)));
+    }
+
+    /** An account that is given the words without their times is asked for again as a visitor; no answer is not "has none". */
+    @Test public void youTubeLyricsAreAskedForAsAVisitorToo() throws Exception {
+        android.content.Context c = org.robolectric.RuntimeEnvironment.getApplication();
+        java.lang.reflect.Field app = YouTubeMusic.class.getDeclaredField("app");
+        app.setAccessible(true);
+        Object before = app.get(null);
+        app.set(null, c);
+        SecureVault.put(MainActivity.prefs(c), "ytm_cookie", "SAPISID=x");
+        try {
+            assertTrue(YouTubeMusic.signedIn(c));
+            JSONObject tab = new JSONObject("{\"browseEndpoint\":{\"browseId\":\"MPLYt_abc\"}}");
+            JSONObject plain = new JSONObject("{\"musicDescriptionShelfRenderer\":{\"description\":{\"runs\":[{\"text\":\"가나다라\\n마바사아\"}]}}}");
+            JSONObject timed = new JSONObject("{\"timedLyricsData\":[{\"lyricLine\":\"가나다라\",\"cueRange\":{\"startTimeMilliseconds\":\"1000\",\"endTimeMilliseconds\":\"2000\"}}]}");
+            YouTubeMusic.lyricsFailed();
+            YouTubeMusic.testPost = (path, body, auth) -> path.equals("next") ? tab : auth ? plain : timed;
+            assertTrue(YouTubeMusic.fetchTimedLyricsSync("EQzqq0LNlto").synced);
+            assertFalse(YouTubeMusic.lyricsFailed());
+            YouTubeMusic.testPost = (path, body, auth) -> path.equals("next") ? tab : plain;
+            assertFalse(YouTubeMusic.fetchTimedLyricsSync("EQzqq0LNlto").synced);
+            assertFalse("answered: there are no times", YouTubeMusic.lyricsFailed());
+            YouTubeMusic.testPost = (path, body, auth) -> null;
+            assertNull(YouTubeMusic.fetchTimedLyricsSync("EQzqq0LNlto"));
+            assertTrue(YouTubeMusic.lyricsFailed());
+            assertFalse("said once", YouTubeMusic.lyricsFailed());
+        } finally {
+            YouTubeMusic.testPost = null;
+            SecureVault.put(MainActivity.prefs(c), "ytm_cookie", "");
+            app.set(null, before);
+        }
+    }
+
+    /** Another song of the same length and language is not this one's, however few of its times are known. */
+    @Test public void anotherSongsWordsAreNotTheSameText() {
+        Lyrics.Result mine = timed("YouTube Music", 0, false, i -> i * 4000), other = new Lyrics.Result();
+        for (String s : new String[]{"오늘도비가내리네요", "우산없이걸어가다", "젖은어깨위로바람", "골목끝가로등아래", "너를기다리던날들"}) other.lines.add(new Lyrics.Line(0, s));
+        assertTrue(LyricSync.sameText(mine, timed("Kugou", 0, true, i -> i * 4000 + 300)));
+        assertFalse(LyricSync.sameText(mine, other));
+    }
+
+    private static Widgets.Item song(String title, String artist, long plays) {
+        Widgets.Item it = new Widgets.Item();
+        it.id = "ytm:" + title + artist;
+        it.title = title; it.subtitle = artist; it.plays = plays;
+        it.track = new Player.Track();
+        it.track.id = it.id; it.track.name = title; it.track.artist = artist; it.track.duration = 200_000 + title.hashCode() % 50_000;
+        return it;
+    }
+
+    private static List<String> ranked(String q, Widgets.Item top, Widgets.Item... songs) {
+        SearchRank.Engine e = new SearchRank.Engine();
+        e.top = top;
+        List<Widgets.Item> l = new ArrayList<>();
+        for (Widgets.Item it : songs) { e.songs.put(it.id, l.size()); l.add(it); }
+        SearchRank.rank(q, l, e, null);
+        List<String> out = new ArrayList<>();
+        for (Widgets.Item it : l) out.add(it.track.name);
+        return out;
+    }
+
+    /** A famous song without a word of what was typed used to lead: 한여름밤의 꿀 for "정인 날 사랑해요". */
+    @Test public void koreanSearchesOpenWithTheWordsTyped() {
+        assertEquals("날 사랑해요", ranked("정인 날 사랑해요", null, song("한여름밤의 꿀", "San E", 79_620_000), song("날 사랑해요", "정인", 110_000)).get(0));
+        assertEquals("횡단보도", ranked("이무진 횡단보도", null, song("신호등", "이무진", 160_000_000), song("횡단보도", "아기싱어", 100_000)).get(0));
+        assertEquals("said the same in Latin letters", "Hype Boy", ranked("뉴진스 하입보이", null, song("Hype Boy", "NewJeans", 600_000_000), song("하입보이", "아무개", 1_000)).get(0));
+        assertEquals("날 사랑해요", ranked("날 사랑해요", null, song("사랑해요,", "artist BM", 300_000), song("날 사랑해요", "정인", 110_000)).get(0));
+        assertEquals("a singer's name is no title", "SILLY", ranked("데이브레이크 살랑", null, song("Daybreak", "노형우", 9_500), song("SILLY", "데이브레이크", 1_440_000)).get(0));
+        assertEquals("Supernova", ranked("에스파 슈퍼노바", null, song("Supernova", "aespa", 300_000_000), song("슈퍼노바", "아무개", 500)).get(0));
+        Widgets.Item apt = song("Rain Drop", "아이유(IU)", 90_000_000);
+        assertEquals("a search for its words", "Rain Drop", ranked("소나기가 내려온다", apt, apt, song("소나기", "이클립스", 200_000_000)).get(0));
+        assertEquals("the singer alone", "좋은 날", ranked("아이유", null, song("좋은 날", "아이유", 9), song("밤편지", "아이유", 8), song("팔레트", "아이유", 7), song("Celebrity", "아이유", 6), song("아이유 메들리송", "아무개", 1)).get(0));
+    }
+
+    @Test public void aVideoStandsInForASongThatIsNotThere() {
+        List<Widgets.Item> songs = new ArrayList<>(), videos = new ArrayList<>();
+        songs.add(song("SILLY", "데이브레이크", 1_440_000)); songs.add(song("Daybreak", "노형우", 9_500));
+        videos.add(song("꽃길만 걷게 해줄게", "데이브레이크", 670_000)); videos.add(song("데이브레이크 (DAYBREAK) - 살랑 Official M/V", "GENIE MUSIC", 97_000));
+        SearchRank.videoInstead("데이브레이크 살랑", songs, videos, null);
+        assertEquals("GENIE MUSIC", songs.get(0).track.artist);
+        assertEquals(1, videos.size());
+        SearchRank.videoInstead("데이브레이크 실리", songs, videos, null);
+        assertEquals("a song that has the words keeps its place", 1, videos.size());
+    }
+
+    @Test public void koreanSpellingsOfForeignTitles() {
+        for (String[] p : new String[][]{{"하입보이", "hypeboy"}, {"슈퍼노바", "supernova"}, {"러브다이브", "lovedive"}, {"블라인딩라이츠", "blindinglights"}, {"어텐션", "attention"},
+                {"스테이", "stay"}, {"아파트", "apt"}, {"마리골드", "マリーゴールド"}, {"베텔기우스", "ベテルギウス"}, {"데스파시토", "despacito"}, {"쉐이프오브유", "shapeofyou"}, {"스트레이키즈", "straykids"}, {"웨이포럽", "way4luv"}, {"마그네틱", "magnetic"}})
+            assertTrue(p[0] + " " + SearchRank.sound(p[0]) + " " + SearchRank.sound(p[1]), SearchRank.sameSound(p[0], p[1]));
+        assertFalse(SearchRank.sameSound("신호등", "camouflage"));
+        assertFalse(SearchRank.sameSound("신메뉴", "ceremony"));
+        assertFalse(SearchRank.sameSound("횡단보도", "hypeboy"));
+        assertFalse(SearchRank.sameSound("텔레파시", "tellme"));
+    }
+
+    @Test public void missingKoreanSongsAreAskedForInOtherWords() {
+        YouTubeMusic.SearchBundle b = new YouTubeMusic.SearchBundle();
+        b.tracks.add(song("SILLY", "데이브레이크", 1));
+        assertEquals(java.util.Arrays.asList("살랑 데이브레이크", "데이브레이크", "\"살랑\""), YouTubeMusic.otherWords("데이브레이크 살랑", b));
+        assertEquals(java.util.Arrays.asList("\"오랜 버릇처럼\"", "버릇처럼 오랜"), YouTubeMusic.otherWords("오랜 버릇처럼", new YouTubeMusic.SearchBundle()));
     }
 }

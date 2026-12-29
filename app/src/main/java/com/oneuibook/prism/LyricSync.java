@@ -193,7 +193,16 @@ final class LyricSync {
      * moved by what that part of the song is off by. Lines without a counterpart stay line-timed. Null when too little
      * matches for them to be the same lyrics.
      */
-    static Lyrics.Result graft(Lyrics.Result lines, Lyrics.Result words) {
+    static Lyrics.Result graft(Lyrics.Result lines, Lyrics.Result words) { return graft(lines, words, Long.MAX_VALUE); }
+
+    /**
+     * For {@code lines} timed to the very upload: words timed carelessly, half a second to and fro from line to line
+     * (LOVE DIVE), are left out, being no better within a line. Well timed ones stay under 200 ms.
+     */
+    static Lyrics.Result graftExact(Lyrics.Result lines, Lyrics.Result words) { return graft(lines, words, 240L); }
+
+    private static Lyrics.Result graft(Lyrics.Result lines, Lyrics.Result words, long maxStray) {
+        if (lines == null || words == null) return null;
         Chars a = new Chars(), b = new Chars();
         int n = lines.lines.size();
         int[] letters = new int[n];
@@ -258,6 +267,10 @@ final class LyricSync {
         int good = 0, all = 0;
         for (int i = 0; i < n; i++) if (letters[i] > 0) { all++; if (ok[i]) good++; }
         if (good < 3 || good < 0.6f * all) return null;
+        List<Long> stray = new ArrayList<>();
+        for (int i = 0; i < n; i++) if (ok[i]) stray.add(Math.abs(delta[i] - around(delta, ok, i)));
+        java.util.Collections.sort(stray);
+        if (stray.get(stray.size() / 2) > maxStray) return null;
 
         Lyrics.Result out = new Lyrics.Result();
         out.synced = true;
@@ -422,10 +435,13 @@ final class LyricSync {
         List<Lyrics.Result> heard = new ArrayList<>();
         List<Long> says = new ArrayList<>();
         long da = Lyrics.computeAlignmentDelta(anchor, a);
-        if (da != Long.MIN_VALUE && !copied(anchor, a)) { heard.add(a); says.add(-da); }
+        // with two better ones to go by, one that comes now early, now late has no say (LOVE DIVE)
+        int good = steady(anchor, a) ? 1 : 0;
+        if (others != null) for (Lyrics.Result r : others) if (steady(anchor, r)) good++;
+        if (da != Long.MIN_VALUE && (good < 2 || steady(anchor, a)) && !copied(anchor, a)) { heard.add(a); says.add(-da); }
         if (others != null) for (Lyrics.Result r : others) {
             long d = Lyrics.computeAlignmentDelta(anchor, r);
-            if (d == Long.MIN_VALUE) continue;
+            if (d == Long.MIN_VALUE || (good >= 2 && !steady(anchor, r))) continue;
             boolean again = copied(anchor, r);         // the anchor's own file has nothing to add
             for (Lyrics.Result h : heard) again |= copied(h, r);
             if (!again) { heard.add(r); says.add(-d); }
@@ -461,6 +477,22 @@ final class LyricSync {
             }
             anchor.lines.set(i, n);
         }
+    }
+
+    /** Nearly the same letters in the same order, wherever the lines are cut. */
+    static boolean sameText(Lyrics.Result x, Lyrics.Result y) {
+        Chars a = new Chars(), b = new Chars();
+        for (Lyrics.Line l : x.lines) for (int k = 0; k < l.text.length(); k++) if (Character.isLetterOrDigit(l.text.charAt(k))) a.add(l.text.charAt(k), 0, k, 0, 0);
+        for (Lyrics.Line l : y.lines) for (int k = 0; k < l.text.length(); k++) if (Character.isLetterOrDigit(l.text.charAt(k))) b.add(l.text.charAt(k), 0, k, 0, 0);
+        if (a.n < 8 || b.n < 8 || (long) a.n * b.n > 24_000_000L) return false;
+        int hits = 0;
+        for (int m : align(a, b)) if (m >= 0) hits++;
+        return hits >= 0.7 * Math.min(a.n, b.n) && hits >= 0.5 * Math.max(a.n, b.n);
+    }
+
+    /** The two are apart by the same time from line to line. */
+    static boolean steady(Lyrics.Result anchor, Lyrics.Result r) {
+        return Lyrics.computeAlignmentDelta(anchor, r, 300L) != Long.MIN_VALUE;
     }
 
     /** {@code r}, or a source {@code r} is a copy of, is timed word by word. */

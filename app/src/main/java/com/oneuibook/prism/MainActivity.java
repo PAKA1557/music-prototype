@@ -29,7 +29,7 @@ import java.util.Locale;
 import java.util.Random;
 
 public final class MainActivity extends Activity implements Dock.Listener, Header.Listener {
-    static final String VERSION = "v344";   // = "v" + versionCode (AndroidManifest.xml); bump_version.sh raises both
+    static final String VERSION = "v349";   // = "v" + versionCode (AndroidManifest.xml); bump_version.sh raises both
 
     FrameLayout root;
     Glass.Backdrop backdrop;
@@ -993,8 +993,16 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
 
     private Boolean lightStatus;
 
+    /** A Recap story over everything: dark symbols in the bars (true), light ones (false), or as the app has them again (null). */
+    void storyStatus(Boolean dark) {
+        storyBars = dark;
+        setLightStatus(playerP < 0.45f);
+    }
+
+    private Boolean storyBars;
+
     private void setLightStatus(boolean light) {
-        boolean want = light && !Ui.dark;
+        boolean want = storyBars != null ? storyBars : light && !Ui.dark;
         if (lightStatus != null && want == lightStatus && getWindow().getInsetsController() != null) return;
         lightStatus = want;
         WindowInsetsController c = getWindow().getInsetsController();

@@ -60,6 +60,8 @@ final class RecapStory extends FrameLayout {
         RecapThemes.BgSpec bg;
         /** True when top chrome (progress, logo, buttons) should be dark ink over a bright slide. */
         boolean darkInk;
+        /** An illustrated card that fills the screen and moves with the page's clock (season and year stories). */
+        RecapScenes.Scene scene;
     }
 
     /** The current page is waiting for an answer: the timer holds at half way. */
@@ -74,15 +76,31 @@ final class RecapStory extends FrameLayout {
     /** Themed backdrop layered over {@link #aura} for Wrapped / Scrapbook / Vinyl (hidden on Replay & Blue Hole). */
     private final RecapThemes.Backdrop backdrop;
 
+    /** A season's or a year's story: illustrated cards, the listener ID last, and then the detailed report. */
+    private final boolean cards;
+    private final boolean preview;
+    /** The card showing now (null: the page is not one). */
+    private RecapScenes.SceneView card;
+    /** How long a card may wait for its picture before its time begins anyway. */
+    private static final long PICTURE_MS = 4000;
+    private long shownAt;
+    /** The story was left with its last page (true) or on the way (closed); either happens once. */
+    private boolean finished, closed;
+
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
-            if (!isAttachedToWindow()) return;
+            if (!isAttachedToWindow() || finished || closed) return;
             if (!paused) {
-                long len = pages.get(index).ms;
-                if (holding) pageStart = Math.max(pageStart, System.currentTimeMillis() - len / 2);
-                float f = (System.currentTimeMillis() - pageStart) / (float) len;
+                long len = pages.get(index).ms, now = System.currentTimeMillis();
+                if (holding) pageStart = Math.max(pageStart, now - len / 2);
+                if (card != null && !card.ready() && now - shownAt < PICTURE_MS) pageStart = now;
+                float f = (now - pageStart) / (float) len;
                 progress.set(index, Math.min(1f, f));
-                if (f >= 1f && index < pages.size() - 1) { go(index + 1); }
+                if (card != null) card.at(Math.min(len, now - pageStart));
+                if (f >= 1f) {
+                    if (index < pages.size() - 1) go(index + 1);
+                    else if (cards) finish();
+                }
             }
             postDelayed(this, 16);
         }
@@ -102,7 +120,15 @@ final class RecapStory extends FrameLayout {
     private static void show(MainActivity m, RecapStats.Report rep, RecapArt.Look look) {
         // the story plays to the period's own songs, most played first, saved as the period's playlist on the way
         RecapUi.playPeriod(m, rep);
-        RecapStory s = new RecapStory(m, rep, look);
+        attach(m, rep, look, false);
+    }
+
+    static void preview(MainActivity m, RecapStats.Report sample) {
+        if (RecapCards.has(sample.period)) attach(m, sample, null, true);
+    }
+
+    private static void attach(MainActivity m, RecapStats.Report rep, RecapArt.Look look, boolean preview) {
+        RecapStory s = new RecapStory(m, rep, look, preview);
         m.root.addView(s, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         s.setAlpha(0f);
         s.setScaleX(0.96f);
@@ -119,12 +145,14 @@ final class RecapStory extends FrameLayout {
         return false;
     }
 
-    private RecapStory(MainActivity m, RecapStats.Report rep, RecapArt.Look look) {
+    private RecapStory(MainActivity m, RecapStats.Report rep, RecapArt.Look look, boolean preview) {
         super(m);
+        this.preview = preview;
         this.m = m;
         this.rep = rep;
         this.look = look;
         this.theme = RecapThemes.pickTheme();
+        this.cards = RecapCards.has(rep.period);
         setClickable(true);
         setBackgroundColor(0xFF0B0B10);
         buildPages();
@@ -152,8 +180,8 @@ final class RecapStory extends FrameLayout {
         brand.setGravity(Gravity.CENTER_VERTICAL);
         brandLogo = new android.widget.ImageView(m);
         brandLogo.setImageResource(R.drawable.ic_stat_logo);
-        brand.addView(brandLogo, new LinearLayout.LayoutParams(Ui.dp(20), Ui.dp(20)));
-        brandName = Ui.text(m, "NowAndThen", 14f, Ui.semibold, 0xFFFFFFFF);
+        brand.addView(brandLogo, new LinearLayout.LayoutParams(Ui.dp(cards ? 26 : 20), Ui.dp(cards ? 26 : 20)));
+        brandName = Ui.text(m, preview ? m.getString(R.string.rc_sample) : "NowAndThen", cards ? 14.5f : 14f, cards ? android.graphics.Typeface.create(Ui.regular, 300, false) : Ui.semibold, 0xFFFFFFFF);
         brandName.setPadding(Ui.dp(7), 0, 0, 0);
         brand.addView(brandName);
         LayoutParams bl = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(48), Gravity.TOP | Gravity.START);
@@ -178,6 +206,7 @@ final class RecapStory extends FrameLayout {
 
     /** Switches to the next visual theme while staying on the current page. */
     void cycleTheme() {
+        if (cards) return;
         theme = (theme + 1) % RecapThemes.COUNT;
         int cur = Math.max(0, index);
         pages.clear();
@@ -204,13 +233,47 @@ final class RecapStory extends FrameLayout {
         requestApplyInsets();
     }
 
+    /**
+     * The last page has been seen to its end (or tapped away): on to the detailed report of the same period. Only the
+     * first call counts, so that the page's own end and a tap at the same moment open one report.
+     */
+    private void finish() {
+        if (finished || closed) return;
+        finished = true;
+        if (!preview) Pages.RecapPage.openFor(m, rep.period);
+        leave();
+    }
+
+    /** Leaves the story on the way: nothing opens. */
     void close() {
+        if (finished || closed) return;
+        closed = true;
+        leave();
+    }
+
+    private void leave() {
+        removeCallbacks(ticker);
+        m.storyStatus(null);
         animate().alpha(0f).scaleX(0.96f).scaleY(0.96f).setDuration(220).withEndAction(() -> {
             ViewGroup p = (ViewGroup) getParent();
             if (p != null) p.removeView(this);
         }).start();
     }
 
+    @Override protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        removeCallbacks(ticker);
+        for (Page p : pages) if (p.scene != null) p.scene.release();
+    }
+
+    /** The story waits while the app is in the background. */
+    @Override protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        away = visibility != VISIBLE;
+        pause(away || touching);
+    }
+
+    private boolean away, touching;
     private float downX, downY;
     private long downAt;
 
@@ -220,10 +283,12 @@ final class RecapStory extends FrameLayout {
                 downX = e.getX();
                 downY = e.getY();
                 downAt = System.currentTimeMillis();
+                touching = true;
                 pause(true);
                 return true;
             case MotionEvent.ACTION_UP:
-                pause(false);
+                touching = false;
+                pause(away);
                 // up / down on the listener types: the next best fit (stays on the page)
                 float dy = e.getY() - downY, dx = e.getX() - downX;
                 if (Math.abs(dy) > Ui.dp(48) && Math.abs(dy) > Math.abs(dx) * 1.3f) {
@@ -237,11 +302,13 @@ final class RecapStory extends FrameLayout {
                 if (System.currentTimeMillis() - downAt < 300) {
                     if (downX < getWidth() / 3f) go(Math.max(0, index - 1));
                     else if (index < pages.size() - 1) go(index + 1);
+                    else if (cards) finish();
                     else close();
                 }
                 return true;
             case MotionEvent.ACTION_CANCEL:
-                pause(false);
+                touching = false;
+                pause(away);
                 return true;
         }
         return super.onTouchEvent(e);
@@ -264,14 +331,19 @@ final class RecapStory extends FrameLayout {
     }
 
     private void go(int i) {
-        if (i < 0 || i >= pages.size()) return;
+        if (i < 0 || i >= pages.size() || finished || closed) return;
         boolean forward = i >= index;
         index = i;
-        pageStart = System.currentTimeMillis();
+        pageStart = shownAt = System.currentTimeMillis();
+        if (paused) pausedAt = pageStart;
         for (int k = 0; k < pages.size(); k++) progress.set(k, k < i ? 1f : 0f);
         Page pg = pages.get(i);
         holding = pg.waits;
         View old0 = stage.getChildCount() > 0 ? stage.getChildAt(stage.getChildCount() - 1) : null;
+        if (pg.scene != null) { showCard(i, old0); return; }
+        card = null;
+        if (cards) { closeBtn.setTextColor(0xFFFFFFFF); closeBtn.setShadowLayer(0, 0, 0, 0); }
+        m.storyStatus(false);
         colour(i, old0 == null);
         backdrop.show(pg.bare ? null : pg.bg, old0 == null);
         applyChromeInk(!pg.bare && (pg.darkInk || (pg.bg != null && pg.bg.darkInk)));
@@ -340,6 +412,47 @@ final class RecapStory extends FrameLayout {
                 if ("own".equals(c.getTag())) continue;
                 animateChildIn(c, theme, 120L + k * 120L);
             }
+        }
+    }
+
+    /** Shows an illustrated card over the whole screen, and gets the next one's picture ready. */
+    private void showCard(int i, View old) {
+        RecapScenes.Scene s = pages.get(i).scene;
+        android.view.WindowInsets wi = getRootWindowInsets();
+        if (wi != null) {
+            topInset = Math.max(topInset, wi.getSystemWindowInsetTop() + Ui.dp(10));
+            bottomInset = Math.max(bottomInset, wi.getSystemWindowInsetBottom() + Ui.dp(16));
+        }
+        for (View v : new View[]{brand, themeBtn, closeBtn}) { ((LayoutParams) v.getLayoutParams()).topMargin = topInset + Ui.dp(6); v.requestLayout(); }
+        backdrop.show(null, true);
+        progress.setInk(s.ink);
+        brandName.setTextColor(s.ink);
+        brandLogo.setColorFilter(s.ink);
+        closeBtn.setTextColor(s.closeInk);
+        // where the cross lies half on a moon or a figure and half beside it, a soft edge keeps it readable
+        if (s.closeInk != s.ink) closeBtn.setShadowLayer(Ui.dpf(5), 0, 0, 0xE6FFF6D9); else closeBtn.setShadowLayer(0, 0, 0, 0);
+        m.storyStatus(s.ink != 0xFFFFFFFF);
+        brand.animate().alpha(s.ownMark ? 0f : 0.73f).setDuration(200).start();
+        // one look from the first card to the last
+        themeBtn.animate().cancel();
+        themeBtn.setAlpha(0f);
+        themeBtn.setClickable(false);
+        int w = getWidth() > 0 ? getWidth() : Ui.screenW, h = getHeight() > 0 ? getHeight() : Ui.screenH;
+        float top = topInset + Ui.dp(50), bottom = bottomInset;
+        if (!s.ready()) RecapScenes.SceneView.size(s, w, h, top, bottom);
+        card = new RecapScenes.SceneView(m, s).bars(top, bottom);
+        diveOut(old, true);
+        stage.addView(card, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        card.setAlpha(0f);
+        card.animate().alpha(1f).setDuration(320).setInterpolator(Ui.DECEL).start();
+        for (int k = 0; k < pages.size(); k++) if (Math.abs(k - i) > 1 && pages.get(k).scene != null) pages.get(k).scene.release();
+        RecapScenes.Scene next = i + 1 < pages.size() ? pages.get(i + 1).scene : null;
+        if (next != null && !next.ready()) {
+            RecapScenes.SceneView.size(next, w, h, top, bottom);
+            float px = RecapScenes.SceneView.cardWidth(w, h) / 360f;
+            final int at = i;
+            RecapScenes.WORK.execute(() -> { if (!finished && !closed && Math.abs(index - at) <= 1) next.prepare(px); });
+            if (next instanceof RecapScenes.Covered) ((RecapScenes.Covered) next).load();
         }
     }
 
@@ -414,6 +527,10 @@ final class RecapStory extends FrameLayout {
     private void diveOut(View old, boolean forward) {
         if (old == null) return;
         old.animate().cancel();
+        if (old instanceof RecapScenes.SceneView) {   // a card lies still under the next one until that covers it
+            old.animate().alpha(0.99f).setStartDelay(0).setDuration(cards && card == null ? 1300 : 340).withEndAction(() -> stage.removeView(old)).start();
+            return;
+        }
         boolean room = findHole(old) != null;   // the hole's room fades away where it is, like it came
         if (room) {
             old.animate().alpha(0f).setStartDelay(0).setDuration(700).setInterpolator(Ui.DECEL)
@@ -739,6 +856,16 @@ final class RecapStory extends FrameLayout {
 
     private void buildPages() {
         final RecapStats.Report r = rep;
+        if (cards) {
+            for (RecapScenes.Scene s : RecapCards.deck(m, r)) {
+                Page p = new Page();
+                p.scene = s;
+                p.ms = s.ms;
+                pages.add(p);
+            }
+            addIdPage(r);
+            return;
+        }
         final String per = RecapUi.period(m, r.period);
         final int th = theme;
 
@@ -1566,24 +1693,7 @@ final class RecapStory extends FrameLayout {
         else nextBg = RecapThemes.kineticBg(0, "HOOKED");
         add(null, c -> hookedPage(c, r));
 
-        // 13. Blue Hole — NowAndThen signature finale (8 regular types; Hidden Card Ahyeon unlocks at 8/8 collected)
-        final String[] persona = persona(m, r);
-        final boolean hiddenUnlocked = RecapIds.allRegularCollected(m);
-        add(null, c -> {
-            FrameLayout f = new FrameLayout(c);
-            f.setClipChildren(false);
-            boolean over = RecapIds.issues(r.period, System.currentTimeMillis());
-            if (over) RecapIds.issue(c, r.period, personaIndex(r));
-            boolean unlockedNow = RecapIds.allRegularCollected(c);
-            f.addView(new RecapHole(c, topTypes(r), typeWeights(r), r.period.kind == RecapStats.YEAR,
-                    c.getString(over ? R.string.rc_ids_added : R.string.rc_ids_later), persona[1],
-                    c.getString(R.string.rc_story_diversity, Math.round(r.diversity * 100), RecapUi.pct(r.concentration)),
-                    unlockedNow));
-            return f;
-        });
-        pages.get(pages.size() - 1).ms = RecapHole.pageMs(hiddenUnlocked);
-        pages.get(pages.size() - 1).bare = true;
-
+        addIdPage(r);
         // 14. Themed Summary Card + Share
         nextArt = r.topTracks.isEmpty() ? null : r.topTracks.get(0).art;
         if (th == RecapThemes.WRAPPED) nextBg = RecapThemes.wrappedBg(4, null);
@@ -1614,6 +1724,28 @@ final class RecapStory extends FrameLayout {
             f.addView(share, bl);
             return f;
         });
+    }
+
+    /** The listener ID, with its own timing. */
+    private void addIdPage(RecapStats.Report r) {
+        // 13. Blue Hole — NowAndThen signature finale (8 regular types; Hidden Card Ahyeon unlocks at 8/8 collected)
+        final String[] persona = persona(m, r);
+        final boolean hiddenUnlocked = RecapIds.allRegularCollected(m);
+        add(null, c -> {
+            FrameLayout f = new FrameLayout(c);
+            f.setClipChildren(false);
+            boolean over = !preview && RecapIds.issues(r.period, System.currentTimeMillis());
+            if (over) RecapIds.issue(c, r.period, personaIndex(r));
+            boolean unlockedNow = RecapIds.allRegularCollected(c);
+            f.addView(new RecapHole(c, topTypes(r), typeWeights(r), r.period.kind == RecapStats.YEAR,
+                    c.getString(preview ? R.string.rc_sample : over ? R.string.rc_ids_added : R.string.rc_ids_later), persona[1],
+                    cards ? RecapCards.reason(c, r, personaIndex(r))
+                            : c.getString(R.string.rc_story_diversity, Math.round(r.diversity * 100), RecapUi.pct(r.concentration)),
+                    unlockedNow));
+            return f;
+        });
+        pages.get(pages.size() - 1).ms = RecapHole.pageMs(hiddenUnlocked);
+        pages.get(pages.size() - 1).bare = true;
     }
 
     private static String cShare(Context c, RecapStats.Report r, RecapStats.Rank a) {
@@ -2453,10 +2585,14 @@ final class RecapStory extends FrameLayout {
         private final float[] f;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private boolean darkInk;
+        private int ink;
+
+        /** One colour of a card's own for the bars. */
+        void setInk(int c) { ink = c; invalidate(); }
 
         Progress(Context c, int n) { super(c); f = new float[n]; }
 
-        void setDarkInk(boolean dark) { if (darkInk != dark) { darkInk = dark; invalidate(); } }
+        void setDarkInk(boolean dark) { if (darkInk != dark || ink != 0) { darkInk = dark; ink = 0; invalidate(); } }
 
         void set(int i, float v) { if (i >= 0 && i < f.length && f[i] != v) { f[i] = v; invalidate(); } }
 
@@ -2467,9 +2603,9 @@ final class RecapStory extends FrameLayout {
             float w = (getWidth() - 2 * pad - gap * (n - 1)) / n;
             for (int i = 0; i < n; i++) {
                 float x = pad + i * (w + gap);
-                p.setColor(darkInk ? 0x38111111 : 0x4DFFFFFF);
+                p.setColor(ink != 0 ? (ink & 0xFFFFFF) | 0x47000000 : darkInk ? 0x38111111 : 0x4DFFFFFF);
                 cv.drawRoundRect(x, 0, x + w, h, h / 2, h / 2, p);
-                p.setColor(darkInk ? RecapThemes.INK : 0xFFFFFFFF);
+                p.setColor(ink != 0 ? ink : darkInk ? RecapThemes.INK : 0xFFFFFFFF);
                 cv.drawRoundRect(x, 0, x + w * f[i], h, h / 2, h / 2, p);
             }
         }

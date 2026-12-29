@@ -96,6 +96,24 @@ final class RecapStats {
         return new Period(SEASON, st, c.getTimeInMillis(), y, s);
     }
 
+    /** Promote the closing year from Dec 15 through Jan 15, in the same local time as the report. */
+    static Period featuredYear(long now) {
+        Calendar c = cal(now);
+        int m = c.get(Calendar.MONTH), day = c.get(Calendar.DAY_OF_MONTH);
+        if (m == Calendar.DECEMBER && day >= 15) return year(c.get(Calendar.YEAR));
+        if (m == Calendar.JANUARY && day <= 15) return year(c.get(Calendar.YEAR) - 1);
+        return null;
+    }
+
+    static boolean hasPlays(Data d, Period period) {
+        for (int i = d.rows.size() - 1; i >= 0; i--) {
+            Row row = d.rows.get(i);
+            if (row.when < period.start) break;
+            if (period.contains(row.when) && RecapRules.plays(row) > 0) return true;
+        }
+        return false;
+    }
+
     static Period year(int y) { return new Period(YEAR, at(y, 0, 1), at(y + 1, 0, 1), y, 0); }
 
     static Period all() { return new Period(ALL, 0, Long.MAX_VALUE, 0, 0); }
@@ -121,6 +139,7 @@ final class RecapStats {
         boolean exact, counted, completed, skipped, shuffle, repeat;
         String end;
         long dur;
+        long len;        // the song's length as far as it is known from any play of it (0: unknown)
     }
 
     static final class Data {
@@ -156,7 +175,7 @@ final class RecapStats {
             r.ms = e.listenedMs;
             r.plays = e.plays;
             r.counted = true;
-            r.dur = e.durationMs;
+            r.dur = r.len = e.durationMs;
             d.rows.add(r);
         }
         for (Listen.Event ev : Listen.events(true)) {
@@ -166,6 +185,7 @@ final class RecapStats {
             if (s != null) { r.name = s.name; r.artist = s.artist; r.album = s.album; r.art = s.art; r.uri = s.uri; r.albumUri = s.albumUri; r.artistUri = s.artistUri; }
             if (r.name == null || r.name.isEmpty()) continue;
             r.when = ev.start; r.ms = ev.ms; r.exact = true; r.dur = ev.dur;
+            r.len = ev.dur > 0 ? ev.dur : s.dur;
             r.counted = ev.counted(); r.plays = r.counted ? 1 : 0;
             r.completed = ev.completed(); r.skipped = ev.skipped();
             r.shuffle = ev.shuffle; r.repeat = !"off".equals(ev.repeat); r.end = ev.end;
@@ -184,10 +204,15 @@ final class RecapStats {
         String key, name, sub, art, uri, id;
         int plays;
         long ms;
-        /** Rank in the previous period (0: new). */
+        /** Rank in the previous period (0: it had none). */
         int prevRank;
-        /** Played again after this many days away. */
+        /** Heard for the first time ever in this period, with records reaching back before it. */
+        boolean fresh;
+        /** An artist's time with songs by several artists split between them, so that shares never add up to more than all. */
+        long shareMs;
+        /** Played again after this many days away; {@link #awayExact}: both plays have an exact time. */
         int daysAway;
+        boolean awayExact;
     }
 
     static final class Session { long start, end, ms; int songs; }
@@ -240,6 +265,31 @@ final class RecapStats {
 
         final List<Milestone> milestones = new ArrayList<>();
 
+        // the personal cards, shared by the story and the detailed report (see RecapPersonal)
+        /** The first song played back to back most often, by the Recap's own count ({@link #mostRepeatedRun} is the listener type's). */
+        Rank repeated; int repeatedRun;
+        /** When the records of this app begin (exact or not; 0: none). */
+        long logStart;
+        /** The period is still running. */
+        boolean ongoing;
+        /** The previous period has records at all; without them a missing rank says nothing. */
+        boolean prevKnown;
+        /** First and last counted play with an exact time. */
+        Row firstPlay, lastPlay;
+        /** Release year -> time (years after the listening are left out). */
+        final TreeMap<Integer, Long> yearMs = new TreeMap<>();
+        RecapPersonal.Age age;
+        Rank climber;
+        RecapPersonal.Discovery discovery;
+        RecapPersonal.FirstDay firstDay;
+        /** A year's four seasons with their top songs (top null: nothing heard). */
+        final List<RecapPersonal.SeasonTop> seasonTops = new ArrayList<>();
+        /** Month -> genre -> time, every genre; months in order. */
+        final TreeMap<String, Map<String, Long>> genreMonths = new TreeMap<>();
+        long genreKnownMs;
+        RecapPersonal.History history;
+        RecapPersonal.Rivals rivals;
+
         float completionRate() { return exactEvents == 0 ? -1 : completedN / (float) exactEvents; }
         float skipRate() { return exactEvents == 0 ? -1 : skippedN / (float) exactEvents; }
         float shuffleShare() { return exactMs == 0 ? -1 : shuffleMs / (float) exactMs; }
@@ -249,6 +299,14 @@ final class RecapStats {
         float deltaPlays() { return prevPlays <= 0 ? Float.NaN : (plays - prevPlays) / (float) prevPlays; }
         boolean empty() { return plays == 0 && totalMs == 0; }
         float artistShare(Rank a) { return totalMs == 0 ? 0 : a.ms / (float) totalMs; }
+        /** Like {@link #artistShare}, but songs by several artists are split, so that all shares together make at most one. */
+        float artistPart(Rank a) { return totalMs == 0 ? 0 : (a.shareMs > 0 ? a.shareMs : a.ms) / (float) totalMs; }
+        /** Hour of the day with the most listening, or -1. */
+        int peakHour() {
+            int k = 0; long all = 0;
+            for (int i = 0; i < 24; i++) { all += hourMs[i]; if (hourMs[i] > hourMs[k]) k = i; }
+            return all == 0 ? -1 : k;
+        }
     }
 
     /** Song / album / artist details that come from outside the log (release year, genre, country), filled in by stage 4. */
@@ -294,28 +352,29 @@ final class RecapStats {
 
     private static final class Acc {
         String name, sub, art, uri, id;
-        int plays, daysAway; long ms;
+        int plays, daysAway; long ms, shareMs; boolean awayExact;
         Rank rank(String key) {
             Rank r = new Rank();
-            r.key = key; r.name = name; r.sub = sub; r.art = art; r.uri = uri; r.id = id; r.plays = plays; r.ms = ms; r.daysAway = daysAway;
+            r.key = key; r.name = name; r.sub = sub; r.art = art; r.uri = uri; r.id = id; r.plays = plays; r.ms = ms; r.daysAway = daysAway; r.shareMs = shareMs; r.awayExact = awayExact;
             return r;
         }
     }
 
-    private static void add(Map<String, Acc> m, String key, String name, String sub, String art, String uri, String id, Row r) {
+    /** Adds a row; {@code n}: the plays it is worth in the Recap. */
+    private static void add(Map<String, Acc> m, String key, String name, String sub, String art, String uri, String id, Row r, int n) {
         if (key == null || key.isEmpty()) return;
         Acc a = m.get(key);
         if (a == null) { a = new Acc(); a.name = name; a.sub = sub; a.uri = uri; a.id = id; m.put(key, a); }
         if ((a.art == null || a.art.isEmpty()) && r.art != null && !r.art.isEmpty()) a.art = r.art;
-        a.plays += r.plays;
+        a.plays += n;
         a.ms += r.ms;
     }
 
-    /** Most time first, then most plays. */
+    /** Most time first, then most plays, then the key, so that a draw always comes out the same. */
     private static List<Rank> ranked(Map<String, Acc> m, int max) {
         List<Rank> out = new ArrayList<>();
         for (Map.Entry<String, Acc> e : m.entrySet()) out.add(e.getValue().rank(e.getKey()));
-        out.sort((a, b) -> a.plays != b.plays && Math.abs(a.ms - b.ms) < 1000 ? Integer.compare(b.plays, a.plays) : Long.compare(b.ms, a.ms));
+        out.sort((a, b) -> a.ms != b.ms ? Long.compare(b.ms, a.ms) : a.plays != b.plays ? Integer.compare(b.plays, a.plays) : a.key.compareTo(b.key));
         return out.size() > max ? new ArrayList<>(out.subList(0, max)) : out;
     }
 
@@ -323,7 +382,7 @@ final class RecapStats {
     private static List<Rank> rankedByPlays(Map<String, Acc> m, int max) {
         List<Rank> out = new ArrayList<>();
         for (Map.Entry<String, Acc> e : m.entrySet()) if (e.getValue().plays > 0) out.add(e.getValue().rank(e.getKey()));
-        out.sort((a, b) -> a.plays != b.plays ? Integer.compare(b.plays, a.plays) : Long.compare(b.ms, a.ms));
+        out.sort((a, b) -> a.plays != b.plays ? Integer.compare(b.plays, a.plays) : a.ms != b.ms ? Long.compare(b.ms, a.ms) : a.key.compareTo(b.key));
         return out.size() > max ? new ArrayList<>(out.subList(0, max)) : out;
     }
 
@@ -354,47 +413,59 @@ final class RecapStats {
         Map<String, Map<String, Long>> monthArtist = new TreeMap<>(), monthGenre = new TreeMap<>();
         long newMs = 0, knownYearMs = 0, sameYearMs = 0, recentMs = 0;
         String lastId = null; int run = 0;
+        // the Recap's own count of plays (RecapRules) next to the app's: listener types keep the app's judgement, so
+        // that IDs already collected stay what they are
+        Map<String, Long> firstTrackR = new HashMap<>();
+        Set<String> newTrackR = new HashSet<>(), lastRough = new HashSet<>();
+        String lastIdR = null; int runR = 0;
+        rep.logStart = d.rows.isEmpty() ? 0 : d.rows.get(0).when;
+        rep.ongoing = p.kind != ALL && d.now < p.end;
         List<Row> exactIn = new ArrayList<>();
 
         for (Row r : d.rows) {
             boolean in = p.contains(r.when);
-            if (rep.prev != null && rep.prev.contains(r.when)) { rep.prevTotalMs += r.ms; rep.prevPlays += r.plays; }
+            final int n = RecapRules.plays(r);
+            if (rep.prev != null && rep.prev.contains(r.when)) { rep.prevTotalMs += r.ms; rep.prevPlays += n; }
             boolean firstOfTrack = !firstTrack.containsKey(r.id) && r.plays > 0;
             if (firstOfTrack) firstTrack.put(r.id, r.when);
+            boolean firstR = n > 0 && firstTrackR.putIfAbsent(r.id, r.when) == null;
             Long before = lastTrack.get(r.id);
-            if (r.plays > 0) lastTrack.put(r.id, r.when);
+            boolean beforeExact = !lastRough.contains(r.id);
+            if (n > 0) { lastTrack.put(r.id, r.when); if (r.exact) lastRough.remove(r.id); else lastRough.add(r.id); }
             List<String> credited = artistsOf(r.artist);
-            if (r.plays > 0) for (String a : credited) firstArtist.putIfAbsent(a, r.when);
+            if (n > 0) for (String a : credited) firstArtist.putIfAbsent(a, r.when);
             if (!in) continue;
 
             if (!r.exact) rep.hasEstimate = true;
             else if (rep.exactFrom == 0) rep.exactFrom = r.when;
             rep.totalMs += r.ms;
-            rep.plays += r.plays;
+            rep.plays += n;
             String month = ym(r.when);
             rep.monthMs.merge(month, r.ms, Long::sum);
 
-            if (r.plays > 0 || r.ms > 0) {
-                add(tracks, r.id, r.name, r.artist, r.art, r.uri, r.id, r);
+            if (n > 0 || r.ms > 0) {
+                add(tracks, r.id, r.name, r.artist, r.art, r.uri, r.id, r, n);
                 for (String a : credited) {
-                    add(artists, a, a, null, r.art, r.artistUri, null, r);
+                    add(artists, a, a, null, r.art, r.artistUri, null, r, n);
+                    artists.get(a).shareMs += r.ms / credited.size();
                     artistMonth.computeIfAbsent(a, k -> new TreeMap<>()).merge(month, r.ms, Long::sum);
                     monthArtist.computeIfAbsent(month, k -> new HashMap<>()).merge(a, r.ms, Long::sum);
-                    if (r.exact && r.plays > 0) artistDays.computeIfAbsent(a, k -> new HashSet<>()).add(dayOf(r.when));
+                    if (r.exact && n > 0) artistDays.computeIfAbsent(a, k -> new HashSet<>()).add(dayOf(r.when));
                 }
                 String ak = albumKey(r);
-                if (ak != null) add(albums, ak, r.album, primaryArtist(r.artist), r.art, r.albumUri, null, r);
+                if (ak != null) add(albums, ak, r.album, primaryArtist(r.artist), r.art, r.albumUri, null, r, n);
                 String pa = primaryArtist(r.artist);
                 String g = meta.genre(pa);
                 if (g != null) {
-                    add(genres, g, g, null, null, null, null, r);
+                    add(genres, g, g, null, null, null, null, r, n);
+                    rep.genreKnownMs += r.ms;
                     monthGenre.computeIfAbsent(month, k -> new HashMap<>()).merge(g, r.ms, Long::sum);
                 }
                 String cc = RecapWorld.resolveCountry(r.artist, r.name, meta.country(pa), g);
                 if (cc != null) {
                     RecapWorld.CountryMeta cm = RecapWorld.metaOf(cc);
                     if (cm != null) {
-                        add(countries, cm.code, cm.koName, r.name, r.art, null, null, r);
+                        add(countries, cm.code, cm.koName, r.name, r.art, null, null, r, n);
                         if (r.id != null && !r.id.isEmpty()) {
                             countryTrackMs.computeIfAbsent(cm.code, k -> new HashMap<>()).merge(r.id, Math.max(1L, r.ms), Long::sum);
                             countryTrackInfo.putIfAbsent(r.id, r);
@@ -404,11 +475,12 @@ final class RecapStats {
                 int yr = meta.releaseYear(r);
                 if (yr > 0) {
                     String dec = (yr / 10 * 10) + "s";
-                    add(decades, dec, dec, null, r.art, null, null, r);
+                    add(decades, dec, dec, null, r.art, null, null, r, n);
                     knownYearMs += r.ms;
                     // only a year is known: "new" means released in the year it was heard
                     Calendar hc = cal(r.when);
                     int hy = hc.get(Calendar.YEAR), hm = hc.get(Calendar.MONTH) + 1;
+                    if (yr <= hy) rep.yearMs.merge(yr, r.ms, Long::sum);
                     if (yr == hy) sameYearMs += r.ms;
                     if (yr == hy || (yr == hy - 1 && hm <= 5)) recentMs += r.ms;
                 }
@@ -416,13 +488,21 @@ final class RecapStats {
             // new to you: heard for the first time ever inside this period
             if (firstOfTrack) newTrackIds.add(r.id);
             if (newTrackIds.contains(r.id)) newMs += r.ms;
-            if (before != null && r.plays > 0 && r.when - before >= REDISCOVER_DAYS * 86_400_000L) {
+            if (firstR) newTrackR.add(r.id);
+            if (before != null && n > 0 && r.when - before >= REDISCOVER_DAYS * 86_400_000L) {
                 Acc acc = rediscovered.get(r.id);
                 if (acc == null) { acc = new Acc(); acc.name = r.name; acc.sub = r.artist; acc.art = r.art; acc.uri = r.uri; acc.id = r.id; rediscovered.put(r.id, acc); }
-                acc.daysAway = Math.max(acc.daysAway, (int) ((r.when - before) / 86_400_000L));
+                int away = (int) ((r.when - before) / 86_400_000L);
+                if (away > acc.daysAway) { acc.daysAway = away; acc.awayExact = r.exact && beforeExact; }
             }
             if (r.exact) {
                 exactIn.add(r);
+                if (n > 0) {
+                    if (rep.firstPlay == null) rep.firstPlay = r;
+                    rep.lastPlay = r;
+                    if (r.id.equals(lastIdR)) runR++; else { lastIdR = r.id; runR = 1; }
+                    if (runR > rep.repeatedRun) { rep.repeatedRun = runR; rep.repeated = tracks.get(r.id).rank(r.id); }
+                }
                 // back-to-back plays of one song
                 if (r.counted) {
                     if (firstOfTrack && nowCap - r.when > fastFollowWindowMs) {
@@ -471,10 +551,19 @@ final class RecapStats {
         rep.days = (int) Math.max(1, Math.ceil((nowCap - from) / 86_400_000.0));
         rep.dailyAvgMs = rep.totalMs / rep.days;
 
-        // previous period ranks for the up / down arrows
+        // previous period ranks for the up / down arrows, from the whole of it (not only what its lists show)
         if (rep.prev != null) {
-            Map<String, Integer> prevRank = prevTrackRanks(d, rep.prev);
-            for (Rank r : rep.topTracks) { Integer x = prevRank.get(r.key); r.prevRank = x == null ? 0 : x; }
+            PrevRanks pr = prevRanks(d, rep.prev);
+            rep.prevKnown = rep.prevTotalMs > 0;
+            boolean older = rep.logStart < p.start;
+            for (Rank r : rep.topTracks) { r.prevRank = pr.tracks.getOrDefault(r.key, 0); r.fresh = older && newTrackR.contains(r.key); }
+            for (Rank r : rep.topArtists) {
+                r.prevRank = pr.artists.getOrDefault(r.key, 0);
+                Long f = firstArtist.get(r.key);
+                r.fresh = older && f != null && p.contains(f);
+            }
+            for (Rank r : rep.topAlbums) r.prevRank = pr.albums.getOrDefault(r.key, 0);
+            for (Rank r : rep.topGenres) r.prevRank = pr.genres.getOrDefault(r.key, 0);
         }
 
         patterns(rep, exactIn);
@@ -495,7 +584,7 @@ final class RecapStats {
 
         // discovery
         for (Rank r : rankedByPlays(tracks, Integer.MAX_VALUE)) {
-            if (newTrackIds.contains(r.key)) rep.newTracks.add(r);
+            if (newTrackR.contains(r.key)) rep.newTracks.add(r);
             if (rep.newTracks.size() >= 50) break;
         }
         for (Rank a : rep.topArtists) {
@@ -519,16 +608,47 @@ final class RecapStats {
         rep.discoveryShare = rep.totalMs == 0 ? 0 : newMs / (float) rep.totalMs;
 
         milestones(rep, d, p);
+        rep.genreMonths.putAll(monthGenre);
+        RecapPersonal.fill(rep, d, artistMonth);
         return rep;
     }
 
-    private static Map<String, Integer> prevTrackRanks(Data d, Period prev) {
-        Map<String, Acc> m = new HashMap<>();
-        for (Row r : d.rows) if (prev.contains(r.when) && r.plays > 0) add(m, r.id, r.name, r.artist, r.art, r.uri, r.id, r);
-        Map<String, Integer> out = new HashMap<>();
-        List<Rank> l = rankedByPlays(m, 200);
-        for (int i = 0; i < l.size(); i++) out.put(l.get(i).key, i + 1);
+    private static final class PrevRanks {
+        final Map<String, Integer> tracks = new HashMap<>(), artists = new HashMap<>(), albums = new HashMap<>(), genres = new HashMap<>();
+    }
+
+    /** Everything's place in {@code prev}, by the same rules as this period's lists. */
+    private static PrevRanks prevRanks(Data d, Period prev) {
+        Map<String, Acc> t = new HashMap<>(), a = new HashMap<>(), al = new HashMap<>(), g = new HashMap<>();
+        for (Row r : d.rows) {
+            if (!prev.contains(r.when)) continue;
+            int n = RecapRules.plays(r);
+            if (n == 0 && r.ms <= 0) continue;
+            add(t, r.id, r.name, r.artist, r.art, r.uri, r.id, r, n);
+            for (String x : artistsOf(r.artist)) add(a, x, x, null, r.art, r.artistUri, null, r, n);
+            String ak = albumKey(r), pa = primaryArtist(r.artist), gn = meta.genre(pa);
+            if (ak != null) add(al, ak, r.album, pa, r.art, r.albumUri, null, r, n);
+            if (gn != null) add(g, gn, gn, null, null, null, null, r, n);
+        }
+        PrevRanks out = new PrevRanks();
+        number(rankedByPlays(t, Integer.MAX_VALUE), out.tracks);
+        number(ranked(a, Integer.MAX_VALUE), out.artists);
+        number(ranked(al, Integer.MAX_VALUE), out.albums);
+        number(ranked(g, Integer.MAX_VALUE), out.genres);
         return out;
+    }
+
+    private static void number(List<Rank> l, Map<String, Integer> out) { for (int i = 0; i < l.size(); i++) out.put(l.get(i).key, i + 1); }
+
+    /** The most played songs of {@code p}, exactly as that period's own report ranks them. */
+    static List<Rank> topTracks(Data d, Period p, int max) {
+        Map<String, Acc> m = new HashMap<>();
+        for (Row r : d.rows) {
+            if (!p.contains(r.when)) continue;
+            int n = RecapRules.plays(r);
+            if (n > 0 || r.ms > 0) add(m, r.id, r.name, r.artist, r.art, r.uri, r.id, r, n);
+        }
+        return rankedByPlays(m, max);
     }
 
     private static List<Rank> top(Map<String, Long> m, int n) {
@@ -573,7 +693,7 @@ final class RecapStats {
                 rep.dayMs.merge(dayOf(t), part, Long::sum);
                 t += part; left -= part;
             }
-            if (r.counted) days.add(dayOf(r.when));
+            if (RecapRules.plays(r) > 0) days.add(dayOf(r.when));
             long end = r.when + Math.max(r.ms, 1000);
             if (cur == null || r.when - cur.end > SESSION_GAP_MS) {
                 cur = new Session();
@@ -610,9 +730,10 @@ final class RecapStats {
         Set<String> artists = new HashSet<>();
         int pi = 0, hi = 0, ai = 0;
         for (Row r : d.rows) {
-            plays += r.plays;
+            int n = RecapRules.plays(r);
+            plays += n;
             ms += r.ms;
-            if (r.plays > 0) artists.addAll(artistsOf(r.artist));
+            if (n > 0) artists.addAll(artistsOf(r.artist));
             while (pi < PLAY_MARKS.length && plays >= PLAY_MARKS[pi]) { mark(rep, p, "plays", PLAY_MARKS[pi], r.when); pi++; }
             while (hi < HOUR_MARKS.length && ms >= HOUR_MARKS[hi] * 3_600_000L) { mark(rep, p, "hours", HOUR_MARKS[hi], r.when); hi++; }
             while (ai < ARTIST_MARKS.length && artists.size() >= ARTIST_MARKS[ai]) { mark(rep, p, "artists", ARTIST_MARKS[ai], r.when); ai++; }
