@@ -61,6 +61,9 @@ final class RecapRules {
     /** Substitutes for a card that has too little to go on: the shortest streak and the least time worth showing. */
     static int fillStreakDays = 3;
     static long fillMinMs = 60 * 60_000L;
+    /** The drawn cards: plays in a row, countries, and skips it takes to be worth one; how long ago a single play must be to say "never again". */
+    static int repeatMin = 3, countriesMin = 3, skippedMin = 3;
+    static long onceLeadMs = 14L * 86_400_000L;
 
     // ------------------------------------------------------------------ timing (ms)
 

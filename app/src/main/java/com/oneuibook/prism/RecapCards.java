@@ -25,6 +25,13 @@ final class RecapCards {
         return out;
     }
 
+    /** The painted first card of a story whose other cards are drawn; the aurora belongs to the year's end. */
+    static RecapScenes.Scene opening(Context c, RecapStats.Report r) {
+        boolean year = r.period.kind == RecapStats.YEAR;
+        return new RecapScenes.Landscape(c, year ? 1 : r.period.sub, year ? String.valueOf(r.period.year) : range(r.period),
+                c.getString(year ? R.string.rcs_time_year : R.string.rcs_time_season), RecapUi.minutes(r.totalMs));
+    }
+
     /** Listening habits have their own place in the story, even when every ranking is available. */
     private static void habits(Context c, RecapStats.Report r, List<RecapScenes.Scene> out) {
         int h = r.peakHour();

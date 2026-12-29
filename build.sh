@@ -10,7 +10,7 @@ APP="$ROOT/app/src/main"; mkdir -p "$B"/{gen,classes,dex} "$ROOT/dist"
 echo "[1/5] aapt2"
 "$BT/aapt2" compile --dir "$APP/res" -o "$B/res.zip"
 EXTRA=(); [ -n "${PRISM_PACKAGE:-}" ] && EXTRA=(--rename-manifest-package "$PRISM_PACKAGE")
-"$BT/aapt2" link -I "$AJ" --manifest "$APP/AndroidManifest.xml" --java "$B/gen" "${EXTRA[@]}" --auto-add-overlay \
+"$BT/aapt2" link -I "$AJ" --manifest "$APP/AndroidManifest.xml" --java "$B/gen" "${EXTRA[@]}" --auto-add-overlay -A "$APP/assets" \
   -o "$B/unsigned.apk" -R "$B/res.zip"
 echo "[2/5] javac"
 mkdir -p "$B/gen/com/oneuibook/prism"

@@ -41,8 +41,6 @@ final class YtmLibrary {
     private List<Widgets.Item> liked = new ArrayList<>(), recent = new ArrayList<>();
     private Img.ArtView likedArt, recentArt;
     private CoverCard recapCard;
-    private TextView recapNote;
-    private int noteRequest;
     private LinearLayout note;
     private String mine;
     private long loadedAt;
@@ -85,7 +83,6 @@ final class YtmLibrary {
     /** The tab is on screen again: show what changed since, without moving the page. */
     void refresh() {
         if (authed != YouTubeMusic.signedIn(m) || !recapName.equals(RecapUi.name(m))) { page.rebuild(); return; }
-        refreshRecapNote();
         if (!mineKey().equals(mine)) render(PLAYLISTS);
         long age = SystemClock.elapsedRealtime() - loadedAt;
         if (authed && waiting == 0 && age > (missing ? RETRY_MS : FRESH_MS)) load();
@@ -256,29 +253,11 @@ final class YtmLibrary {
         text.addView(name, nl);
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sl.topMargin = Ui.dp(3);
-        recapNote = Ui.text(m, m.getString(R.string.recap_card_note), 13, Ui.regular, Ui.text2());
-        text.addView(recapNote, sl);
-        refreshRecapNote();
+        boolean year = RecapStats.mainPeriod(System.currentTimeMillis()).kind == RecapStats.YEAR;
+        text.addView(Ui.text(m, m.getString(year ? R.string.recap_card_note_year : R.string.recap_card_note), 13, Ui.regular, Ui.text2()), sl);
         recapCard = new CoverCard(m, text, 132);
         recapCard.setOnClickListener(v -> m.push(new Pages.RecapPage(m, 1)));
         return recapCard;
-    }
-
-    /** Signal the extra annual tab without changing where the seasonal card opens. */
-    private void refreshRecapNote() {
-        int request = ++noteRequest;
-        RecapStats.Period year = RecapStats.featuredYear(System.currentTimeMillis());
-        if (year == null) {
-            recapNote.setText(R.string.recap_card_note);
-            return;
-        }
-        Spotify.IO.execute(() -> {
-            boolean available = RecapStats.hasPlays(RecapStats.load(m), year);
-            Spotify.MAIN.post(() -> {
-                if (request == noteRequest) recapNote.setText(available
-                        ? m.getString(R.string.rc_featured_note, year.year) : m.getString(R.string.recap_card_note));
-            });
-        });
     }
 
     private void recapCovers() {

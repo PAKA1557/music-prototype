@@ -438,12 +438,12 @@ public class HomeTest {
     @Test public void recapIsNamedAfterTheSeason() throws Exception {
         MainActivity a = launch(PHONE, "prism");
         java.util.Calendar c = java.util.Calendar.getInstance();
-        String[][] want = {{"2026-12-27", "2026 겨울 리캡"}, {"2027-02-28", "2026 겨울 리캡"}, {"2027-03-01", "2027 봄 리캡"}, {"2027-07-15", "2027 여름 리캡"}, {"2027-11-30", "2027 가을 리캡"}};
+        String[][] want = {{"2026-12-27", "2026 연말 리캡"}, {"2027-02-28", "2026 연말 리캡"}, {"2027-03-01", "2027 봄 리캡"}, {"2027-07-15", "2027 여름 리캡"}, {"2027-11-30", "2027 가을 리캡"}};
         for (String[] w : want) {
             String[] d = w[0].split("-");
             c.clear();
             c.set(Integer.parseInt(d[0]), Integer.parseInt(d[1]) - 1, Integer.parseInt(d[2]), 12, 0);
-            assertEquals(w[0], w[1], RecapUi.name(a, RecapStats.current(RecapStats.SEASON, c.getTimeInMillis())));
+            assertEquals(w[0], w[1], RecapUi.name(a, RecapStats.mainPeriod(c.getTimeInMillis())));
         }
         a.onTab(2, false);
         idle(700);

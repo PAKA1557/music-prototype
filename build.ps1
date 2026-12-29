@@ -58,7 +58,7 @@ $ResZip = Join-Path $BuildDir "compiled_res\res.zip"
 & $Aapt2 compile --dir "$AppDir\res" -o $ResZip
 if ($LASTEXITCODE -ne 0) { throw "aapt2 compile failed" }
 $UnsignedApk = Join-Path $BuildDir "unsigned.apk"
-$LinkArgs = @("link", "-I", $AndroidJar, "--manifest", "$AppDir\AndroidManifest.xml", "--java", "$BuildDir\gen", "--auto-add-overlay")
+$LinkArgs = @("link", "-I", $AndroidJar, "--manifest", "$AppDir\AndroidManifest.xml", "--java", "$BuildDir\gen", "--auto-add-overlay", "-A", "$AppDir\assets")
 if ($env:PRISM_PACKAGE) { $LinkArgs += @("--rename-manifest-package", $env:PRISM_PACKAGE) }
 $LinkArgs += @("-o", $UnsignedApk, $ResZip)
 & $Aapt2 @LinkArgs

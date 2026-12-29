@@ -46,10 +46,12 @@ final class RecapUi {
     }
 
     /** "2026 Winter Recap": what a period's Recap is called. */
-    static String name(Context c, RecapStats.Period p) { return c.getString(R.string.recap_named, period(c, p)); }
+    static String name(Context c, RecapStats.Period p) {
+        return p.kind == RecapStats.YEAR ? c.getString(R.string.rc_year_name, p.year) : c.getString(R.string.recap_named, period(c, p));
+    }
 
-    /** The name on the ways into Recap: the season we are in. */
-    static String name(Context c) { return name(c, RecapStats.current(RecapStats.SEASON, System.currentTimeMillis())); }
+    /** The name on the ways into Recap: the season we are in, or in winter the year. */
+    static String name(Context c) { return name(c, RecapStats.mainPeriod(System.currentTimeMillis())); }
 
     /** "Mar – May" style range under a season. */
     static String range(RecapStats.Period p) {
@@ -307,7 +309,7 @@ final class RecapUi {
         return box;
     }
 
-    private static TextView wrap(TextView t) { t.setSingleLine(false); return t; }
+    static TextView wrap(TextView t) { t.setSingleLine(false); return t; }
 
     private static View first(Context c, String label, String value, int topDp) {
         LinearLayout r = new LinearLayout(c);
@@ -441,6 +443,7 @@ final class RecapUi {
         String ctx = m.getString(R.string.rc_recap_of, period(m, rep.period));
         android.graphics.Bitmap bg = look == null ? null : look.bitmap(m, 0, null, RecapArt.screenW(m));
         out.addView(summary(m, rep, bg, look));
+        if (RecapAltar.possible(rep)) out.addView(RecapAltar.entry(m, rep));
         ranks(m, out, rep, ctx);
         record(m, out, rep, d);
         taste(m, out, rep, reload);

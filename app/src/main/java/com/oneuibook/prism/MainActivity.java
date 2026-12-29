@@ -29,7 +29,7 @@ import java.util.Locale;
 import java.util.Random;
 
 public final class MainActivity extends Activity implements Dock.Listener, Header.Listener {
-    static final String VERSION = "v349";   // = "v" + versionCode (AndroidManifest.xml); bump_version.sh raises both
+    static final String VERSION = "v350";   // = "v" + versionCode (AndroidManifest.xml); bump_version.sh raises both
 
     FrameLayout root;
     Glass.Backdrop backdrop;
@@ -845,11 +845,27 @@ public final class MainActivity extends Activity implements Dock.Listener, Heade
         try { startActivityForResult(i, 78); } catch (Exception e) { Toast.makeText(this, R.string.action_failed, Toast.LENGTH_SHORT).show(); }
     }
 
+    private java.util.function.Consumer<Uri> imageCb;
+
+    /** Lets the listener pick one picture; {@code cb} hears it, and nothing when they go back. */
+    @SuppressWarnings("deprecation")
+    void pickImage(int code, java.util.function.Consumer<Uri> cb) {
+        imageCb = cb;
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+        try { startActivityForResult(i, code); } catch (Exception e) { Toast.makeText(this, R.string.action_failed, Toast.LENGTH_SHORT).show(); }
+    }
+
     @SuppressWarnings("deprecation")
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
         if (result != RESULT_OK || data == null || data.getData() == null) return;
         if (code == RecapBackup.REQ_IMPORT) { RecapBackup.onPicked(this, data.getData()); return; }
+        if (code == RecapAltar.REQUEST && imageCb != null) {
+            java.util.function.Consumer<Uri> cb = imageCb;
+            imageCb = null;
+            cb.accept(data.getData());
+            return;
+        }
         if (code == 78 && playlistCoverCb != null) {
             java.util.function.Consumer<Uri> cb = playlistCoverCb;
             playlistCoverCb = null;

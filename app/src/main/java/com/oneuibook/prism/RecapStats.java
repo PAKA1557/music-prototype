@@ -96,14 +96,17 @@ final class RecapStats {
         return new Period(SEASON, st, c.getTimeInMillis(), y, s);
     }
 
-    /** Promote the closing year from Dec 15 through Jan 15, in the same local time as the report. */
-    static Period featuredYear(long now) {
-        Calendar c = cal(now);
-        int m = c.get(Calendar.MONTH), day = c.get(Calendar.DAY_OF_MONTH);
-        if (m == Calendar.DECEMBER && day >= 15) return year(c.get(Calendar.YEAR));
-        if (m == Calendar.JANUARY && day <= 15) return year(c.get(Calendar.YEAR) - 1);
-        return null;
+    /**
+     * The Recap of the moment: spring, summer and fall have one of their own, and from December to the end of February it
+     * is the year's. There is no winter Recap beside it.
+     */
+    static Period mainPeriod(long now) {
+        Period p = seasonOf(now);
+        return p.sub == 1 ? year(p.year) : p;
     }
+
+    /** A winter of its own, as it was before the year's Recap took its place. */
+    static boolean oldWinter(Period p) { return p.kind == SEASON && p.sub == 1; }
 
     static boolean hasPlays(Data d, Period period) {
         for (int i = d.rows.size() - 1; i >= 0; i--) {
@@ -122,7 +125,10 @@ final class RecapStats {
         Calendar c = cal(now);
         switch (kind) {
             case MONTH: return month(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1);
-            case SEASON: return seasonOf(now);
+            case SEASON: {   // in winter the last season that has a Recap: the fall before it
+                Period p = seasonOf(now);
+                return p.sub == 1 ? season(p.year, 4) : p;
+            }
             case YEAR: return year(c.get(Calendar.YEAR));
             default: return all();
         }
@@ -289,6 +295,8 @@ final class RecapStats {
         long genreKnownMs;
         RecapPersonal.History history;
         RecapPersonal.Rivals rivals;
+        /** What only the drawn cards show. */
+        RecapExtra extra;
 
         float completionRate() { return exactEvents == 0 ? -1 : completedN / (float) exactEvents; }
         float skipRate() { return exactEvents == 0 ? -1 : skippedN / (float) exactEvents; }
@@ -610,6 +618,7 @@ final class RecapStats {
         milestones(rep, d, p);
         rep.genreMonths.putAll(monthGenre);
         RecapPersonal.fill(rep, d, artistMonth);
+        rep.extra = RecapExtra.of(rep, d);
         return rep;
     }
 
@@ -747,7 +756,7 @@ final class RecapStats {
         rep.milestones.add(m);
     }
 
-    /** Every period that has listening in it, newest first: months, seasons and years (for the archive). */
+    /** Every period that has listening in it, newest first: months, the three seasons with a Recap, and years (for the archive). */
     static List<Period> periodsWithListening(Data d, int kind) {
         LinkedHashMap<String, Period> seen = new LinkedHashMap<>();
         for (int i = d.rows.size() - 1; i >= 0; i--) {
@@ -756,7 +765,7 @@ final class RecapStats {
             Period p;
             Calendar c = cal(r.when);
             if (kind == MONTH) p = month(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1);
-            else if (kind == SEASON) p = seasonOf(r.when);
+            else if (kind == SEASON) { p = seasonOf(r.when); if (p.sub == 1) continue; }
             else p = year(c.get(Calendar.YEAR));
             seen.putIfAbsent(p.key(), p);
         }

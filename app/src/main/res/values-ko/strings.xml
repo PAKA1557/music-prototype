@@ -809,8 +809,6 @@
     <string name="rc_sample_note">샘플 기록으로만 보여요. 내 기록에는 남지 않아요.</string>
     <string name="rc_sample_year">연말</string>
     <string name="rc_sample">미리보기</string>
-    <string name="rc_featured_note">%1$d 연말 결산도 함께 보기</string>
-    <string name="rc_featured_year">%1$d 연말 결산</string>
     <string name="rc_year_so_far">오늘까지</string>
     <string name="rc_year_complete">1월~12월</string>
     <string name="rcs_peak_day">음악을 가장 오래 들은 날</string>
@@ -908,4 +906,29 @@
     <string name="rcr_prev_type">이전 기간의 유형</string>
     <string name="rcr_none">기록 없음</string>
     <!-- /recap cards -->
+    <!-- year-end recap -->
+    <string name="rc_year_name">%1$d 연말 리캡</string>
+    <string name="recap_card_note_year">한 해 동안 들은 음악</string>
+    <string name="rc_altar_title">아티스트 제단화</string>
+    <string name="rc_altar_entry">올해의 아티스트 아홉을 그림 한 장으로 만들어 스토리에 넣어요.</string>
+    <string name="rc_altar_have">이 그림이 연말 스토리에 나와요. 문이 열리고 9위부터 한 명씩 불이 켜져요.</string>
+    <string name="rc_altar_outdated">그림을 만든 뒤에 순위가 바뀌었어요. 지금 순위로 다시 만들기 전까지 스토리에는 다른 카드가 나와요.</string>
+    <string name="rc_altar_play">스토리 보기</string>
+    <string name="rc_altar_remove">그림 지우기</string>
+    <string name="rc_altar_step1">1. 그림 부탁하기</string>
+    <string name="rc_altar_step1_text">요청문과 견본 그림을 그림 그리는 AI 앱에 함께 보내세요. 요청문에는 지금 순위의 아홉 이름이 들어 있어요.</string>
+    <string name="rc_altar_copy">요청문 복사</string>
+    <string name="rc_altar_copied">요청문을 복사했어요</string>
+    <string name="rc_altar_send">견본 그림 보내기</string>
+    <string name="rc_altar_sent">견본 그림을 사진 › NowAndThen에 저장하고 요청문을 복사했어요</string>
+    <string name="rc_altar_step2">2. 완성된 그림 넣기</string>
+    <string name="rc_altar_step2_text">받은 그림을 저장한 뒤 여기서 골라 주세요. 칸이 조금 어긋나면 맞출 수 있어요.</string>
+    <string name="rc_altar_step2_ongoing">받은 그림을 저장한 뒤 여기서 골라 주세요. 칸이 조금 어긋나면 맞출 수 있어요. 아직 한 해가 끝나지 않아서 1~9위가 바뀌면 다시 만들어야 해요.</string>
+    <string name="rc_altar_pick">그림 고르기</string>
+    <string name="rc_altar_fit">칸에 맞추기</string>
+    <string name="rc_altar_fit_text">노란 틀에 인물 칸이 들어오게 맞춰 주세요. 한 손가락으로 옮기고 두 손가락으로 크기를 바꿔요.</string>
+    <string name="rc_altar_use">이 그림 쓰기</string>
+    <string name="rc_altar_reset">처음 위치로</string>
+    <string name="rc_altar_done">그림을 넣었어요. 연말 스토리에서 볼 수 있어요.</string>
+    <string name="rc_altar_request">첨부한 그림을 견본으로 삼아 새 그림을 한 장 그려 줘. 올해 내가 가장 많이 들은 아티스트 아홉 팀을 담은 중세 제단화 풍 삽화야.\n\n그대로 둘 것\n- 세로 그림, 1122×1402 (4:5)\n- 칸 아홉 개의 위치와 크기, 기둥, 테두리, 이름표 자리\n- 굵은 먹선, 양피지 질감, 초록·붉은색·겨자색·남색의 색감\n- 맨 아래 판의 글자 \"NowAndThen 아티스트 순위\"\n\n바꿀 것\n- 각 칸의 인물과 이름표. 이름표는 아래에 적은 글자를 그대로 써 줘.\n- 인물 주변의 장식은 그 아티스트의 음악에 어울리게.\n- 그룹이면 한두 명으로 표현해 줘.\n\n자리와 이름표\n- 가운데 왕좌: 1 %1$s\n- 왼쪽 위: 2 %2$s\n- 오른쪽 위: 3 %3$s\n- 가운데 위의 왼쪽: 4 %4$s\n- 가운데 위의 오른쪽: 5 %5$s\n- 왼쪽 가운데: 6 %6$s\n- 오른쪽 가운데: 7 %7$s\n- 왼쪽 아래: 8 %8$s\n- 오른쪽 아래: 9 %9$s\n\n사진처럼 그리지 말고 삽화로 그려 줘. 다른 글자는 넣지 마.</string>
 </resources>

@@ -4,7 +4,7 @@ import java.util.Calendar;
 
 /** The made-up listener of the design boards, as finished reports. Used only in preview and tests. */
 final class RecapSample {
-    static final long MIN = 60_000L, H = 60 * MIN;
+    static final long MIN = 60_000L, H = 60 * MIN, DAY = 24 * H;
 
     static long at(int y, int m, int d, int h) { Calendar c = Calendar.getInstance(); c.clear(); c.set(y, m - 1, d, h, 0); return c.getTimeInMillis(); }
 
@@ -46,6 +46,49 @@ final class RecapSample {
         r.age.age = 27; r.age.refYear = 2026; r.age.midYear = 2017; r.age.from = 2016; r.age.to = 2018; r.age.windowMs = r.totalMs / 3; r.age.known = 0.83f;
         for (int y = 2005; y <= 2026; y++) r.yearMs.put(y, (long) (r.totalMs * (y >= 2016 && y <= 2018 ? 0.11 : 0.03)));
         r.knownYearShare = 0.83f;
+        r.repeated = rank("푸른 오후", "여름잠", 42, 150 * MIN);
+        r.repeatedRun = 9;
+        r.hourMs[8] += r.totalMs / 40; r.hourMs[18] += r.totalMs / 50;
+        extra(r, back);
+    }
+
+    /** What only the drawn cards show, from the same made-up season. */
+    private static void extra(RecapStats.Report r, RecapStats.Rank back) {
+        RecapExtra x = r.extra = new RecapExtra();
+        x.until = r.period.end;
+        Object[][] lands = {{"KR", 2, 412}, {"JP", 8, 96}, {"GB", 32, 31}, {"BR", 80, 4}};
+        for (Object[] l : lands) {
+            RecapExtra.Country c = new RecapExtra.Country();
+            c.code = (String) l[0]; c.first = r.period.start + (int) l[1] * DAY + 9 * H; c.plays = (int) l[2]; c.ms = c.plays * 3 * MIN;
+            x.countries.add(c);
+        }
+        x.again = back;
+        x.againBack = r.period.start + 72 * DAY + 20 * H;
+        x.againOut = x.againBack - 121 * DAY;
+        for (int d : new int[]{14, 8}) { long at = RecapStats.dayOf(x.againOut - d * DAY); x.againRuns.add(new long[]{at, at + (d == 8 ? DAY : 0)}); }
+        x.dayTop = rank("푸른 오후", "여름잠", 9, 34 * MIN);
+        x.dayLast = row("오후의 눈", "유월", r.topDay + 23 * H);
+        x.skipped = rank("모래성", "은파", 0, 0);
+        x.skips = 14;
+        x.once = row("밤의 정류장", "하루나기", r.period.start + 33 * DAY + 4 * H + 44 * MIN);
+    }
+
+    /** From the third place on: names for the rankings, and one album. */
+    private static void more(RecapStats.Report r, String album) {
+        String[] who = {"여름잠", "소요", "은파", "유월", "해질녘", "하루나기", "모래", "종이배", "새벽달", "너머"};
+        for (String w : who) {
+            boolean in = false;
+            for (RecapStats.Rank a : r.topArtists) in |= a.name.equals(w);
+            if (!in) r.topArtists.add(rank(w, null, 60, r.topArtists.get(r.topArtists.size() - 1).ms * 9 / 10));
+        }
+        r.topArtists.get(0).prevRank = 1;
+        String[][] songs = {{"낮은 파도", "은파"}, {"오후의 눈", "유월"}, {"너머", "모래"}};
+        for (String[] q : songs) {
+            boolean in = false;
+            for (RecapStats.Rank t : r.topTracks) in |= t.name.equals(q[0]);
+            if (!in) r.topTracks.add(rank(q[0], q[1], r.topTracks.get(r.topTracks.size() - 1).plays - 5, 80 * MIN));
+        }
+        r.topAlbums.add(rank(album, "여름잠", 96, 9 * H + 24 * MIN));
     }
 
     static RecapStats.Report winter() { return season(1, 7512); }
@@ -67,6 +110,7 @@ final class RecapSample {
         r.topArtists.add(rank("은파", null, 90, 6 * H));
         r.firstPlay = row("새벽 산책", "소요", r.period.start + 9 * H);
         r.lastPlay = row("오후의 눈", "유월", r.period.end - 9 * H);
+        more(r, new String[]{"하얀 밤", "봄의 안부", "여름의 끝", "낙엽 편지"}[s - 1]);
         return r;
     }
 
@@ -111,6 +155,7 @@ final class RecapSample {
         for (int i = 0; i <= 12; i++) { v.sumA[i] = Math.round(a[i] * 60) * MIN; v.sumB[i] = Math.round(b[i] * 60) * MIN; }
         v.leadChanges = 2;
         r.rivals = v;
+        more(r, "여름의 끝");
         return r;
     }
 }

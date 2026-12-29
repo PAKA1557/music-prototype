@@ -32,29 +32,7 @@ import static org.junit.Assert.*;
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @LooperMode(LooperMode.Mode.PAUSED)
 public class RecapPreviewTest {
-    @Test public void calendarYearDoesNotFollowWinter() {
-        long dec15 = RecapStats.month(2026, 12).start + 14 * 86400000L;
-        long jan1 = RecapStats.year(2027).start;
-        long jan16 = jan1 + 15 * 86400000L;
-        assertNull(RecapStats.featuredYear(dec15 - 1));
-        for (long t : new long[]{dec15, jan1 - 1, jan1, jan16 - 1}) {
-            RecapStats.Period p = RecapStats.featuredYear(t);
-            assertEquals(RecapStats.year(2026).key(), p.key());
-            assertEquals(t >= jan1, RecapIds.issues(p, t));
-            assertTrue(p.contains(jan1 - 1));
-            assertFalse(p.contains(jan1));
-            assertTrue(RecapStats.seasonOf(t).contains(jan1));
-        }
-        assertNull(RecapStats.featuredYear(jan16));
-        RecapStats.Data data = new RecapStats.Data();
-        RecapStats.Row row = new RecapStats.Row();
-        row.when = jan1;
-        row.plays = 1;
-        row.exact = true; row.ms = 90_000; row.len = 150_000;
-        data.rows.add(row);
-        assertFalse(RecapStats.hasPlays(data, RecapStats.featuredYear(jan1)));
-        assertTrue(RecapStats.hasPlays(data, RecapStats.seasonOf(jan1)));
-    }
+    @org.junit.After public void drawn() { RecapWeb.enabled = true; }
 
     private static void idle(int ms) {
         for (int i = 0; i < ms; i += 16) Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16));
@@ -90,26 +68,15 @@ public class RecapPreviewTest {
         RecapStats.invalidate();
         a.onTab(2, false);
         settle();
-        RecapStats.Period year = RecapStats.featuredYear(now);
-        if (year != null) {
-            assertNotNull(find(a.currentPage().content, a.getString(R.string.rc_featured_note, year.year)));
-        } else {
-            assertNotNull(find(a.currentPage().content, a.getString(R.string.recap_card_note)));
-        }
+        RecapStats.Period main = RecapStats.mainPeriod(now);
+        boolean year = main.kind == RecapStats.YEAR;
+        assertNotNull(find(a.currentPage().content, a.getString(year ? R.string.recap_card_note_year : R.string.recap_card_note)));
         Pages.RecapPage page = new Pages.RecapPage(a, 1);
         a.push(page);
         settle();
-        if (year != null) {
-            assertTrue(find(page.content, a.getString(R.string.rc_featured_year, year.year)).performClick());
-            settle();
-            assertEquals(RecapUi.name(a, year), page.title);
-            assertNotNull(find(page.content, RecapUi.period(a, year) + " · " + a.getString(year.isCurrent(now) ? R.string.rc_year_so_far : R.string.rc_year_complete)));
-            shot(a.root, "year_report");
-            RecapStats.Period winter = RecapStats.seasonOf(now);
-            assertTrue(find(page.content, RecapUi.period(a, winter)).performClick());
-            settle();
-            assertEquals(RecapUi.name(a, winter), page.title);
-        }
+        assertEquals(RecapUi.name(a, main), page.title);
+        if (year) assertNotNull(find(page.content, RecapUi.period(a, main) + " · " + a.getString(main.isCurrent(now) ? R.string.rc_year_so_far : R.string.rc_year_complete)));
+        shot(a.root, "main_report");
     }
 
     private static void settle() throws Exception {
@@ -117,6 +84,7 @@ public class RecapPreviewTest {
     }
 
     @Test public void sampleStoriesWithEmptyHistory() throws Exception {
+        RecapWeb.enabled = false;   // the painted cards
         java.util.Locale.setDefault(java.util.Locale.KOREA);
         RuntimeEnvironment.setQualifiers("ko-rKR-w360dp-h800dp-xhdpi");
         MainActivity a = Robolectric.buildActivity(MainActivity.class, new Intent(Intent.ACTION_MAIN)).setup().visible().get();
@@ -138,8 +106,8 @@ public class RecapPreviewTest {
         finish.setAccessible(true);
         int playlistCount = UnifiedPlaylist.list(a).size();
         Player.Track before = Player.track;
-        for (int i = 0; i < 5; i++) {
-            String label = i < 4 ? a.getResources().getStringArray(R.array.rc_seasons)[i] : a.getString(R.string.rc_sample_year);
+        for (int i = 0; i < 4; i++) {
+            String label = i < 3 ? a.getResources().getStringArray(R.array.rc_seasons)[i + 1] : a.getString(R.string.rc_sample_year);
             View button = find(page.content, label);
             assertTrue(label, button.isShown() && button.performClick());
             RecapStory s = null;
@@ -152,7 +120,7 @@ public class RecapPreviewTest {
             }
             assertNotNull(label, s);
             int count = ((List<?>) pages.get(s)).size();
-            assertEquals(i == 4 ? 14 : 11, count);
+            assertEquals(i == 3 ? 14 : 11, count);
             for (int j = 0; j < count - 1; j++) {
                 if (j > 0) go.invoke(s, j);
                 idle(150);

@@ -3203,7 +3203,7 @@ final class Pages {
         private int kind = RecapStats.SEASON;
         private RecapStats.Period sel;
         private LinearLayout periodRow;
-        /** The period pickers are folded away: only this season's Recap shows, until "more periods" is tapped. */
+        /** The period pickers are folded away: only the Recap of the moment shows, until "more periods" is tapped. */
         private boolean expanded;
 
         RecapPage(MainActivity m, boolean localFirst) {
@@ -3223,7 +3223,7 @@ final class Pages {
             fixed = p;
             kind = p.kind;
             sel = p;
-            expanded = !p.key().equals(RecapStats.current(RecapStats.SEASON, System.currentTimeMillis()).key());
+            expanded = !p.key().equals(RecapStats.mainPeriod(System.currentTimeMillis()).key());
         }
 
         /** The period the page was opened for: the pickers start there. */
@@ -3259,7 +3259,7 @@ final class Pages {
                 pChips.set(periodIdx, false);
                 content.addView(pChips, pl);
             } else {
-                // folded: just this season's Recap; unfolded: month / season / year / all time, then which one
+                // folded: just the Recap of the moment (this season's, in winter the year's); unfolded: month / season / year / all time, then which one
                 TextView fold = Ui.text(m, m.getString(expanded ? R.string.rc_fewer_periods : R.string.rc_more_periods) + (expanded ? "  ⌃" : "  ⌄"),
                         13.5f, Ui.semibold, Ui.ACCENT);
                 fold.setPadding(Ui.dp(14), Ui.dp(7), Ui.dp(14), Ui.dp(7));
@@ -3267,7 +3267,7 @@ final class Pages {
                 Ui.press(fold, 0.95f);
                 fold.setOnClickListener(v -> {
                     expanded = !expanded;
-                    if (!expanded) { kind = RecapStats.SEASON; sel = null; }
+                    if (!expanded) sel = null;
                     rebuild();
                 });
                 LinearLayout controls = new LinearLayout(m);
@@ -3292,7 +3292,7 @@ final class Pages {
                     periodRow = new LinearLayout(m);
                     periodRow.setOrientation(LinearLayout.VERTICAL);
                     content.addView(periodRow, Widgets.MW);
-                } else { kind = RecapStats.SEASON; sel = null; }
+                } else { kind = RecapStats.mainPeriod(System.currentTimeMillis()).kind; sel = null; }
             }
             body = new LinearLayout(m);
             body.setOrientation(LinearLayout.VERTICAL);
@@ -3327,22 +3327,22 @@ final class Pages {
                     RecapStats.Data d = RecapStats.load(m);
                     long now = System.currentTimeMillis();
                     List<RecapStats.Period> list = new ArrayList<>();
-                    if (k != RecapStats.ALL) {
+                    if (folded) {
+                        // nothing heard yet: the newest one that has music
+                        RecapStats.Period main = RecapStats.mainPeriod(now);
+                        list.add(main);
+                        for (int any : new int[]{RecapStats.SEASON, RecapStats.YEAR})
+                            for (RecapStats.Period p : RecapStats.periodsWithListening(d, any)) if (!p.key().equals(main.key())) list.add(p);
+                    } else if (k != RecapStats.ALL) {
                         RecapStats.Period cur = RecapStats.current(k, now);
                         list.add(cur);
                         for (RecapStats.Period p : RecapStats.periodsWithListening(d, k)) if (!p.key().equals(cur.key())) list.add(p);
                     } else list.add(RecapStats.all());
+                    // a winter kept from before the year's Recap took its place, opened from its listener ID
+                    if (want != null && RecapStats.oldWinter(want)) list.add(want);
                     RecapStats.Period show = list.get(0);
                     if (want != null) for (RecapStats.Period p : list) if (p.key().equals(want.key())) show = p;
-                    RecapStats.Period year = RecapStats.featuredYear(now);
-                    boolean promote = folded && year != null && RecapStats.hasPlays(d, year);
-                    // Avoid landing on an unrelated autumn when only the annual tab has music.
-                    if (want == null && promote && !RecapStats.hasPlays(d, show)) {
-                        show = year;
-                    } else if (want == null && list.size() > 1) {
-                        RecapStats.Report first = RecapStats.compute(d, show);
-                        if (first.empty()) show = list.get(1);
-                    }
+                    if (want == null && list.size() > 1 && RecapStats.compute(d, show).empty()) show = list.get(1);
                     final RecapStats.Period shown = show;
                     final RecapStats.Report rep = RecapStats.compute(d, shown);
                     final int idsGot = RecapIds.collected(RecapIds.sync(m, d));
@@ -3369,22 +3369,6 @@ final class Pages {
                             periodRow.addView(pc, l);
                         }
                         body.removeAllViews();
-                        if (promote) {
-                            RecapStats.Period winter = RecapStats.seasonOf(now);
-                            LinearLayout tabs = new LinearLayout(m);
-                            tabs.setPadding(Ui.dp(16), 0, Ui.dp(16), Ui.dp(10));
-                            for (RecapStats.Period p : new RecapStats.Period[]{winter, year}) {
-                                boolean annual = p.kind == RecapStats.YEAR;
-                                String label = annual ? m.getString(R.string.rc_featured_year, p.year) : RecapUi.period(m, p);
-                                if (annual) tabs.addView(new View(m), new LinearLayout.LayoutParams(Ui.dp(6), 1));
-                                tabs.addView(segPill(m, label, shown.key().equals(p.key()), v -> {
-                                    kind = p.kind;
-                                    sel = p;
-                                    load();
-                                }), new LinearLayout.LayoutParams(0, Ui.dp(42), 1f));
-                            }
-                            body.addView(tabs, Widgets.MW);
-                        }
                         if (rep.empty()) {
                             body.addView(RecapIds.entryRow(m, idsGot));
                             body.addView(Widgets.messageCard(m, Icons.RECAP, m.getString(R.string.rc_empty), null, null));

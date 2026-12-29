@@ -18,10 +18,10 @@ final class RecapPreview {
         row.setPadding(0, Ui.dp(10), 0, 0);
         box.addView(row, Widgets.MW);
         String[] seasons = m.getResources().getStringArray(R.array.rc_seasons);
-        int[] minutes = {7512, 8742, 9385, 8026};
-        for (int i = 0; i < 5; i++) {
-            boolean annual = i == 4;
-            int sub = 1 + (i + 1) % 4;
+        int[] minutes = {0, 8742, 9385, 8026};
+        for (int i = 0; i < 4; i++) {   // spring, summer, fall and the year's end
+            boolean annual = i == 3;
+            int sub = annual ? 1 : i + 2;
             TextView button = Ui.text(m, annual ? m.getString(R.string.rc_sample_year) : seasons[sub - 1],
                     14, Ui.bold, annual ? 0xFFFFE5A4 : Ui.text());
             button.setGravity(Gravity.CENTER);

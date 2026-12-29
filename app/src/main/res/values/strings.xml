@@ -809,8 +809,6 @@
     <string name="rc_sample_note">Sample plays only. Your history stays unchanged.</string>
     <string name="rc_sample_year">Year</string>
     <string name="rc_sample">Preview</string>
-    <string name="rc_featured_note">Also available · %1$d in review</string>
-    <string name="rc_featured_year">%1$d in review</string>
     <string name="rc_year_so_far">So far</string>
     <string name="rc_year_complete">Jan–Dec</string>
     <string name="rcs_peak_day">Your biggest listening day</string>
@@ -908,4 +906,29 @@
     <string name="rcr_prev_type">Type of the period before</string>
     <string name="rcr_none">No records</string>
     <!-- /recap cards -->
+    <!-- year-end recap -->
+    <string name="rc_year_name">%1$d Year-end Recap</string>
+    <string name="recap_card_note_year">Music you played this year</string>
+    <string name="rc_altar_title">Artist altarpiece</string>
+    <string name="rc_altar_entry">Turn your nine artists of the year into one picture for the story.</string>
+    <string name="rc_altar_have">This picture is in your year-end story. The doors open and the nine light up one by one.</string>
+    <string name="rc_altar_outdated">Your ranking changed after this picture was made. The story shows another card until you make a new one.</string>
+    <string name="rc_altar_play">Play story</string>
+    <string name="rc_altar_remove">Remove picture</string>
+    <string name="rc_altar_step1">1. Ask for the picture</string>
+    <string name="rc_altar_step1_text">Send the request and the sample picture to an AI app that makes images. The request already has your nine names.</string>
+    <string name="rc_altar_copy">Copy request</string>
+    <string name="rc_altar_copied">Request copied</string>
+    <string name="rc_altar_send">Send sample</string>
+    <string name="rc_altar_sent">Sample saved to Pictures/NowAndThen, request copied</string>
+    <string name="rc_altar_step2">2. Add the finished picture</string>
+    <string name="rc_altar_step2_text">Save the picture you get, then choose it here. If the panels are a little off, you can line them up.</string>
+    <string name="rc_altar_step2_ongoing">Save the picture you get, then choose it here. If the panels are a little off, you can line them up. The year is still running, so you will need a new one if your top nine change.</string>
+    <string name="rc_altar_pick">Choose picture</string>
+    <string name="rc_altar_fit">Line up the panels</string>
+    <string name="rc_altar_fit_text">Place each figure inside its yellow frame. Move with one finger, resize with two.</string>
+    <string name="rc_altar_use">Use picture</string>
+    <string name="rc_altar_reset">Start over</string>
+    <string name="rc_altar_done">Picture added. You will see it in the year-end story.</string>
+    <string name="rc_altar_request">Use the attached picture as the sample and make one new picture: an illustration in the style of a medieval altarpiece with the nine artists I played most this year.\n\nKeep\n- Portrait format, 1122×1402 (4:5)\n- The place and size of the nine panels, the columns, the border and the name plates\n- Bold ink outlines, parchment texture, and the green, red, mustard and navy colours\n- The words on the bottom plate: \"NowAndThen 아티스트 순위\"\n\nChange\n- The figure and the name plate in each panel. Write the plates exactly as below.\n- The ornaments around each figure, to suit that artist\'s music.\n- Show a group as one or two people.\n\nPanels and name plates\n- Throne in the centre: 1 %1$s\n- Top left: 2 %2$s\n- Top right: 3 %3$s\n- Top centre, left: 4 %4$s\n- Top centre, right: 5 %5$s\n- Middle left: 6 %6$s\n- Middle right: 7 %7$s\n- Bottom left: 8 %8$s\n- Bottom right: 9 %9$s\n\nDraw it as an illustration, not like a photo. Add no other text.</string>
 </resources>

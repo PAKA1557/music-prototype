@@ -62,6 +62,8 @@ final class RecapStory extends FrameLayout {
         boolean darkInk;
         /** An illustrated card that fills the screen and moves with the page's clock (season and year stories). */
         RecapScenes.Scene scene;
+        /** The place among {@link #web}'s cards of a card drawn there, or -1. */
+        int web = -1;
     }
 
     /** The current page is waiting for an answer: the timer holds at half way. */
@@ -84,6 +86,15 @@ final class RecapStory extends FrameLayout {
     /** How long a card may wait for its picture before its time begins anyway. */
     private static final long PICTURE_MS = 4000;
     private long shownAt;
+    /** Plays the drawn cards (null: this story uses the painted ones). */
+    private RecapWeb web;
+    /** The page can show cards; the current card is on; it goes on only when the listener is done with it. */
+    private boolean webLoaded, webReady, webWaits;
+    private float webAt;
+    /** What the drawn card says, for a screen reader. */
+    private final View webSpoken;
+    /** Without a sign of life for this long the painted cards take over. */
+    private static final long WEB_MS = 8000;
     /** The story was left with its last page (true) or on the way (closed); either happens once. */
     private boolean finished, closed;
 
@@ -94,12 +105,19 @@ final class RecapStory extends FrameLayout {
                 long len = pages.get(index).ms, now = System.currentTimeMillis();
                 if (holding) pageStart = Math.max(pageStart, now - len / 2);
                 if (card != null && !card.ready() && now - shownAt < PICTURE_MS) pageStart = now;
-                float f = (now - pageStart) / (float) len;
-                progress.set(index, Math.min(1f, f));
-                if (card != null) card.at(Math.min(len, now - pageStart));
-                if (f >= 1f) {
-                    if (index < pages.size() - 1) go(index + 1);
-                    else if (cards) finish();
+                boolean drawn = pages.get(index).web >= 0;
+                if (drawn && !webReady) {
+                    pageStart = now;
+                    if (!webLoaded) { if (now - shownAt > WEB_MS) paintedCards(); }
+                    else if (now - shownAt > PICTURE_MS) next();
+                } else if (drawn && webWaits) {
+                    pageStart = now;
+                    progress.set(index, Math.min(1f, webAt));
+                } else {
+                    float f = (now - pageStart) / (float) len;
+                    progress.set(index, Math.min(1f, f));
+                    if (card != null) card.at(Math.min(len, now - pageStart));
+                    if (f >= 1f && (cards || index < pages.size() - 1)) next();
                 }
             }
             postDelayed(this, 16);
@@ -155,11 +173,17 @@ final class RecapStory extends FrameLayout {
         this.cards = RecapCards.has(rep.period);
         setClickable(true);
         setBackgroundColor(0xFF0B0B10);
+        webSpoken = new View(m);
         buildPages();
         aura = new RecapAura(m);
         addView(aura, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         backdrop = new RecapThemes.Backdrop(m);
         addView(backdrop, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (web != null) {
+            addView(web.view, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER_HORIZONTAL));
+            webSpoken.setVisibility(GONE);
+            addView(webSpoken, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
         stage = new FrameLayout(m);
         addView(stage, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         progress = new Progress(m, pages.size());
@@ -253,6 +277,7 @@ final class RecapStory extends FrameLayout {
 
     private void leave() {
         removeCallbacks(ticker);
+        if (web != null) web.hold(true);
         m.storyStatus(null);
         animate().alpha(0f).scaleX(0.96f).scaleY(0.96f).setDuration(220).withEndAction(() -> {
             ViewGroup p = (ViewGroup) getParent();
@@ -264,6 +289,18 @@ final class RecapStory extends FrameLayout {
         super.onDetachedFromWindow();
         removeCallbacks(ticker);
         for (Page p : pages) if (p.scene != null) p.scene.release();
+        if (web != null) { web.close(); web = null; }
+    }
+
+    /** On a wide screen the drawn cards keep a phone's proportions in the middle, like the painted ones. */
+    @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+        super.onSizeChanged(w, h, ow, oh);
+        if (web == null || w <= 0 || h <= 0) return;
+        int cw = Math.round(RecapScenes.SceneView.cardWidth(w, h));
+        ViewGroup.LayoutParams l = web.view.getLayoutParams();
+        if (l.width == cw) return;
+        l.width = cw;
+        post(() -> { if (web != null) web.view.requestLayout(); });
     }
 
     /** The story waits while the app is in the background. */
@@ -277,7 +314,41 @@ final class RecapStory extends FrameLayout {
     private float downX, downY;
     private long downAt;
 
+    /** A finger on a card that waits for the listener belongs to the card first; what it has no use for turns the page. */
+    private boolean played(MotionEvent e) {
+        int act = e.getActionMasked();
+        if (act == MotionEvent.ACTION_DOWN) handed = index >= 0 && pages.get(index).web >= 0 && webReady && webWaits;
+        if (!handed || web == null) return false;
+        float x = e.getX(), y = e.getY();
+        if (act == MotionEvent.ACTION_DOWN) { downX = x; downY = y; downAt = System.currentTimeMillis(); web.touch(0, x, y, null); }
+        else if (act == MotionEvent.ACTION_MOVE) web.touch(1, x, y, null);
+        else if (act == MotionEvent.ACTION_CANCEL) web.touch(3, x, y, null);
+        else if (act == MotionEvent.ACTION_UP) {
+            final int at = index;
+            final boolean tap = System.currentTimeMillis() - downAt < 300 && Math.hypot(x - downX, y - downY) < Ui.dp(16);
+            web.touch(2, x, y, used -> { if (!used && tap && index == at) turn(downX); });
+        }
+        return true;
+    }
+
+    private boolean handed;
+
+    /** A short tap: the left third goes back, the rest goes on. */
+    private void turn(float x) {
+        if (x < getWidth() / 3f) go(Math.max(0, index - 1));
+        else if (index < pages.size() - 1) go(index + 1);
+        else if (cards) finish();
+        else close();
+    }
+
+    /** This page is over. */
+    private void next() {
+        if (index < pages.size() - 1) go(index + 1);
+        else if (cards) finish();
+    }
+
     @Override public boolean onTouchEvent(MotionEvent e) {
+        if (played(e)) return true;
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downX = e.getX();
@@ -299,12 +370,7 @@ final class RecapStory extends FrameLayout {
                         return true;
                     }
                 }
-                if (System.currentTimeMillis() - downAt < 300) {
-                    if (downX < getWidth() / 3f) go(Math.max(0, index - 1));
-                    else if (index < pages.size() - 1) go(index + 1);
-                    else if (cards) finish();
-                    else close();
-                }
+                if (System.currentTimeMillis() - downAt < 300) turn(downX);
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 touching = false;
@@ -327,7 +393,8 @@ final class RecapStory extends FrameLayout {
         if (p == paused) return;
         paused = p;
         if (p) pausedAt = System.currentTimeMillis();
-        else pageStart += System.currentTimeMillis() - pausedAt;
+        else { long d = System.currentTimeMillis() - pausedAt; pageStart += d; shownAt += d; }
+        if (web != null && webReady && pages.get(index).web >= 0) web.hold(p);
     }
 
     private void go(int i) {
@@ -340,6 +407,15 @@ final class RecapStory extends FrameLayout {
         Page pg = pages.get(i);
         holding = pg.waits;
         View old0 = stage.getChildCount() > 0 ? stage.getChildAt(stage.getChildCount() - 1) : null;
+        webReady = webWaits = false;
+        if (pg.web >= 0) { showDrawn(i); return; }
+        if (web != null) {
+            // the drawn card lies still under the painted one, or fades with the room that opens behind it
+            final int here = i;
+            webSpoken.setVisibility(GONE);
+            web.view.animate().cancel();
+            web.view.animate().alpha(pg.scene != null ? 0.99f : 0f).setDuration(pg.scene != null ? 340 : 700).withEndAction(() -> { if (web != null && index == here) { web.view.setAlpha(0f); web.away(); ahead(); } }).start();
+        }
         if (pg.scene != null) { showCard(i, old0); return; }
         card = null;
         if (cards) { closeBtn.setTextColor(0xFFFFFFFF); closeBtn.setShadowLayer(0, 0, 0, 0); }
@@ -415,9 +491,8 @@ final class RecapStory extends FrameLayout {
         }
     }
 
-    /** Shows an illustrated card over the whole screen, and gets the next one's picture ready. */
-    private void showCard(int i, View old) {
-        RecapScenes.Scene s = pages.get(i).scene;
+    /** The header's place on a card that fills the screen. */
+    private void cardHeader() {
         android.view.WindowInsets wi = getRootWindowInsets();
         if (wi != null) {
             topInset = Math.max(topInset, wi.getSystemWindowInsetTop() + Ui.dp(10));
@@ -425,6 +500,124 @@ final class RecapStory extends FrameLayout {
         }
         for (View v : new View[]{brand, themeBtn, closeBtn}) { ((LayoutParams) v.getLayoutParams()).topMargin = topInset + Ui.dp(6); v.requestLayout(); }
         backdrop.show(null, true);
+        // one look from the first card to the last
+        themeBtn.animate().cancel();
+        themeBtn.setAlpha(0f);
+        themeBtn.setClickable(false);
+    }
+
+    // ------------------------------------------------------------------ the drawn cards (RecapWeb)
+
+    /** Asks for a drawn card; what is on now stays until the card is there. */
+    private void showDrawn(int i) {
+        card = null;
+        cardHeader();
+        webAt = 0;
+        if (webLoaded) web.go(pages.get(i).web, i + 1 < pages.size() ? pages.get(i + 1).web : -1);
+    }
+
+    /** The next drawn card is made while a page of the story's own is on. */
+    private void ahead() {
+        if (web != null && webLoaded && index >= 0 && pages.get(index).web < 0 && index + 1 < pages.size() && pages.get(index + 1).web >= 0) web.ahead(pages.get(index + 1).web);
+    }
+
+    private final RecapWeb.Host drawn = new RecapWeb.Host() {
+        private boolean on(int i) { return web != null && !finished && !closed && index >= 0 && pages.get(index).web == i; }
+
+        @Override public void loaded() {
+            webLoaded = true;
+            if (finished || closed || index < 0) return;
+            if (pages.get(index).web >= 0) showDrawn(index); else ahead();
+        }
+
+        @Override public void ready(int i, int ink, long ms, String spoken) {
+            if (!on(i)) return;
+            webReady = true;
+            webWaits = ms <= 0;
+            if (ms > 0) pages.get(index).ms = ms;
+            pageStart = System.currentTimeMillis();
+            if (paused) { pausedAt = pageStart; web.hold(true); }
+            progress.setInk(ink);
+            brandName.setTextColor(ink);
+            brandLogo.setColorFilter(ink);
+            closeBtn.setTextColor(ink);
+            closeBtn.setShadowLayer(0, 0, 0, 0);
+            m.storyStatus(android.graphics.Color.luminance(ink) < 0.4f);
+            brand.animate().alpha(0.73f).setDuration(200).start();
+            web.view.animate().cancel();
+            web.view.setAlpha(1f);
+            webSpoken.setContentDescription(spoken);
+            webSpoken.setVisibility(VISIBLE);
+            for (int k = stage.getChildCount() - 1; k >= 0; k--) {
+                View old = stage.getChildAt(k);
+                old.animate().cancel();
+                old.animate().alpha(0f).setStartDelay(0).setDuration(findHole(old) != null ? 700 : 320).withEndAction(() -> stage.removeView(old)).start();
+            }
+        }
+
+        @Override public void at(int i, float u) { if (on(i)) webAt = u; }
+
+        @Override public void done(int i) { if (on(i)) next(); }
+
+        @Override public void failed(int i) { if (on(i)) next(); }
+
+        @Override public void lost() { if (!finished && !closed) paintedCards(); }
+    };
+
+    /** No working web view after all: the same report with the painted cards, from the start. */
+    private void paintedCards() {
+        if (web != null) { web.close(); web = null; }
+        painted = true;
+        webReady = webWaits = webLoaded = false;
+        webSpoken.setVisibility(GONE);
+        for (Page p : pages) if (p.scene != null) p.scene.release();
+        pages.clear();
+        buildPages();
+        progress.count(pages.size());
+        index = -1;
+        go(0);
+    }
+
+    private boolean painted;
+
+    /** The story as {@link RecapDeck} draws it: a painted first scene where the season keeps its own, the listener ID, and drawn cards for the rest. */
+    private boolean buildDrawn(RecapStats.Report r) {
+        int s = RecapDeck.season(r.period);
+        if (painted || s < 0 || r.extra == null) return false;
+        java.io.File altar = preview || s != RecapDeck.YEAR ? null : RecapAltar.picture(m, r);
+        boolean sample = preview && s == RecapDeck.YEAR;
+        java.util.Set<String> has = RecapExtra.cards(r, sample || altar != null);
+        List<RecapDeck.Card> deck = RecapDeck.draw(s, has, r.peakHour(), seed(r.period)), drawnCards = new ArrayList<>();
+        for (RecapDeck.Card d : deck) if (!ownPage(d)) drawnCards.add(d);
+        android.view.WindowInsets wi = m.getWindow().getDecorView().getRootWindowInsets();
+        float safe = (wi == null ? 0 : wi.getSystemWindowInsetTop()) / getResources().getDisplayMetrics().density;
+        web = RecapWeb.create(m, r, has, drawnCards, altar, sample, safe, drawn);
+        if (web == null) return false;
+        int at = 0;
+        for (RecapDeck.Card d : deck) {
+            if (d.k.equals("id")) { addIdPage(r); continue; }
+            Page p = new Page();
+            if (ownPage(d)) { p.scene = RecapCards.opening(m, r); p.ms = p.scene.ms; }
+            else p.web = at++;
+            pages.add(p);
+        }
+        return true;
+    }
+
+    private static boolean ownPage(RecapDeck.Card d) { return d.k.equals("id") || (d.k.equals("open") && d.look == 0 && d.s != RecapDeck.SUMMER); }
+
+    /** Another number each time the same period is played, so that its story comes out differently. */
+    private int seed(RecapStats.Period p) {
+        String k = "recap_seen_" + (preview ? "sample_" : "") + p.key();
+        int n = MainActivity.prefs(m).getInt(k, 0) + 1;
+        MainActivity.prefs(m).edit().putInt(k, n).apply();
+        return Math.floorMod(p.key().hashCode(), 9973) + n * 7;
+    }
+
+    /** Shows an illustrated card over the whole screen, and gets the next one's picture ready. */
+    private void showCard(int i, View old) {
+        RecapScenes.Scene s = pages.get(i).scene;
+        cardHeader();
         progress.setInk(s.ink);
         brandName.setTextColor(s.ink);
         brandLogo.setColorFilter(s.ink);
@@ -433,10 +626,6 @@ final class RecapStory extends FrameLayout {
         if (s.closeInk != s.ink) closeBtn.setShadowLayer(Ui.dpf(5), 0, 0, 0xE6FFF6D9); else closeBtn.setShadowLayer(0, 0, 0, 0);
         m.storyStatus(s.ink != 0xFFFFFFFF);
         brand.animate().alpha(s.ownMark ? 0f : 0.73f).setDuration(200).start();
-        // one look from the first card to the last
-        themeBtn.animate().cancel();
-        themeBtn.setAlpha(0f);
-        themeBtn.setClickable(false);
         int w = getWidth() > 0 ? getWidth() : Ui.screenW, h = getHeight() > 0 ? getHeight() : Ui.screenH;
         float top = topInset + Ui.dp(50), bottom = bottomInset;
         if (!s.ready()) RecapScenes.SceneView.size(s, w, h, top, bottom);
@@ -857,6 +1046,7 @@ final class RecapStory extends FrameLayout {
     private void buildPages() {
         final RecapStats.Report r = rep;
         if (cards) {
+            if (buildDrawn(r)) return;
             for (RecapScenes.Scene s : RecapCards.deck(m, r)) {
                 Page p = new Page();
                 p.scene = s;
@@ -2582,9 +2772,11 @@ final class RecapStory extends FrameLayout {
 
     /** Segmented progress along the top. */
     static final class Progress extends View {
-        private final float[] f;
+        private float[] f;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private boolean darkInk;
+
+        void count(int n) { f = new float[n]; invalidate(); }
         private int ink;
 
         /** One colour of a card's own for the bars. */

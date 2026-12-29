@@ -800,8 +800,6 @@
     <string name="rc_sample_note">サンプルの記録です。履歴には残りません。</string>
     <string name="rc_sample_year">年間</string>
     <string name="rc_sample">プレビュー</string>
-    <string name="rc_featured_note">%1$d年のまとめも見る</string>
-    <string name="rc_featured_year">%1$d年のまとめ</string>
     <string name="rc_year_so_far">今日まで</string>
     <string name="rc_year_complete">1月〜12月</string>
     <string name="rcs_peak_day">いちばん長く音楽を聴いた日</string>
@@ -899,4 +897,29 @@
     <string name="rcr_prev_type">前の期間のタイプ</string>
     <string name="rcr_none">記録なし</string>
     <!-- /recap cards -->
+    <!-- year-end recap -->
+    <string name="rc_year_name">%1$d年 年末リキャップ</string>
+    <string name="recap_card_note_year">この一年に聴いた音楽</string>
+    <string name="rc_altar_title">アーティストの祭壇画</string>
+    <string name="rc_altar_entry">今年のアーティスト9組を1枚の絵にして、ストーリーに入れます。</string>
+    <string name="rc_altar_have">この絵が年末のストーリーに出ます。扉が開き、9位から一人ずつ灯ります。</string>
+    <string name="rc_altar_outdated">絵を作った後に順位が変わりました。今の順位で作り直すまで、ストーリーには別のカードが出ます。</string>
+    <string name="rc_altar_play">ストーリーを見る</string>
+    <string name="rc_altar_remove">絵を削除</string>
+    <string name="rc_altar_step1">1. 絵を頼む</string>
+    <string name="rc_altar_step1_text">依頼文と見本の絵を、画像を作るAIアプリに一緒に送ってください。依頼文には今の順位の9つの名前が入っています。</string>
+    <string name="rc_altar_copy">依頼文をコピー</string>
+    <string name="rc_altar_copied">依頼文をコピーしました</string>
+    <string name="rc_altar_send">見本を送る</string>
+    <string name="rc_altar_sent">見本を写真 › NowAndThenに保存し、依頼文をコピーしました</string>
+    <string name="rc_altar_step2">2. 完成した絵を入れる</string>
+    <string name="rc_altar_step2_text">受け取った絵を保存して、ここで選んでください。枠が少しずれていても合わせられます。</string>
+    <string name="rc_altar_step2_ongoing">受け取った絵を保存して、ここで選んでください。枠が少しずれていても合わせられます。まだ一年が終わっていないので、1〜9位が変わると作り直しが必要です。</string>
+    <string name="rc_altar_pick">絵を選ぶ</string>
+    <string name="rc_altar_fit">枠に合わせる</string>
+    <string name="rc_altar_fit_text">黄色い枠に人物が入るように合わせてください。1本指で動かし、2本指で大きさを変えます。</string>
+    <string name="rc_altar_use">この絵を使う</string>
+    <string name="rc_altar_reset">最初の位置に戻す</string>
+    <string name="rc_altar_done">絵を入れました。年末のストーリーで見られます。</string>
+    <string name="rc_altar_request">添付した絵を見本にして、新しい絵を1枚描いてください。今年私が一番聴いたアーティスト9組を描いた、中世の祭壇画風のイラストです。\n\nそのままにするもの\n- 縦長、1122×1402 (4:5)\n- 9つの枠の位置と大きさ、柱、縁取り、名札の場所\n- 太い墨の線、羊皮紙の質感、緑・赤・からし色・紺の配色\n- 一番下の板の文字「NowAndThen 아티스트 순위」\n\n変えるもの\n- 各枠の人物と名札。名札は下の文字をそのまま書いてください。\n- 人物のまわりの飾りは、そのアーティストの音楽に合わせてください。\n- グループは一人か二人で表してください。\n\n場所と名札\n- 中央の玉座: 1 %1$s\n- 左上: 2 %2$s\n- 右上: 3 %3$s\n- 中央上の左: 4 %4$s\n- 中央上の右: 5 %5$s\n- 左中央: 6 %6$s\n- 右中央: 7 %7$s\n- 左下: 8 %8$s\n- 右下: 9 %9$s\n\n写真のようにせず、イラストで描いてください。ほかの文字は入れないでください。</string>
 </resources>

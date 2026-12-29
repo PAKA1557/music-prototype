@@ -39,6 +39,7 @@ public class RecapFinishTest {
     private static void settle(long ms) throws Exception { for (long t = 0; t < ms; t += 100) { Thread.sleep(40); idle(100); } }
 
     @Before public void open() throws Exception {
+        RecapWeb.enabled = false;   // the painted cards; the drawn ones have a test of their own
         java.util.Locale.setDefault(java.util.Locale.KOREA);
         RuntimeEnvironment.setQualifiers("ko-rKR-w360dp-h780dp-xhdpi");
         android.app.Application app = RuntimeEnvironment.getApplication();
@@ -50,7 +51,7 @@ public class RecapFinishTest {
         idle(500);
     }
 
-    @After public void time() { Listen.clearForTest(RuntimeEnvironment.getApplication()); RecapStats.invalidate(); }
+    @After public void time() { RecapWeb.enabled = true; Listen.clearForTest(RuntimeEnvironment.getApplication()); RecapStats.invalidate(); }
 
     private RecapStory show(RecapStats.Report r) throws Exception {
         Method show = RecapStory.class.getDeclaredMethod("show", MainActivity.class, RecapStats.Report.class, RecapArt.Look.class);
