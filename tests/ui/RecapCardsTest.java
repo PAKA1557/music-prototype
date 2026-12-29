@@ -62,8 +62,8 @@ public class RecapCardsTest {
     /** The cards one by one on the design's own 9:16 canvas, half as large again. */
     @Test public void boards() throws Exception {
         List<RecapScenes.Scene> w = RecapCards.deck(c, RecapSample.winter()), y = RecapCards.deck(c, RecapSample.year());
-        assertEquals(java.util.Arrays.asList("Landscape", "FirstLast", "Ear", "Stage", "Jack", "TopSong"), names(w));
-        assertEquals(java.util.Arrays.asList("YearTime", "Seasons", "Bands", "Letter", "FirstDay", "Ear", "Rivals", "Stage", "TopSong"), names(y));
+        assertEquals(java.util.Arrays.asList("Landscape", "FirstLast", "Clock", "PeakDay", "Streak", "Ear", "Again", "Stage", "Jack", "TopSong"), names(w));
+        assertEquals(java.util.Arrays.asList("YearTime", "Seasons", "Bands", "Letter", "FirstDay", "Clock", "PeakDay", "Streak", "Ear", "Rivals", "Again", "Stage", "TopSong"), names(y));
         for (int i = 0; i < w.size(); i++) shoot(w.get(i), "card_w" + (i + 1));
         for (int i = 0; i < y.size(); i++) shoot(y.get(i), "card_y" + (i + 1));
         for (int s = 2; s <= 4; s++) save(draw(RecapCards.deck(c, RecapSample.season(s, 7120)).get(0), 540, 960, 0, 0, .5), "card_season" + s);
@@ -106,19 +106,20 @@ public class RecapCardsTest {
         for (int q = 2; q <= 4; q++) save(draw(RecapCards.deck(c, RecapSample.season(q, 7120)).get(0), 720, 1560, 172, 80, .5), "tall_season" + q);
     }
 
-    @Test public void missingCardsGiveWayOrAreLeftOut() throws Exception {
+    @Test public void missingCardsAreSkippedAndHabitsAreUnique() throws Exception {
         RecapStats.Report w = RecapSample.winter();
         w.age = null; w.climber = null;
         RecapStats.Rank back = RecapSample.rank("옛 노래", "누구", 1, 200_000L);
         back.daysAway = 143; back.awayExact = true;
         w.rediscovered.add(back);
         List<RecapScenes.Scene> l = RecapCards.deck(c, w);
-        assertEquals(java.util.Arrays.asList("Landscape", "FirstLast", "Clock", "Stage", "Streak", "TopSong"), names(l));
+        assertEquals(java.util.Arrays.asList("Landscape", "FirstLast", "Clock", "PeakDay", "Streak", "Again", "Stage", "TopSong"), names(l));
         save(draw(l.get(2), 720, 1560, 172, 80, .9), "spare_clock");
         save(draw(l.get(4), 720, 1560, 172, 80, .9), "spare_streak");
         w.longestStreak = 1;
         l = RecapCards.deck(c, w);
         assertEquals("Again", l.get(4).getClass().getSimpleName());
+        assertTrue(l.get(4).spoken.contains("143"));
         save(draw(l.get(4), 720, 1560, 172, 80, .9), "spare_again");
         // next to nothing: only what there is
         RecapStats.Report few = new RecapStats.Report();
@@ -145,6 +146,6 @@ public class RecapCardsTest {
         assertFalse(letter, letter.contains("까지"));
         long[] a = y.rivals.sumA, b = y.rivals.sumB;
         b[12] = a[12];
-        assertTrue(RecapCards.deck(c, y).get(6).spoken.contains("12월 · 동점"));
+        assertTrue(RecapCards.deck(c, y).get(9).spoken.contains("12월 · 동점"));
     }
 }

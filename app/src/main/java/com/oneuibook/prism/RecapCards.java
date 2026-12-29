@@ -11,8 +11,7 @@ import java.util.Locale;
 
 /**
  * Which cards a season's or a year's story has, in which order, and what they say. Everything is taken from the
- * finished {@link RecapStats.Report}; a card without enough behind it gives way to another true one (the hour with the
- * most listening, days in a row, a song heard again) or is left out.
+ * finished {@link RecapStats.Report}; a card without enough evidence is left out.
  */
 final class RecapCards {
     private RecapCards() {}
@@ -21,13 +20,28 @@ final class RecapCards {
 
     /** The cards before the listener ID, in order. */
     static List<RecapScenes.Scene> deck(Context c, RecapStats.Report r) {
-        List<RecapScenes.Scene> out = new ArrayList<>(), spare = spare(c, r);
-        List<RecapScenes.Scene> want = r.period.kind == RecapStats.YEAR ? year(c, r) : season(c, r);
-        for (RecapScenes.Scene s : want) {
-            if (s != null) out.add(s);
-            else if (!spare.isEmpty()) out.add(spare.remove(0));
-        }
+        List<RecapScenes.Scene> out = r.period.kind == RecapStats.YEAR ? year(c, r) : season(c, r);
+        out.removeIf(scene -> scene == null);
         return out;
+    }
+
+    /** Listening habits have their own place in the story, even when every ranking is available. */
+    private static void habits(Context c, RecapStats.Report r, List<RecapScenes.Scene> out) {
+        int h = r.peakHour();
+        if (h >= 0 && r.exactMs >= RecapRules.fillMinMs)
+            out.add(new RecapScenes.Clock(c, h, c.getString(R.string.rcs_clock_label), RecapUi.hourLabel(c, h)));
+        if (r.dayMs.size() >= 2 && r.topDayMs >= RecapRules.minHeardMs)
+            out.add(new RecapScenes.PeakDay(c, r.topDay, RecapUi.dur(c, r.topDayMs)));
+        if (r.longestStreak >= RecapRules.fillStreakDays)
+            out.add(new RecapScenes.Streak(c, r.longestStreak, c.getString(R.string.rcs_streak_label), c.getString(R.string.rcs_streak_value, r.longestStreak)));
+    }
+
+    private static RecapScenes.Scene rediscovery(Context c, RecapStats.Report r) {
+        RecapStats.Rank back = null;
+        for (RecapStats.Rank t : r.rediscovered)
+            if (t.awayExact && (back == null || t.daysAway > back.daysAway)) back = t;
+        return back == null ? null : new RecapScenes.Again(c, c.getString(R.string.rcs_again_label),
+                c.getString(R.string.rcs_again_value, back.daysAway), by(back.sub).isEmpty() ? back.name : back.name + " · " + back.sub);
     }
 
     private static List<RecapScenes.Scene> season(Context c, RecapStats.Report r) {
@@ -35,7 +49,9 @@ final class RecapCards {
         List<RecapScenes.Scene> l = new ArrayList<>();
         l.add(new RecapScenes.Landscape(c, r.period.sub, range(r.period), c.getString(R.string.rcs_time_season), RecapUi.minutes(r.totalMs)));
         l.add(firstLast(c, r, name));
+        habits(c, r, l);
         l.add(age(c, r));
+        l.add(rediscovery(c, r));
         l.add(artist(c, r));
         l.add(climber(c, r));
         l.add(song(c, r));
@@ -51,8 +67,10 @@ final class RecapCards {
         l.add(discovery(c, r));
         l.add(r.firstDay == null ? null : new RecapScenes.FirstDay(c, r.firstDay.song.art, c.getString(R.string.rcs_day_label), r.firstDay.song.name,
                 by(r.firstDay.song.sub), c.getString(R.string.rcs_day_when), r.firstDay.plays, c.getString(R.string.rcs_day_unit)));
+        habits(c, r, l);
         l.add(age(c, r));
-        if (r.rivals != null) l.add(new RecapScenes.Rivals(c, r.rivals, c.getString(R.string.rcs_rivals_title), monthNames(RecapPersonal.months(r.period, Math.min(r.period.end, System.currentTimeMillis())))));
+        if (r.rivals != null) l.add(new RecapScenes.Rivals(c, r.rivals, c.getString(R.string.rcs_rivals_title), monthNames(RecapPersonal.months(r.period, r.period.end))));
+        l.add(rediscovery(c, r));
         l.add(artist(c, r));
         l.add(song(c, r));
         return l;
@@ -124,18 +142,6 @@ final class RecapCards {
         return d.lateJoke
                 ? new RecapScenes.Letter(c, c.getString(R.string.rcs_find_joke1, month(d.month - 1)), c.getString(R.string.rcs_find_joke2), c.getString(R.string.rcs_find_note, mo), label, d.artist.name, detail)
                 : new RecapScenes.Letter(c, c.getString(R.string.rcs_find_plain1), c.getString(R.string.rcs_find_plain2), c.getString(R.string.rcs_find_plain_note), label, d.artist.name, detail);
-    }
-
-    /** What stands in for a card that has nothing to say; each at most once, and only with enough behind it. */
-    private static List<RecapScenes.Scene> spare(Context c, RecapStats.Report r) {
-        List<RecapScenes.Scene> l = new ArrayList<>();
-        int h = r.peakHour();
-        if (h >= 0 && r.exactMs >= RecapRules.fillMinMs) l.add(new RecapScenes.Clock(c, h, c.getString(R.string.rcs_clock_label), RecapUi.hourLabel(c, h)));
-        if (r.longestStreak >= RecapRules.fillStreakDays) l.add(new RecapScenes.Streak(c, r.longestStreak, c.getString(R.string.rcs_streak_label), c.getString(R.string.rcs_streak_value, r.longestStreak)));
-        RecapStats.Rank back = null;
-        for (RecapStats.Rank t : r.rediscovered) if (t.awayExact && (back == null || t.daysAway > back.daysAway)) back = t;
-        if (back != null) l.add(new RecapScenes.Again(c, c.getString(R.string.rcs_again_label), c.getString(R.string.rcs_again_value, back.daysAway), by(back.sub).isEmpty() ? back.name : back.name + " · " + back.sub));
-        return l;
     }
 
     // ------------------------------------------------------------------ words, shared with the report

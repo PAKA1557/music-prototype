@@ -805,6 +805,15 @@
     <string name="state_on">켜짐</string>
     <string name="state_off">꺼짐</string>
     <!-- recap cards -->
+    <string name="rc_preview">스토리 미리보기</string>
+    <string name="rc_sample_note">샘플 기록으로만 보여요. 내 기록에는 남지 않아요.</string>
+    <string name="rc_sample_year">연말</string>
+    <string name="rc_sample">미리보기</string>
+    <string name="rc_featured_note">%1$d 연말 결산도 함께 보기</string>
+    <string name="rc_featured_year">%1$d 연말 결산</string>
+    <string name="rc_year_so_far">오늘까지</string>
+    <string name="rc_year_complete">1월~12월</string>
+    <string name="rcs_peak_day">음악을 가장 오래 들은 날</string>
     <string name="rcs_time_season">음악과 보낸 시간</string>
     <string name="rcs_time_year">한 해 동안 음악과 보낸 시간</string>
     <string name="rcs_first">%1$s의 첫 곡 · %2$s</string>

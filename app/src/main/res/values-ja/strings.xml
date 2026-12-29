@@ -796,6 +796,15 @@
     <string name="state_on">オン</string>
     <string name="state_off">オフ</string>
     <!-- recap cards -->
+    <string name="rc_preview">プレビュー</string>
+    <string name="rc_sample_note">サンプルの記録です。履歴には残りません。</string>
+    <string name="rc_sample_year">年間</string>
+    <string name="rc_sample">プレビュー</string>
+    <string name="rc_featured_note">%1$d年のまとめも見る</string>
+    <string name="rc_featured_year">%1$d年のまとめ</string>
+    <string name="rc_year_so_far">今日まで</string>
+    <string name="rc_year_complete">1月〜12月</string>
+    <string name="rcs_peak_day">いちばん長く音楽を聴いた日</string>
     <string name="rcs_time_season">音楽と過ごした時間</string>
     <string name="rcs_time_year">この一年、音楽と過ごした時間</string>
     <string name="rcs_first">%1$sの最初の曲 · %2$s</string>

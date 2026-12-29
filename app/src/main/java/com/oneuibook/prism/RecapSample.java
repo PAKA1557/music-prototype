@@ -2,7 +2,7 @@ package com.oneuibook.prism;
 
 import java.util.Calendar;
 
-/** The made-up listener of the design boards, as finished reports. Used by tests only. */
+/** The made-up listener of the design boards, as finished reports. Used only in preview and tests. */
 final class RecapSample {
     static final long MIN = 60_000L, H = 60 * MIN;
 
@@ -32,6 +32,14 @@ final class RecapSample {
         for (int h = 0; h < 24; h++) r.hourMs[h] = (long) (r.totalMs * (h >= 22 || h < 4 ? 0.08 : 0.52 / 18));
         r.hourMs[23] += 1;
         for (int d = 0; d < 7; d++) r.weekdayMs[d] = r.totalMs / 7 + (d == 4 ? 60 * MIN : 0);
+        r.topDay = r.period.start + 16 * 86400000L;
+        r.topDayMs = 3 * H + 47 * MIN;
+        r.dayMs.put(r.period.start, 23 * MIN);
+        r.dayMs.put(r.topDay, r.topDayMs);
+        RecapStats.Rank back = rank("종이비행기", "해질녘", 3, 11 * MIN);
+        back.daysAway = 121;
+        back.awayExact = true;
+        r.rediscovered.add(back);
         r.longestStreak = 21; r.concentration = 0.41f; r.diversity = 0.62f; r.discoveryShare = 0.18f; r.mostRepeatedRun = 3;
         r.plays = r.exactEvents; r.uniqueTracks = 412; r.artists = 96; r.albums = 140;
         r.age = new RecapPersonal.Age();

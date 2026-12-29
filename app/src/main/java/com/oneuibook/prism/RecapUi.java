@@ -279,6 +279,8 @@ final class RecapUi {
         t.setOrientation(LinearLayout.VERTICAL);
         t.setPadding(Ui.dp(16), 0, 0, 0);
         String r = range(rep.period);
+        if (rep.period.kind == RecapStats.YEAR)
+            r = m.getString(rep.ongoing ? R.string.rc_year_so_far : R.string.rc_year_complete);
         t.addView(wrap(Ui.text(m, period(m, rep.period) + (r.isEmpty() ? "" : " · " + r), 13f, Ui.semibold, 0xD9FFFFFF)));
         TextView mins = wrap(Ui.text(m, minutes(rep.totalMs) + " " + m.getString(R.string.rc_minutes_word), 27f, Ui.heavy, 0xFFFFFFFF));
         mins.setLetterSpacing(-0.03f);

@@ -96,6 +96,24 @@ final class RecapStats {
         return new Period(SEASON, st, c.getTimeInMillis(), y, s);
     }
 
+    /** Promote the closing year from Dec 15 through Jan 15, in the same local time as the report. */
+    static Period featuredYear(long now) {
+        Calendar c = cal(now);
+        int m = c.get(Calendar.MONTH), day = c.get(Calendar.DAY_OF_MONTH);
+        if (m == Calendar.DECEMBER && day >= 15) return year(c.get(Calendar.YEAR));
+        if (m == Calendar.JANUARY && day <= 15) return year(c.get(Calendar.YEAR) - 1);
+        return null;
+    }
+
+    static boolean hasPlays(Data d, Period period) {
+        for (int i = d.rows.size() - 1; i >= 0; i--) {
+            Row row = d.rows.get(i);
+            if (row.when < period.start) break;
+            if (period.contains(row.when) && RecapRules.plays(row) > 0) return true;
+        }
+        return false;
+    }
+
     static Period year(int y) { return new Period(YEAR, at(y, 0, 1), at(y + 1, 0, 1), y, 0); }
 
     static Period all() { return new Period(ALL, 0, Long.MAX_VALUE, 0, 0); }

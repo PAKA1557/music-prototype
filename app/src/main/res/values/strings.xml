@@ -805,6 +805,15 @@
     <string name="state_on">on</string>
     <string name="state_off">off</string>
     <!-- recap cards -->
+    <string name="rc_preview">Preview stories</string>
+    <string name="rc_sample_note">Sample plays only. Your history stays unchanged.</string>
+    <string name="rc_sample_year">Year</string>
+    <string name="rc_sample">Preview</string>
+    <string name="rc_featured_note">Also available · %1$d in review</string>
+    <string name="rc_featured_year">%1$d in review</string>
+    <string name="rc_year_so_far">So far</string>
+    <string name="rc_year_complete">Jan–Dec</string>
+    <string name="rcs_peak_day">Your biggest listening day</string>
     <string name="rcs_time_season">Time spent with music</string>
     <string name="rcs_time_year">Time spent with music this year</string>
     <string name="rcs_first">First song of %1$s · %2$s</string>

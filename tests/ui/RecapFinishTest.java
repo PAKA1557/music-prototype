@@ -101,7 +101,7 @@ public class RecapFinishTest {
             boolean year = r.period.kind == RecapStats.YEAR;
             RecapStory s = show(r);
             List<?> pages = (List<?>) field(s, "pages");
-            assertEquals(year ? 10 : 7, pages.size());
+            assertEquals(year ? 14 : 11, pages.size());
             for (int i = 0; i < pages.size(); i++) {
                 go(s, i);
                 settle(2600);
@@ -166,7 +166,7 @@ public class RecapFinishTest {
     @Test public void leavingOnTheWayOpensNothing() throws Exception {
         int before = depth();
         RecapStory s = show(RecapSample.winter());
-        go(s, 6);
+        go(s, ((List<?>) field(s, "pages")).size() - 1);
         idle(50);
         a.onBackPressed();                                  // back on the very last page is still leaving
         set(s, "pageStart", System.currentTimeMillis() - 60_000);

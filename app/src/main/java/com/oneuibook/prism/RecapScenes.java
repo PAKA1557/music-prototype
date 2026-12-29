@@ -1461,7 +1461,50 @@ final class RecapScenes {
         }
     }
 
-    // ------------------------------------------------------------------ in place of a card without enough behind it
+    // ------------------------------------------------------------------ listening habits
+
+    /** An animated tear-off calendar, using the same type, paper grain and drawing units as the other cards. */
+    static final class PeakDay extends Scene {
+        private final String label, month, day, duration;
+
+        PeakDay(Context c, long when, String duration) {
+            super(c);
+            label = s(R.string.rcs_peak_day);
+            month = RecapCards.month(RecapPersonal.monthOf(when));
+            day = String.valueOf(RecapStats.cal(when).get(java.util.Calendar.DAY_OF_MONTH));
+            this.duration = duration;
+            spoken = label + ". " + RecapCards.date(when) + ". " + duration;
+            ink = closeInk = RecapInk.color("#492338");
+            paper = 0xFFF6D9C6;
+        }
+
+        @Override void paint(RecapInk k, int i) {
+            k.fade(0, 0, 360, H, "#f8d6cc", "#fff0d8", "#ffb880");
+            k.seed(3.5);
+            for (int j = 0; j < 42; j++) k.dot(k.rnd() * 360, k.rnd() * H, 1 + k.rnd(), "#ce635735");
+        }
+
+        @Override void frame(RecapInk k, double t, double u) {
+            layer(k, 0);
+            double center = (safeTop + H - safeBottom) / 2;
+            k.save().move(180, center).scale(Math.min(1, (H - safeTop - safeBottom) / 435));
+            k.text(label, 0, -180, k.fit(label, 19, 12, geo, 308), "#492338", geo, RecapInk.CENTRE);
+            k.save().move(0, -10 + 24 * (1 - RecapInk.ease(t * 2))).rot(-5 + 2 * Math.sin(t * 1.5));
+            k.rect(-108, -112, 232, 252, "#64233928", 17);
+            for (int j = 3; j >= 0; --j) k.rect(-116, -125 + 4 * j, 232, 242, j == 0 ? "#fffaf0" : "#e8ba9c", 14);
+            k.rect(-116, -125, 232, 63, "#b43642", 14);
+            k.rect(-116, -78, 232, 16, "#b43642");
+            for (int j = -3; j <= 3; j++) k.rect(j * 27 - 3, -136, 6, 24, "#42263a", 3);
+            k.text(month, 0, -80, k.fit(month, 25, 16, geo, 198), RecapInk.IVORY, geo, RecapInk.CENTRE);
+            k.text(day, 0, 81, 129, "#41253c", heavy, RecapInk.CENTRE);
+            k.restore();
+            k.star(-131, 63, 15 + 4 * Math.sin(t * 3), "#ba4653");
+            k.star(122, -102, 23 + 6 * Math.cos(t * 3), "#ff952a");
+            k.text(duration, 0, 193, k.fit(duration, 40, 20, round, 308), "#492338", round, RecapInk.CENTRE);
+            k.restore();
+        }
+    }
+
 
     /** The hour with the most listening, on a dial of 24 hours. */
     static final class Clock extends Scene {

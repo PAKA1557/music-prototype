@@ -78,6 +78,7 @@ final class RecapStory extends FrameLayout {
 
     /** A season's or a year's story: illustrated cards, the listener ID last, and then the detailed report. */
     private final boolean cards;
+    private final boolean preview;
     /** The card showing now (null: the page is not one). */
     private RecapScenes.SceneView card;
     /** How long a card may wait for its picture before its time begins anyway. */
@@ -119,7 +120,15 @@ final class RecapStory extends FrameLayout {
     private static void show(MainActivity m, RecapStats.Report rep, RecapArt.Look look) {
         // the story plays to the period's own songs, most played first, saved as the period's playlist on the way
         RecapUi.playPeriod(m, rep);
-        RecapStory s = new RecapStory(m, rep, look);
+        attach(m, rep, look, false);
+    }
+
+    static void preview(MainActivity m, RecapStats.Report sample) {
+        if (RecapCards.has(sample.period)) attach(m, sample, null, true);
+    }
+
+    private static void attach(MainActivity m, RecapStats.Report rep, RecapArt.Look look, boolean preview) {
+        RecapStory s = new RecapStory(m, rep, look, preview);
         m.root.addView(s, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         s.setAlpha(0f);
         s.setScaleX(0.96f);
@@ -136,8 +145,9 @@ final class RecapStory extends FrameLayout {
         return false;
     }
 
-    private RecapStory(MainActivity m, RecapStats.Report rep, RecapArt.Look look) {
+    private RecapStory(MainActivity m, RecapStats.Report rep, RecapArt.Look look, boolean preview) {
         super(m);
+        this.preview = preview;
         this.m = m;
         this.rep = rep;
         this.look = look;
@@ -171,7 +181,7 @@ final class RecapStory extends FrameLayout {
         brandLogo = new android.widget.ImageView(m);
         brandLogo.setImageResource(R.drawable.ic_stat_logo);
         brand.addView(brandLogo, new LinearLayout.LayoutParams(Ui.dp(cards ? 26 : 20), Ui.dp(cards ? 26 : 20)));
-        brandName = Ui.text(m, "NowAndThen", cards ? 14.5f : 14f, cards ? android.graphics.Typeface.create(Ui.regular, 300, false) : Ui.semibold, 0xFFFFFFFF);
+        brandName = Ui.text(m, preview ? m.getString(R.string.rc_sample) : "NowAndThen", cards ? 14.5f : 14f, cards ? android.graphics.Typeface.create(Ui.regular, 300, false) : Ui.semibold, 0xFFFFFFFF);
         brandName.setPadding(Ui.dp(7), 0, 0, 0);
         brand.addView(brandName);
         LayoutParams bl = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(48), Gravity.TOP | Gravity.START);
@@ -230,7 +240,7 @@ final class RecapStory extends FrameLayout {
     private void finish() {
         if (finished || closed) return;
         finished = true;
-        Pages.RecapPage.openFor(m, rep.period);
+        if (!preview) Pages.RecapPage.openFor(m, rep.period);
         leave();
     }
 
@@ -1724,11 +1734,11 @@ final class RecapStory extends FrameLayout {
         add(null, c -> {
             FrameLayout f = new FrameLayout(c);
             f.setClipChildren(false);
-            boolean over = RecapIds.issues(r.period, System.currentTimeMillis());
+            boolean over = !preview && RecapIds.issues(r.period, System.currentTimeMillis());
             if (over) RecapIds.issue(c, r.period, personaIndex(r));
             boolean unlockedNow = RecapIds.allRegularCollected(c);
             f.addView(new RecapHole(c, topTypes(r), typeWeights(r), r.period.kind == RecapStats.YEAR,
-                    c.getString(over ? R.string.rc_ids_added : R.string.rc_ids_later), persona[1],
+                    c.getString(preview ? R.string.rc_sample : over ? R.string.rc_ids_added : R.string.rc_ids_later), persona[1],
                     cards ? RecapCards.reason(c, r, personaIndex(r))
                             : c.getString(R.string.rc_story_diversity, Math.round(r.diversity * 100), RecapUi.pct(r.concentration)),
                     unlockedNow));

@@ -3270,11 +3270,20 @@ final class Pages {
                     if (!expanded) { kind = RecapStats.SEASON; sel = null; }
                     rebuild();
                 });
-                LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                fl.gravity = Gravity.END;
-                fl.rightMargin = Ui.dp(16);
-                fl.bottomMargin = Ui.dp(8);
-                content.addView(fold, fl);
+                LinearLayout controls = new LinearLayout(m);
+                controls.setGravity(Gravity.CENTER_VERTICAL);
+                controls.setPadding(Ui.dp(16), 0, Ui.dp(16), Ui.dp(8));
+                TextView samples = Ui.text(m, m.getString(R.string.rc_preview), 13.5f, Ui.semibold, Ui.text());
+                samples.setPadding(Ui.dp(14), Ui.dp(7), Ui.dp(14), Ui.dp(7));
+                samples.setBackground(Widgets.chipBg(Ui.chip()));
+                controls.addView(samples);
+                controls.addView(new View(m), new LinearLayout.LayoutParams(0, 1, 1));
+                controls.addView(fold);
+                content.addView(controls, Widgets.MW);
+                View picker = RecapPreview.picker(m);
+                picker.setVisibility(View.GONE);
+                samples.setOnClickListener(v -> picker.setVisibility(picker.isShown() ? View.GONE : View.VISIBLE));
+                content.addView(picker);
                 periodRow = null;
                 if (expanded) {
                     Widgets.Chips kinds = new Widgets.Chips(m, m.getResources().getStringArray(R.array.rc_kinds), idx -> { kind = idx; sel = null; load(); });
@@ -3313,6 +3322,7 @@ final class Pages {
                 body.addView(Widgets.spinner(m, 160));
                 final int k = kind;
                 final RecapStats.Period want = sel;
+                final boolean folded = !expanded;
                 Spotify.IO.execute(() -> {
                     RecapStats.Data d = RecapStats.load(m);
                     long now = System.currentTimeMillis();
@@ -3324,8 +3334,12 @@ final class Pages {
                     } else list.add(RecapStats.all());
                     RecapStats.Period show = list.get(0);
                     if (want != null) for (RecapStats.Period p : list) if (p.key().equals(want.key())) show = p;
-                    // a period that has just begun and is still empty: show the last one instead
-                    if (want == null && list.size() > 1) {
+                    RecapStats.Period year = RecapStats.featuredYear(now);
+                    boolean promote = folded && year != null && RecapStats.hasPlays(d, year);
+                    // Avoid landing on an unrelated autumn when only the annual tab has music.
+                    if (want == null && promote && !RecapStats.hasPlays(d, show)) {
+                        show = year;
+                    } else if (want == null && list.size() > 1) {
                         RecapStats.Report first = RecapStats.compute(d, show);
                         if (first.empty()) show = list.get(1);
                     }
@@ -3337,6 +3351,7 @@ final class Pages {
                     if (look != null) look.bitmap(m, 0, null, RecapArt.screenW(m));
                     Spotify.MAIN.post(() -> {
                         if (my != req) return;
+                        kind = shown.kind;
                         sel = shown;
                         setTitle(RecapUi.name(m, shown));
                         if (periodRow != null) periodRow.removeAllViews();
@@ -3354,6 +3369,22 @@ final class Pages {
                             periodRow.addView(pc, l);
                         }
                         body.removeAllViews();
+                        if (promote) {
+                            RecapStats.Period winter = RecapStats.seasonOf(now);
+                            LinearLayout tabs = new LinearLayout(m);
+                            tabs.setPadding(Ui.dp(16), 0, Ui.dp(16), Ui.dp(10));
+                            for (RecapStats.Period p : new RecapStats.Period[]{winter, year}) {
+                                boolean annual = p.kind == RecapStats.YEAR;
+                                String label = annual ? m.getString(R.string.rc_featured_year, p.year) : RecapUi.period(m, p);
+                                if (annual) tabs.addView(new View(m), new LinearLayout.LayoutParams(Ui.dp(6), 1));
+                                tabs.addView(segPill(m, label, shown.key().equals(p.key()), v -> {
+                                    kind = p.kind;
+                                    sel = p;
+                                    load();
+                                }), new LinearLayout.LayoutParams(0, Ui.dp(42), 1f));
+                            }
+                            body.addView(tabs, Widgets.MW);
+                        }
                         if (rep.empty()) {
                             body.addView(RecapIds.entryRow(m, idsGot));
                             body.addView(Widgets.messageCard(m, Icons.RECAP, m.getString(R.string.rc_empty), null, null));
